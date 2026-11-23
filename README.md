@@ -1,0 +1,69 @@
+# Capitalism! Crafting & More
+
+A gold-making guide for **WoW Forever**: gathering, crafting profits, recipes worth farming, Waylaid Crates,
+trainers and a shopping-list calculator. It appears beside the Auction House (or anywhere with `/cap`).
+
+## Install
+
+1. Copy the **`Capitalism`** folder (the one that directly contains `Capitalism.toc`) into
+   `World of Warcraft\_forever_\Interface\AddOns\`, next to Auctionator. Do **not** copy the whole
+   `WoWGoldAddon` project folder: the game only looks one folder deep. The result must be
+   `AddOns\Capitalism\Capitalism.toc`.
+2. Remove the old `AddOns\ForeverGold` folder if you have it (the addon was renamed). Your saved settings and
+   prices are carried over automatically.
+3. Start the game. The TOC targets Interface 16001, the number WoW Forever's own addons use.
+4. Open the Auction House. The **Capitalism!** window opens beside it (the **Capitalism!** button on the AH
+   toggles it, `/cap` opens it anywhere). Drag the window by its frame; `/cap reset` puts it back.
+
+## What it shows
+
+| Tab | Sub tabs | Contents |
+|---|---|---|
+| **Gathering** | Skinning, Herbalism, Mining | Skinning: mobs ranked by gold per skin (incl. the *Scarce* Pristine drops), level, zone, skill needed. Herbalism / Mining: price, skill needed, how many are listed, where the nodes are and the drop chance per node (new Forever herbs/ores included). |
+| **Crafting** | Leatherworking, Engineering, Alchemy, Blacksmithing, Tailoring, Cooking | Buy the materials on the AH, sell the craft on the AH: cost, sale price after the 5% cut, profit, margin and estimated sales per day. |
+| **Vendor Flips** | All, plus one per profession | The same recipes, but the result is sold to a vendor: instant profit, no waiting on the AH. |
+
+| **Recipes** | All, plus one per profession | Pattern / plan / recipe items worth farming and selling on the AH: price, skill, best source, estimated sold per day and how many are listed. Sort by price or by /day. Right-click for the recipe location dialog, the map and the Calculator. Prices from your scan or Auctionator, with a Booty Bay Broker snapshot (incl. sales/day) built in; `tools/build_market.py` rebuilds it. |
+| **Crates** | All, Apprentice, Journeyman, Expert, Artisan | Waylaid Crates for the Azeroth Commerce Authority: crate price, the cheapest of the bundles that fills it (only one bundle is needed), total cost, Merchant's Favor it gives on hand-in and the cost per Favor, cheapest first. Hover for every bundle. Expert/Artisan Favor values are estimates (marked `*`). Data: `tools/build_crates.py`. |
+| **Training** | One per profession | Which trainer to visit for each rank (Apprentice, Journeyman, Expert, Artisan): skill and character level needed, training cost, the main trainers with their zone and faction, right-click to open the map. *Alliance trainers only*, *Horde trainers only* and *Show every trainer* filters. Cooking, First Aid and Fishing Expert/Artisan are learned from books or quests. Data: `tools/build_training.py`. |
+| **Calculator** | All, plus one per profession | Pick any recipe (search box and profession buttons), enter how many to craft, and get a shopping list: needed / owned / cost of what is still missing, plus totals for selling on the AH or to a vendor. **Purchase** next to a material opens it in the Auction House with the quantity set (it never buys; you press Buy). Right-click any recipe in Crafting or Vendor Flips and choose **Go to Calculator** to jump here with it selected. |
+| **Settings** | General | Open automatically with the Auction House (on by default), show the Gold Guide button, the no-data scan popup, lock the window position, window size, price source, reset position. |
+
+**Right-click menus:** in Gathering, right-click a row to open the map at one of its zones. In Crafting and
+Vendor Flips, right-click a craft for *Go to Calculator* or *Show Recipe Location* (who drops or sells the
+pattern, level, drop chance, other sources, Auction House price, and a *Show Location* map button).
+Recipe sources come from Wowhead (`tools/build_sources.py`): drops (with level and chance), vendors, quests and
+trainers ("Taught by", Alliance-friendly trainers first). About 70 recipes have no entry.
+
+Hover a row for the full breakdown (drops, reagents with prices, nodes and zones).
+Click a column header to sort. Shift-click a row to link the item in chat.
+Filters: search, *only my skill level*, *hide unprofitable*, *hide elites / dungeons*.
+
+## Where prices come from
+
+The window shows live profits from **your own Auction House scan**:
+
+* **Full Scan** - one `C_AuctionHouse.ReplicateItems` request that reads the whole AH (the server allows
+  it once every 15 minutes, and Auctionator's full scan uses the same allowance).
+* **Scan Tab** - looks up only the items used by the list you are viewing, one at a time (throttled, but
+  no 15-minute cooldown).
+* **Auctionator (optional)** - if installed, its stored prices are used automatically; scanning with
+  Auctionator updates this window too. Capitalism! works fine without it.
+* **Snapshot** - prices from Booty Bay Broker (US PvP, Alliance, 2026-11-21) are built in so the window is
+  never empty. Anything built from the snapshot is marked with an orange `*`.
+
+The **Prices:** button at the bottom switches between Auto / Own scan / Auctionator / Snapshot.
+When you open the AH with no auction data, you get a notice with a **Scan Now** button.
+
+## Notes and limits
+
+* Profit uses the 5% AH cut; AH deposits are not included.
+* Vendor sell prices are built in. Drop rates, node data and recipes come from Wowhead (Forever) and
+  Booty Bay Broker as of 2026-11-21 and do not update by themselves.
+* A few Forever zones have no public name yet and show as `Forever zone #id`.
+* Skinning skill needed is computed with the classic rule (level x 5, with the usual low-level steps).
+
+## Rebuilding the data
+
+`tools/build_data.py` turns the JSON files in `tools/data/` into the `Data_*.lua` files. Edit the two
+paths at the top if you move things.

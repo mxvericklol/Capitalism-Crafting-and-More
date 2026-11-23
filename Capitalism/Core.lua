@@ -1,0 +1,495 @@
+-- Capitalism!: core logic (database, price resolution, profit maths, events, slash commands)
+local ADDON, FG = ...
+local D = FG.Data
+
+-- WoW Forever is a retail-style client: item APIs live in C_Item, and there is no skill list.
+local GetItemInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+local GetItemInfoInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+FG.GetItemInfo = GetItemInfo
+
+FG.version = "1.1.0"
+FG.AH_CUT = 0.05                              -- auction house cut
+FG.OWN_FRESH_SECONDS = 6 * 3600               -- own scan counts as "fresh" for this long
+FG.SCARCE = { [249427] = true, [249428] = true, [249429] = true } -- Pristine Leather / Hide / Scale
+
+FG.PROF_ORDER = { "LW", "ENG", "ALC", "BS", "TAI", "COOK" }
+-- line = the game's skill line id (the same in every language)
+FG.PROF = {
+    LW   = { name = "Leatherworking", line = 165 },
+    ENG  = { name = "Engineering",    line = 202 },
+    ALC  = { name = "Alchemy",        line = 171 },
+    BS   = { name = "Blacksmithing",  line = 164 },
+    TAI  = { name = "Tailoring",      line = 197 },
+    COOK = { name = "Cooking",        line = 185 },
+}
+FG.LINE = { Skinning = 393, Herbalism = 182, Mining = 186 }
+
+local NAME_TO_LINE = {
+    Skinning = 393, Herbalism = 182, Mining = 186, Leatherworking = 165, Engineering = 202,
+    Alchemy = 171, Blacksmithing = 164, Tailoring = 197, Cooking = 185,
+}
+
+local QUALITY_COLORS = {
+    [0] = "ff9d9d9d", [1] = "ffffffff", [2] = "ff1eff00", [3] = "ff0070dd", [4] = "ffa335ee", [5] = "ffff8000",
+}
+
+local defaults = {
+    source = "auto",          -- auto | own | auctionator | snapshot
+    prices = {},              -- [itemId] = { p = lowestUnitBuyout, q = quantityListed }
+    scanTime = nil,
+    scanKind = nil,
+    autoShow = true,          -- open the window together with the Auction House
+    showButton = true,        -- "Capitalism!" button on the Auction House
+    noDataPopup = true,       -- "needs Auction House data" popup
+    lockPos = false,          -- lock the window position
+    scale = 1.0,              -- window scale
+    pos = nil,
+    ui = {
+        tab = 1,
+        sub = { 1, 1, 1 },
+        onlySkill = false,
+        hideElites = false,
+        hideDungeons = true,
+        hideLosses = true,
+        sort = {},
+    },
+}
+
+local function CopyDefaults(dst, src)
+    for k, v in pairs(src) do
+        if type(v) == "table" then
+            if type(dst[k]) ~= "table" then dst[k] = {} end
+            CopyDefaults(dst[k], v)
+        elseif dst[k] == nil then
+            dst[k] = v
+        end
+    end
+end
+
+---------------------------------------------------------------------------
+-- Small helpers
+---------------------------------------------------------------------------
+function FG:Print(msg)
+    DEFAULT_CHAT_FRAME:AddMessage("|cffffd100Capitalism!|r " .. tostring(msg))
+end
+
+function FG.FormatMoney(c, plain)
+    if c == nil then return "|cff888888?|r" end
+    local neg = c < 0
+    if neg then c = -c end
+    c = math.floor(c + 0.5)
+    local g = math.floor(c / 10000)
+    local s = math.floor((c % 10000) / 100)
+    local k = c % 100
+    local out
+    if plain then
+        out = (g > 0 and (g .. "g ") or "") .. ((g > 0 or s > 0) and (s .. "s ") or "") .. k .. "c"
+    else
+        local parts = {}
+        if g > 0 then parts[#parts + 1] = "|cffffd700" .. g .. "g|r" end
+        if g > 0 or s > 0 then parts[#parts + 1] = "|cffc7c7cf" .. s .. "s|r" end
+        parts[#parts + 1] = "|cffeda55f" .. k .. "c|r"
+        out = table.concat(parts, " ")
+    end
+    if neg then out = "-" .. out end
+    return out
+end
+
+function FG:ItemName(id)
+    local name = GetItemInfo and GetItemInfo(id)
+    return name or D.names[id] or ("item:" .. tostring(id))
+end
+
+function FG:ItemIcon(id)
+    if GetItemInfoInstant then
+        local _, _, _, _, icon = GetItemInfoInstant(id)
+        if icon then return icon end
+    end
+    return "Interface\\Icons\\INV_Misc_QuestionMark"
+end
+
+function FG:ColoredItemName(id, quality)
+    local name = self:ItemName(id)
+    local q
+    if GetItemInfo then
+        local _, _, qq = GetItemInfo(id)
+        q = qq
+    end
+    q = q or quality or 1
+    return "|c" .. (QUALITY_COLORS[q] or QUALITY_COLORS[1]) .. name .. "|r"
+end
+
+function FG:ZoneName(z)
+    if D.zones[z] then return D.zones[z] end
+    if C_Map and C_Map.GetAreaInfo then
+        local ok, name = pcall(C_Map.GetAreaInfo, z)
+        if ok and name and name ~= "" then return name end
+    end
+    return "Forever zone #" .. tostring(z)
+end
+
+function FG:ZoneList(zones, maxShown)
+    if not zones or #zones == 0 then return "-" end
+    local out = {}
+    for i, z in ipairs(zones) do
+        if maxShown and i > maxShown then
+            out[#out + 1] = "+" .. (#zones - maxShown) .. " more"
+            break
+        end
+        out[#out + 1] = self:ZoneName(z)
+    end
+    return table.concat(out, ", ")
+end
+
+function FG.SkinSkillFor(level)
+    if level <= 10 then return 1 end
+    if level <= 20 then return level * 10 - 100 end
+    return level * 5
+end
+
+---------------------------------------------------------------------------
+-- Player skills
+---------------------------------------------------------------------------
+-- Skill ranks keyed by skill line id. The Forever client has no skill list
+-- (GetNumSkillLines is nil), so professions are read with GetProfessions.
+function FG:RefreshSkills()
+    local t = {}
+    if type(GetProfessions) == "function" and type(GetProfessionInfo) == "function" then
+        local ok, a, b, c, d, e = pcall(GetProfessions)
+        if ok then
+            for _, idx in pairs({ a, b, c, d, e }) do
+                if idx then
+                    local _, _, rank, _, _, _, line = GetProfessionInfo(idx)
+                    if line then t[line] = rank end
+                end
+            end
+        end
+    end
+    if next(t) == nil and type(GetNumSkillLines) == "function" and type(GetSkillLineInfo) == "function" then
+        for i = 1, GetNumSkillLines() do
+            local name, isHeader, _, rank = GetSkillLineInfo(i)
+            if name and not isHeader and NAME_TO_LINE[name] then t[NAME_TO_LINE[name]] = rank end
+        end
+    end
+    self.skills = t
+    return t
+end
+
+-- line: a skill line id such as FG.LINE.Skinning or FG.PROF.LW.line. Returns nil if not learned.
+function FG:SkillRank(line)
+    if not self.skills then self:RefreshSkills() end
+    return self.skills[line]
+end
+
+---------------------------------------------------------------------------
+-- Prices
+---------------------------------------------------------------------------
+function FG:AuctionatorAvailable()
+    return Auctionator and Auctionator.API and Auctionator.API.v1
+        and Auctionator.API.v1.GetAuctionPriceByItemID and true or false
+end
+
+function FG:AuctionatorPrice(id)
+    if not self:AuctionatorAvailable() then return nil end
+    local ok, p = pcall(Auctionator.API.v1.GetAuctionPriceByItemID, ADDON, id)
+    if ok and type(p) == "number" and p > 0 then return p end
+    return nil
+end
+
+function FG:OwnPrice(id)
+    local e = self.db.prices[id]
+    if e and e.p and e.p > 0 then return e.p, e.q end
+    return nil
+end
+
+function FG:OwnFresh()
+    return self.db.scanTime ~= nil and (time() - self.db.scanTime) < self.OWN_FRESH_SECONDS
+end
+
+-- Age of Auctionator's data in days (probed with a few common items), or nil if unknown.
+function FG:AuctionatorAgeDays()
+    if not self:AuctionatorAvailable() then return nil end
+    local now = GetTime()
+    if self.atrAgeCache and now - self.atrAgeCache.t < 30 then return self.atrAgeCache.v end
+    local v
+    local fn = Auctionator.API.v1.GetAuctionAgeByItemID
+    if fn then
+        for _, id in ipairs({ 2770, 2318, 4306, 2589 }) do   -- Copper Ore, Light Leather, Silk Cloth, Linen Cloth
+            local ok, age = pcall(fn, ADDON, id)
+            if ok and type(age) == "number" then v = age; break end
+        end
+    end
+    self.atrAgeCache = { t = now, v = v }
+    return v
+end
+
+-- Returns price (copper, per unit) and a tag: "own" | "atr" | "snap"
+function FG:GetPrice(id)
+    local src = self.db.source
+    if src == "snapshot" then
+        local s = D.snap[id]
+        return s, s and "snap" or nil
+    end
+    local order
+    if src == "own" then
+        order = { "own", "snap" }
+    elseif src == "auctionator" then
+        order = { "atr", "own", "snap" }
+    else
+        -- auto: whichever of our own scan and Auctionator's data is fresher goes first
+        local ownAge = self.db.scanTime and ((time() - self.db.scanTime) / 86400) or nil
+        local atrAge = self:AuctionatorAgeDays()
+        if ownAge and (not atrAge or ownAge <= atrAge) then
+            order = { "own", "atr", "snap" }
+        else
+            order = { "atr", "own", "snap" }
+        end
+    end
+    for _, o in ipairs(order) do
+        local p
+        if o == "own" then p = self:OwnPrice(id)
+        elseif o == "atr" then p = self:AuctionatorPrice(id)
+        else p = D.snap[id] end
+        if p and p > 0 then return p, o end
+    end
+    return nil
+end
+
+-- Cost of one reagent: the cheaper of the vendor price and the auction house
+function FG:ReagentPrice(id)
+    local ah, tag = self:GetPrice(id)
+    local vb = D.vendorBuy[id]
+    if vb and (not ah or vb < ah) then return vb, "vendor" end
+    return ah, tag
+end
+
+function FG:ListedQuantity(id)
+    local _, q = self:OwnPrice(id)
+    return q
+end
+
+-- Is there any real (non snapshot) auction data to work with?
+function FG:HasLiveData()
+    if self.db.scanTime then return true end
+    if self:AuctionatorAvailable() then
+        local probe = self:AuctionatorPrice(2770) or self:AuctionatorPrice(2318) -- Copper Ore / Light Leather
+        if probe then return true end
+    end
+    return false
+end
+
+function FG:SourceDescription()
+    local src = self.db.source
+    local parts = {}
+    if src == "snapshot" then
+        return "Snapshot (" .. D.snapshotDate .. ")"
+    end
+    if self.db.scanTime then
+        local age = time() - self.db.scanTime
+        local txt
+        if age < 120 then txt = "just now"
+        elseif age < 7200 then txt = math.floor(age / 60) .. " min ago"
+        elseif age < 172800 then txt = math.floor(age / 3600) .. " h ago"
+        else txt = math.floor(age / 86400) .. " d ago" end
+        parts[#parts + 1] = "own scan " .. txt
+    end
+    if self:AuctionatorAvailable() and src ~= "own" then parts[#parts + 1] = "Auctionator" end
+    parts[#parts + 1] = "snapshot " .. D.snapshotDate .. " fallback"
+    return table.concat(parts, " + ")
+end
+
+local SOURCE_ORDER = { "auto", "own", "auctionator", "snapshot" }
+local SOURCE_LABEL = { auto = "Auto", own = "Own scan", auctionator = "Auctionator", snapshot = "Snapshot" }
+function FG:SourceLabel() return SOURCE_LABEL[self.db.source] or "Auto" end
+function FG:CycleSource()
+    local cur = 1
+    for i, s in ipairs(SOURCE_ORDER) do if s == self.db.source then cur = i end end
+    cur = cur % #SOURCE_ORDER + 1
+    if SOURCE_ORDER[cur] == "auctionator" and not self:AuctionatorAvailable() then
+        cur = cur % #SOURCE_ORDER + 1
+    end
+    self.db.source = SOURCE_ORDER[cur]
+end
+
+---------------------------------------------------------------------------
+-- Crafting / vendor flip maths
+---------------------------------------------------------------------------
+-- The shipped data already carries each item's vendor sell price; only ask the game for items it lacks.
+function FG:VendorSellPrice(itemId, baked)
+    if baked and baked > 0 then return baked end
+    if GetItemInfo then
+        local _, _, _, _, _, _, _, _, _, _, sell = GetItemInfo(itemId)
+        if sell and sell > 0 then return sell end
+    end
+    return 0
+end
+
+-- Returns a table describing one recipe at current prices, or nil if a reagent has no price.
+function FG:EvalRecipe(r)
+    local cost, usedSnap = 0, false
+    local lines = {}
+    for i, g in ipairs(r[11]) do
+        local p, tag = self:ReagentPrice(g[1])
+        if not p then return nil end
+        if tag == "snap" then usedSnap = true end
+        cost = cost + p * g[2]
+        lines[i] = { id = g[1], qty = g[2], price = p, tag = tag }
+    end
+    local itemId, yield = r[4], r[5]
+    local ahUnit, ahTag = self:GetPrice(itemId)
+    local sell, profit, margin
+    if ahUnit then
+        if ahTag == "snap" then usedSnap = true end
+        sell = ahUnit * yield * (1 - self.AH_CUT)
+        profit = sell - cost
+        margin = cost > 0 and (profit / cost * 100) or 0
+    end
+    local vend = self:VendorSellPrice(itemId, r[6]) * yield
+    return {
+        r = r, cost = cost, lines = lines, snap = usedSnap,
+        ahUnit = ahUnit, sell = sell, profit = profit, margin = margin,
+        vendor = vend, vprofit = vend - cost,
+        vmargin = cost > 0 and ((vend - cost) / cost * 100) or 0,
+        perDay = (r[8] and r[8] > 0) and r[8] or nil,
+    }
+end
+
+---------------------------------------------------------------------------
+-- Skinning
+---------------------------------------------------------------------------
+function FG:EvalMob(m)
+    local ev, scarce, usedSnap = 0, 0, false
+    local drops = {}
+    for _, d in ipairs(m[7]) do
+        local p, tag = self:GetPrice(d[1])
+        if p then
+            if tag == "snap" then usedSnap = true end
+            local v = d[2] * d[3] * p * (1 - self.AH_CUT)
+            ev = ev + v
+            if self.SCARCE[d[1]] then scarce = scarce + v end
+            drops[#drops + 1] = { id = d[1], rate = d[2], stack = d[3], price = p, value = v, tag = tag }
+        end
+    end
+    table.sort(drops, function(a, b) return a.value > b.value end)
+    local isDungeon = false
+    for _, z in ipairs(m[4]) do if D.instances[z] then isDungeon = true end end
+    return {
+        m = m, ev = ev, scarce = scarce, snap = usedSnap, drops = drops,
+        skill = FG.SkinSkillFor(m[3]), dungeon = isDungeon, elite = (m[5] == 1 or m[5] == 2),
+    }
+end
+
+---------------------------------------------------------------------------
+-- Gathering
+---------------------------------------------------------------------------
+function FG:EvalGather(entry)
+    local id, objs = entry[1], entry[2]
+    local best, minSkill
+    for _, o in ipairs(objs) do
+        if not best or o[4] > best[4] then best = o end
+        if o[4] > 0 and (not minSkill or o[2] < minSkill) then minSkill = o[2] end
+    end
+    local sorted = {}
+    for _, o in ipairs(objs) do sorted[#sorted + 1] = o end
+    table.sort(sorted, function(a, b) return a[4] > b[4] end)
+    local zones, seen = {}, {}
+    for i = 1, math.min(#sorted, 3) do
+        for _, z in ipairs(sorted[i][3]) do
+            if not seen[z] then seen[z] = true; zones[#zones + 1] = z end
+        end
+    end
+    local price, tag = self:GetPrice(id)
+    return {
+        id = id, objs = sorted, price = price, tag = tag, snap = (tag == "snap"),
+        skill = minSkill or 0, bonus = (best and best[4] < 0.5) or false,
+        zones = zones, listed = self:ListedQuantity(id),
+    }
+end
+
+---------------------------------------------------------------------------
+-- Events / slash
+---------------------------------------------------------------------------
+local ev = CreateFrame("Frame")
+FG.eventFrame = ev
+ev:RegisterEvent("ADDON_LOADED")
+ev:RegisterEvent("PLAYER_LOGIN")
+ev:RegisterEvent("AUCTION_HOUSE_SHOW")
+ev:RegisterEvent("AUCTION_HOUSE_CLOSED")
+-- Events that may not exist in every client are registered defensively (an unknown event name is an error).
+for _, name in ipairs({
+    "SKILL_LINES_CHANGED", "SPELLS_CHANGED", "GET_ITEM_INFO_RECEIVED",
+    "REPLICATE_ITEM_LIST_UPDATE", "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED",
+    "AUCTION_ITEM_LIST_UPDATE",   -- only the old Classic auction house uses this one
+}) do
+    pcall(ev.RegisterEvent, ev, name)
+end
+
+ev:SetScript("OnEvent", function(self, event, arg1, ...)
+    if event == "ADDON_LOADED" and arg1 == ADDON then
+        -- the addon used to be called Capitalism: carry its saved settings and prices over once
+        if next(CapitalismDB or {}) == nil and type(ForeverGoldDB) == "table" then
+            CapitalismDB = ForeverGoldDB
+        end
+        CapitalismDB = CapitalismDB or {}
+        CopyDefaults(CapitalismDB, defaults)
+        FG.db = CapitalismDB
+    elseif event == "PLAYER_LOGIN" then
+        FG:RefreshSkills()
+        if FG.RegisterAuctionator then FG:RegisterAuctionator() end
+    elseif event == "SKILL_LINES_CHANGED" or event == "SPELLS_CHANGED" then
+        FG:RefreshSkills()
+    elseif event == "AUCTION_HOUSE_SHOW" then
+        if FG.OnAuctionHouseShow then FG:OnAuctionHouseShow() end
+    elseif event == "AUCTION_HOUSE_CLOSED" then
+        if FG.OnAuctionHouseClosed then FG:OnAuctionHouseClosed() end
+    elseif event == "REPLICATE_ITEM_LIST_UPDATE" then
+        if FG.OnReplicateUpdate then FG:OnReplicateUpdate() end
+    elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
+        if FG.OnCommodityResults then FG:OnCommodityResults(arg1) end
+    elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then
+        if FG.OnItemResults then FG:OnItemResults(arg1) end
+    elseif event == "AUCTION_ITEM_LIST_UPDATE" then
+        if FG.OnAuctionListUpdate then FG:OnAuctionListUpdate() end
+    elseif event == "GET_ITEM_INFO_RECEIVED" then
+        if FG.OnItemInfo then FG:OnItemInfo() end
+    end
+end)
+
+SLASH_CAPITALISM1 = "/capitalism"
+SLASH_CAPITALISM2 = "/cap"
+SlashCmdList["CAPITALISM"] = function(msg)
+    msg = (msg or ""):lower():match("^%s*(.-)%s*$")
+    if msg == "scan" then
+        if FG.StartFullScan then FG:StartFullScan() end
+    elseif msg:find("^model") then
+        local nums = {}
+        for n in msg:gmatch("%-?[%d%.]+") do nums[#nums + 1] = tonumber(n) end
+        FG.db.portrait = FG.db.portrait or {}
+        local c = FG.db.portrait
+        if #nums == 0 then c.scale, c.x, c.y, c.z = nil, nil, nil, nil
+        else c.scale, c.x, c.y, c.z = nums[1], nums[2], nums[3], nums[4] end
+        if FG.ApplyPortraitCamera then FG:ApplyPortraitCamera() end
+        FG:Print(("Portrait camera: distance %s, x %s, y %s, z %s  (/cap model alone resets it)"):format(
+            tostring(c.scale or 1.55), tostring(c.x or 0), tostring(c.y or 0), tostring(c.z or 0)))
+    elseif msg == "reset" then
+        FG.db.pos = nil
+        if FG.ResetPosition then FG:ResetPosition() end
+        FG:Print("Window position reset.")
+    elseif msg == "clear" then
+        FG.db.prices = {}
+        FG.db.scanTime = nil
+        FG:Print("Stored scan data cleared; the built-in snapshot will be used until you scan again.")
+        if FG.RefreshUI then FG:RefreshUI() end
+    elseif msg == "auto" then
+        FG.db.autoShow = not FG.db.autoShow
+        FG:Print("Auto-open with the Auction House: " .. (FG.db.autoShow and "on" or "off"))
+    elseif msg == "help" or msg == "?" then
+        FG:Print("/cap - open or close the window anywhere (scans and Purchase still need the Auction House)")
+        FG:Print("/cap scan - run a full Auction House scan")
+        FG:Print("/cap model <distance> <x> <y> <z> - adjust how the NPC head is framed in the recipe dialog")
+        FG:Print("/cap auto - toggle opening automatically with the Auction House")
+        FG:Print("/cap reset - reset window position;  /cap clear - forget stored scan data")
+    else
+        if FG.ToggleUI then FG:ToggleUI(true) end
+    end
+end

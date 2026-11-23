@@ -1,0 +1,312 @@
+-- Capitalism!: auction house scanning.
+-- WoW Forever uses the retail-style auction house (C_AuctionHouse), so:
+--   * Full Scan   = C_AuctionHouse.ReplicateItems()  (server allows it once every 15 minutes)
+--   * Scan Tab    = one search per item (commodity or item search), throttled
+-- The old Classic QueryAuctionItems API is kept as a fallback for clients that still use it.
+local ADDON, FG = ...
+local D = FG.Data
+
+local floor = math.floor
+local CHUNK = 500             -- auctions read per frame during a full scan
+local FULL_TIMEOUT = 120      -- seconds to wait for the server to answer a full scan
+local ITEM_TIMEOUT = 6        -- seconds to wait for one item search
+local REPLICATE_COOLDOWN = 15 * 60
+
+FG.scan = nil
+FG.status = ""
+FG.modernAH = (C_AuctionHouse ~= nil and C_AuctionHouse.ReplicateItems ~= nil)
+
+function FG:SetStatus(text)
+    self.status = text or ""
+    if self.UpdateStatus then self:UpdateStatus() end
+end
+
+function FG:ScanBusy() return self.scan ~= nil end
+
+---------------------------------------------------------------------------
+-- Collecting results
+---------------------------------------------------------------------------
+local function AddResult(result, itemId, unit, qty)
+    local e = result[itemId]
+    if not e then
+        result[itemId] = { p = unit, q = qty }
+    else
+        e.q = e.q + qty
+        if unit < e.p then e.p = unit end
+    end
+end
+
+-- modern full scan: one replicate entry (0-based index)
+local function ReadReplicate(i, result)
+    local info = { C_AuctionHouse.GetReplicateItemInfo(i) }
+    local count, buyout, saleStatus, itemId = info[3], info[10], info[16], info[17]
+    if not itemId or not count or count < 1 or not buyout or buyout < 1 then return end
+    if saleStatus == 1 then return end
+    AddResult(result, itemId, buyout / count, count)
+end
+
+-- legacy full scan / targeted: one list entry (1-based index)
+local function ReadLegacy(i, result, onlyId)
+    local _, _, count, _, _, _, _, _, _, buyout, _, _, _, _, _, saleStatus, itemId = GetAuctionItemInfo("list", i)
+    if not itemId or not count or count < 1 or not buyout or buyout < 1 then return end
+    if saleStatus == 1 then return end
+    if onlyId and itemId ~= onlyId then return end
+    AddResult(result, itemId, buyout / count, count)
+end
+
+local function Finish(self, ok, msg)
+    local s = self.scan
+    self.scan = nil
+    self.updater:Hide()
+    if ok and s then
+        local n = 0
+        if s.kind == "full" then
+            local fresh = {}
+            for id, e in pairs(s.result) do fresh[id] = { p = floor(e.p + 0.5), q = e.q }; n = n + 1 end
+            self.db.prices = fresh
+        else
+            for id, e in pairs(s.result) do
+                self.db.prices[id] = { p = floor(e.p + 0.5), q = e.q }
+                n = n + 1
+            end
+        end
+        self.db.scanTime = time()
+        self.db.scanKind = s.kind
+        self:Print(("Scan finished - %d item prices updated."):format(n))
+        self:SetStatus(("Scan finished: %d items"):format(n))
+    elseif msg then
+        self:Print(msg)
+        self:SetStatus(msg)
+    end
+    if self.RefreshUI then self:RefreshUI() end
+end
+
+---------------------------------------------------------------------------
+-- Full scan
+---------------------------------------------------------------------------
+function FG:StartFullScan()
+    if not self.ahOpen then self:Print("Open the Auction House first."); return end
+    if self.scan then self:Print("A scan is already running."); return end
+
+    if self.modernAH then
+        local last = self.db.lastReplicate
+        if last and (time() - last) < REPLICATE_COOLDOWN then
+            local left = REPLICATE_COOLDOWN - (time() - last)
+            self:Print(("Full scans are limited to once every 15 minutes - about %d min %d s left. Use 'Scan Tab' meanwhile."):format(floor(left / 60), left % 60))
+            self:SetStatus("Full scan on cooldown - use 'Scan Tab'")
+            return
+        end
+        self.db.lastReplicate = time()
+        self.scan = { kind = "full", mode = "modern", state = "waiting", t0 = GetTime(), result = {} }
+        self.updater:Show()
+        self:SetStatus("Full scan requested - waiting for the server (this can take a while)...")
+        C_AuctionHouse.ReplicateItems()
+        return
+    end
+
+    -- legacy Classic auction house
+    local canQuery, canMass = CanSendAuctionQuery()
+    if not canQuery then self:Print("The Auction House is busy - try again in a moment."); return end
+    if not canMass then
+        self:Print("Full scans are limited to once every 15 minutes. Use 'Scan Tab' to refresh the items on screen.")
+        self:SetStatus("Full scan on cooldown - use 'Scan Tab'")
+        return
+    end
+    self.scan = { kind = "full", mode = "legacy", state = "waiting", t0 = GetTime(), result = {} }
+    self.updater:Show()
+    self:SetStatus("Full scan requested - waiting for the server...")
+    QueryAuctionItems("", nil, nil, 0, false, -1, true)
+end
+
+function FG:OnReplicateUpdate()
+    local s = self.scan
+    if not s or s.mode ~= "modern" or s.kind ~= "full" or s.state ~= "waiting" then return end
+    local n = C_AuctionHouse.GetNumReplicateItems()
+    if n and n > 0 then
+        s.state = "reading"
+        s.n, s.i = n, 0
+        self:SetStatus(("Reading %d auctions..."):format(n))
+    end
+end
+
+function FG:OnAuctionListUpdate()   -- legacy only
+    local s = self.scan
+    if not s or s.mode ~= "legacy" then return end
+    if s.kind == "full" and s.state == "waiting" then
+        local n = GetNumAuctionItems("list")
+        if n and n > 0 then
+            s.state = "reading"
+            s.n, s.i = n, 1
+            self:SetStatus(("Reading %d auctions..."):format(n))
+        end
+    elseif s.kind == "targeted" and s.state == "waiting" then
+        local item = s.queue[s.qi]
+        if not item then return end
+        local n = GetNumAuctionItems("list") or 0
+        for i = 1, n do ReadLegacy(i, s.result, item.id) end
+        local perPage = NUM_AUCTION_ITEMS_PER_PAGE or 50
+        if n >= perPage and s.page < 4 then
+            s.page = s.page + 1
+            s.state = "send"
+        else
+            s.qi, s.page, s.state = s.qi + 1, 0, "send"
+        end
+    end
+end
+
+---------------------------------------------------------------------------
+-- Targeted scan (one search per item)
+---------------------------------------------------------------------------
+function FG:StartTargetedScan(ids)
+    if not self.ahOpen then self:Print("Open the Auction House first."); return end
+    if self.scan then self:Print("A scan is already running."); return end
+    local queue, seen = {}, {}
+    for _, id in ipairs(ids or {}) do
+        if not seen[id] then
+            seen[id] = true
+            local name = (FG.GetItemInfo and FG.GetItemInfo(id)) or D.names[id]
+            if name then queue[#queue + 1] = { id = id, name = name } end
+        end
+    end
+    if #queue == 0 then self:Print("Nothing to scan on this tab."); return end
+    self.scan = {
+        kind = "targeted", mode = self.modernAH and "modern" or "legacy",
+        state = "send", queue = queue, qi = 1, page = 0, retry = 0, result = {}, t0 = GetTime(),
+    }
+    if self.modernAH and C_Item and C_Item.RequestLoadItemDataByID then
+        for i = 1, math.min(#queue, 300) do C_Item.RequestLoadItemDataByID(queue[i].id) end
+    end
+    self.updater:Show()
+    self:SetStatus(("Scanning %d items..."):format(#queue))
+end
+
+local function NextItem(s)
+    s.qi, s.page, s.retry, s.state = s.qi + 1, 0, 0, "send"
+end
+
+function FG:OnCommodityResults(itemID)
+    local s = self.scan
+    if not s or s.mode ~= "modern" or s.kind ~= "targeted" or s.state ~= "waiting" or s.cur ~= itemID then return end
+    local n = C_AuctionHouse.GetNumCommoditySearchResults(itemID) or 0
+    if n > 0 then
+        local info = C_AuctionHouse.GetCommoditySearchResultInfo(itemID, 1)
+        local qty = C_AuctionHouse.GetCommoditySearchResultsQuantity(itemID)
+        if info and info.unitPrice and info.unitPrice > 0 then
+            s.result[itemID] = { p = info.unitPrice, q = qty or info.quantity or 0 }
+        end
+        NextItem(s)
+    elseif s.retry < 2 then
+        s.retry, s.state = s.retry + 1, "send"      -- the server sometimes answers empty before the data arrives
+    else
+        NextItem(s)
+    end
+end
+
+function FG:OnItemResults(itemKey)
+    local s = self.scan
+    if not s or s.mode ~= "modern" or s.kind ~= "targeted" or s.state ~= "waiting" then return end
+    if type(itemKey) ~= "table" or itemKey.itemID ~= s.cur then return end
+    local n = C_AuctionHouse.GetNumItemSearchResults(itemKey) or 0
+    if n > 0 then
+        local best, qty = nil, 0
+        for i = 1, math.min(n, 50) do
+            local info = C_AuctionHouse.GetItemSearchResultInfo(itemKey, i)
+            if info and info.buyoutAmount and info.buyoutAmount > 0 then
+                local q = info.quantity or 1
+                local unit = info.buyoutAmount / q
+                qty = qty + q
+                if not best or unit < best then best = unit end
+            end
+        end
+        if best then s.result[s.cur] = { p = best, q = qty } end
+        NextItem(s)
+    elseif s.retry < 2 then
+        s.retry, s.state = s.retry + 1, "send"
+    else
+        NextItem(s)
+    end
+end
+
+---------------------------------------------------------------------------
+-- Driver
+---------------------------------------------------------------------------
+local updater = CreateFrame("Frame")
+updater:Hide()
+FG.updater = updater
+
+local function SortsPrice()
+    if Enum and Enum.AuctionHouseSortOrder then
+        return { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false } }
+    end
+    return {}
+end
+
+updater:SetScript("OnUpdate", function()
+    local s = FG.scan
+    if not s then updater:Hide(); return end
+    if not FG.ahOpen then
+        Finish(FG, false, "Scan cancelled: the Auction House was closed.")
+        return
+    end
+
+    if s.kind == "full" then
+        if s.state == "waiting" then
+            if GetTime() - s.t0 > FULL_TIMEOUT then
+                FG.db.lastReplicate = nil
+                Finish(FG, false, "No answer from the server for the full scan. If Auctionator (or another addon) already did a full scan in the last 15 minutes, the server ignores a second one - try 'Scan Tab', or set Prices to Auctionator.")
+            end
+        elseif s.state == "reading" then
+            if s.mode == "modern" then
+                local last = math.min(s.i + CHUNK - 1, s.n - 1)
+                for i = s.i, last do ReadReplicate(i, s.result) end
+                s.i = last + 1
+                if s.i >= s.n then Finish(FG, true)
+                else FG:SetStatus(("Reading auctions... %d%%"):format(floor(s.i / s.n * 100))) end
+            else
+                local last = math.min(s.i + CHUNK - 1, s.n)
+                for i = s.i, last do ReadLegacy(i, s.result) end
+                s.i = last + 1
+                if s.i > s.n then Finish(FG, true)
+                else FG:SetStatus(("Reading auctions... %d%%"):format(floor(s.i / s.n * 100))) end
+            end
+        end
+        return
+    end
+
+    -- targeted
+    if s.state == "send" then
+        local item = s.queue[s.qi]
+        if not item then
+            Finish(FG, true)
+            return
+        end
+        if s.mode == "modern" then
+            if C_AuctionHouse.IsThrottledMessageSystemReady() then
+                s.state, s.tsent, s.cur = "waiting", GetTime(), item.id
+                FG:SetStatus(("Scanning %d/%d: %s"):format(s.qi, #s.queue, item.name))
+                C_AuctionHouse.SendSearchQuery(C_AuctionHouse.MakeItemKey(item.id), SortsPrice(), false)
+            end
+        elseif CanSendAuctionQuery() then
+            s.state, s.tsent = "waiting", GetTime()
+            FG:SetStatus(("Scanning %d/%d: %s"):format(s.qi, #s.queue, item.name))
+            QueryAuctionItems(item.name, nil, nil, s.page, false, -1, false, true)
+        end
+    elseif s.state == "waiting" then
+        if GetTime() - s.tsent > ITEM_TIMEOUT then
+            if s.retry < 1 then s.retry, s.state = s.retry + 1, "send" else NextItem(s) end
+        end
+    end
+end)
+
+---------------------------------------------------------------------------
+-- Auctionator: refresh our window whenever its database updates
+---------------------------------------------------------------------------
+function FG:RegisterAuctionator()
+    if self.atrRegistered then return end
+    if Auctionator and Auctionator.API and Auctionator.API.v1 and Auctionator.API.v1.RegisterForDBUpdate then
+        local ok = pcall(Auctionator.API.v1.RegisterForDBUpdate, ADDON, function()
+            if FG.RefreshUI then FG:RefreshUI() end
+        end)
+        self.atrRegistered = ok and true or false
+    end
+end

@@ -1,0 +1,24 @@
+## Interface: 16001
+## Title: |cffffd100Capitalism!|r |cffffffffCrafting & More|r
+## Notes: Gold making, crafting profits, recipe farming, Waylaid Crates, trainers and a shopping-list calculator for WoW Forever, priced from your own Auction House scan or Auctionator.
+## Author: Capitalism
+## Version: 2.0.0
+## SavedVariables: CapitalismDB, ForeverGoldDB
+## OptionalDeps: Auctionator
+## IconTexture: Interface\Icons\INV_Misc_Coin_01
+
+Data_Core.lua
+Data_Recipes.lua
+Data_Skinning.lua
+Data_Gathering.lua
+Data_Sources.lua
+Data_Market.lua
+Data_Crates.lua
+Data_Training.lua
+Core.lua
+Scan.lua
+Calc.lua
+Settings.lua
+Map.lua
+Source.lua
+UI.lua
