@@ -18,6 +18,7 @@ Data_Writs.lua
 Data_Leveling.lua
 Data_Training.lua
 Data_Tools.lua
+Data_NPCs.lua
 Core.lua
 Sales.lua
 Scan.lua
@@ -32,5 +33,7 @@ ProfitUI.lua
 Leveling.lua
 LevelingUI.lua
 Map.lua
+Waypoints.lua
+Banner.lua
 Source.lua
 UI.lua

@@ -524,6 +524,8 @@ local function Build()
     function f:ShowLocation()
         local s = self.srcs and self.srcs[self.index or 1]
         if not s then return end
+        -- an NPC we have coordinates for gets a real map waypoint; otherwise the zone is shown
+        if s[2] and FG.ShowNPC and FG:ShowNPC(s[2], s[3]) then return end
         FG:ShowZonesOnMap(s[6], s[3])
     end
 

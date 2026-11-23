@@ -266,6 +266,7 @@ function FG:LevelUpdate()
     U.vendor:SetChecked(st.vendor)
     U.drops:SetChecked(st.drops)
     U.all:SetChecked(st.all)
+    U.follow:SetText(FG:RouteActive(st.key) and "Stop" or "Follow")
     U.ah:SetChecked(st.ah)
 end
 
@@ -347,6 +348,28 @@ function FG:BuildLevelUI(f)
     U.from = NumBox("CapitalismLevelFrom", 58, -76, "from")
     Label("to", 101, -80)
     U.to = NumBox("CapitalismLevelTo", 120, -76, "to")
+    -- Follow: shows the route banner (Banner.lua) for this profession, built from the plan in this tab
+    U.follow = CreateFrame("Button", nil, c, "UIPanelButtonTemplate")
+    U.follow:SetSize(66, 20)
+    U.follow:SetPoint("TOPLEFT", c, "TOPLEFT", 176, -76)
+    U.follow:SetScript("OnClick", function()
+        local st = State()
+        if FG:RouteActive(st.key) then
+            FG:RouteStop()
+        else
+            local plan = FG.levelPlan
+            FG:RouteStart(st.key, plan and plan.to or st.to or 300, { vendor = st.vendor, drops = st.drops, ah = st.ah })
+        end
+        FG:LevelUpdate()
+    end)
+    U.follow:SetScript("OnEnter", function(s)
+        GameTooltip:SetOwner(s, "ANCHOR_TOP")
+        GameTooltip:AddLine("Follow this route", 1, 0.82, 0)
+        GameTooltip:AddLine("Shows a small banner that tells you what to do next: get a tool, learn the recipe (with a map waypoint to the trainer), buy materials and craft. It updates as your skill and bags change.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    U.follow:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
     local function Check(name, x, y, text, key, tip)
         local cb = CreateFrame("CheckButton", name, c, "UICheckButtonTemplate")
         cb:SetSize(22, 22)
