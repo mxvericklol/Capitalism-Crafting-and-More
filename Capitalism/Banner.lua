@@ -1,11 +1,23 @@
--- Capitalism!: the route banner. A small movable banner that follows a profession route from the Professions tab and says what to
--- do next: get a missing tool, learn the recipe (with a map waypoint to the trainer), buy materials, craft. It is built from the
--- same plan the Professions tab shows, made again from your current skill every time something changes, so it never goes stale.
+-- Capitalism!: the route assistant. A banner at the top of the screen that follows a profession route from the Professions tab and
+-- says what to do next - get a missing tool, learn the recipe (and go to the trainer), buy materials, craft - with buttons to
+-- skip a task, step through the tasks, set a waypoint and follow it with a GPS arrow, open the planner, or stop the route.
+--
+-- It is built from the same plan the Professions tab shows, made again from your current skill whenever your skill, bags or recipes
+-- change, so it never goes stale. Navigation maths is in Navigation.lua; map waypoints in Waypoints.lua.
 local ADDON, FG = ...
 local D = FG.Data
 
-local banner
-local taskIndex = 1
+local assistant
+local view = { index = 1 }
+local current = { tasks = {}, rank = nil, route = nil, step = nil }
+
+local KIND_COLOR = {
+    tool = { 0.35, 0.65, 1 }, learn = { 0.75, 0.45, 1 }, buy = { 1, 0.82, 0.25 }, craft = { 0.35, 0.9, 0.45 },
+}
+local ICON = {
+    tool = "Interface\\Icons\\INV_Hammer_20", learn = "Interface\\Icons\\INV_Misc_Book_09",
+    buy = "Interface\\Icons\\INV_Misc_Coin_01", craft = "Interface\\Icons\\INV_Misc_Gear_01",
+}
 
 local function ItemCount(id)
     if C_Item and C_Item.GetItemCount then
@@ -13,6 +25,22 @@ local function ItemCount(id)
         if ok and n then return n end
     end
     return 0
+end
+
+local function ProfName(key)
+    for _, p in ipairs(D.levelingProfs or {}) do if p[1] == key then return p[2] end end
+    return key
+end
+
+local function Opt(name)
+    local a = FG.db and FG.db.assistant
+    if not a or a[name] == nil then return name ~= "collapsed" end       -- everything is on, except "collapsed"
+    return a[name]
+end
+
+local function SetOpt(name, value)
+    FG.db.assistant = FG.db.assistant or {}
+    FG.db.assistant[name] = value
 end
 
 ---------------------------------------------------------------------------
@@ -29,24 +57,34 @@ function FG:TrainerFor(profName, learnedAt)
     pick = pick or ranks[1]
     local fac = self:PlayerFaction()
     local here = self.ContinentOf and self.ContinentOf(self.PlayerMapID and self.PlayerMapID())
-    local best, bestSpot, bestSame
+    local best, bestSame
     for _, t in ipairs(pick[6]) do
         local react = (fac == 2) and t[5] or t[4]
         if fac == nil or react >= 0 then
-            local spots = self:NPCSpots(t[1])
-            local sp = spots[1]
+            local sp = self:NPCSpots(t[1])[1]
             if sp then
                 local same = (self.ContinentOf and self.ContinentOf(sp.mapID) == here) and true or false
-                if not best or (same and not bestSame) then best, bestSpot, bestSame = t, sp, same end
+                if not best or (same and not bestSame) then best, bestSame = t, same end
             end
         end
     end
     return best and { id = best[1], name = best[2] } or nil
 end
 
+-- the destination of an NPC for the navigation: { map, x, y, name, zone }, or nil
+local function NPCDest(npcId, name)
+    local sp = FG:NPCSpots(npcId)[1]
+    if not sp then return nil end
+    return { map = sp.mapID, x = sp.x, y = sp.y, name = name, zone = sp.zone }
+end
+
 ---------------------------------------------------------------------------
 -- The tasks of the current step
 ---------------------------------------------------------------------------
+local function Skipped(r, stepKey, taskKey)
+    return r.skipped and r.skipped[stepKey] and r.skipped[stepKey][taskKey]
+end
+
 function FG:RouteTasks()
     local r = self.db and self.db.route
     if not r then return nil end
@@ -60,23 +98,36 @@ function FG:RouteTasks()
     end
     if not step then return {}, r, rank, plan end
     local rec = step.rec
+    local stepKey = rec.sid .. ":" .. step.s0
+    if r.skipped then                                           -- skips only last for the step they were made in
+        for k in pairs(r.skipped) do if k ~= stepKey then r.skipped[k] = nil end end
+    end
     local tasks = {}
+    local function Add(t)
+        if not Skipped(r, stepKey, t.key) then
+            t.stepKey = stepKey
+            tasks[#tasks + 1] = t
+        end
+    end
     for _, t in ipairs(step.tools or {}) do
         local name = (t.id and self:ItemName(t.id)) or t.name or "a tool"
-        tasks[#tasks + 1] = { kind = "tool", text = "Get " .. name .. (t.price and (" (about " .. self.FormatMoney(t.price) .. ")") or ""),
+        Add({ key = "tool:" .. (t.id or name), kind = "tool", title = "Get a tool", text = "Get " .. name,
+            detail = t.price and ("About " .. self.FormatMoney(t.price) .. " on the Auction House") or "Needed for this recipe",
             go = t.id and function()
                 if FG.ahOpen then FG:PurchaseItem(t.id, 1) else FG:Print("Open the Auction House to buy " .. name .. ".") end
-            end or nil }
+            end or nil, goLabel = "Buy" })
     end
     if (step.fee or 0) > 0 then
-        local prof = nil
-        for _, p in ipairs(D.levelingProfs or {}) do if p[1] == r.prof then prof = p[2] end end
-        local trainer = rec.src == 1 and prof and self:TrainerFor(prof, rec.L) or nil
+        local prof = ProfName(r.prof)
+        local trainer = rec.src == 1 and self:TrainerFor(prof, rec.L) or nil
         if trainer then
-            tasks[#tasks + 1] = { kind = "learn", text = "Learn " .. rec.name .. " from " .. trainer.name .. " (" .. self.FormatMoney(step.fee) .. ")",
-                go = function() if not FG:ShowNPC(trainer.id, trainer.name) then FG:Print("No map position for " .. trainer.name .. " yet.") end end }
+            local dest = NPCDest(trainer.id, trainer.name)
+            Add({ key = "learn:" .. rec.sid, kind = "learn", title = "Learn a recipe", text = "Learn " .. rec.name,
+                detail = ("From %s%s - %s"):format(trainer.name, dest and dest.zone and (" in " .. dest.zone) or "", self.FormatMoney(step.fee)),
+                dest = dest })
         else
-            tasks[#tasks + 1] = { kind = "learn", text = "Learn " .. rec.name .. (rec.src == 2 and " (buy the pattern from a vendor)" or ""), go = nil }
+            Add({ key = "learn:" .. rec.sid, kind = "learn", title = "Learn a recipe", text = "Learn " .. rec.name,
+                detail = rec.src == 2 and "Buy the pattern from a vendor (see the Recipes tab)" or "Learn it from your profession trainer" })
         end
     end
     local short = {}
@@ -87,77 +138,132 @@ function FG:RouteTasks()
     if #short > 0 then
         table.sort(short, function(a, b) return a.buy > b.buy end)
         local first = short[1]
-        local text = ("Buy %d %s"):format(first.buy, self:ItemName(first.id) or "?")
-        if #short > 1 then text = text .. (" and %d more"):format(#short - 1) end
-        tasks[#tasks + 1] = { kind = "buy", text = text, go = function()
-            if FG.ahOpen then FG:PurchaseItem(first.id, first.buy) else FG:Print("Open the Auction House to buy the materials.") end
-        end }
+        local lines = {}
+        for i = 1, math.min(3, #short) do lines[#lines + 1] = ("%d %s"):format(short[i].buy, self:ItemName(short[i].id) or "?") end
+        Add({ key = "buy:" .. first.id, kind = "buy", title = "Buy materials",
+            text = ("Buy %d %s%s"):format(first.buy, self:ItemName(first.id) or "?", #short > 1 and (" and %d more"):format(#short - 1) or ""),
+            detail = #short > 1 and table.concat(lines, ", ") or "At the Auction House or a vendor",
+            go = function()
+                if FG.ahOpen then FG:PurchaseItem(first.id, first.buy) else FG:Print("Open the Auction House to buy the materials.") end
+            end, goLabel = "Buy" })
     end
-    tasks[#tasks + 1] = { kind = "craft", text = ("Craft %d %s (skill %d to %d)"):format(step.crafts, rec.name, step.s0, step.s1), go = nil }
+    Add({ key = "craft", kind = "craft", title = "Craft",
+        text = ("Craft %d %s"):format(step.crafts, rec.name),
+        detail = ("Skill %d to %d%s"):format(step.s0, step.s1, step.seconds and ("  -  about " .. FG.FormatDuration(step.seconds)) or "") })
     return tasks, r, rank, plan, step
 end
 
 ---------------------------------------------------------------------------
--- The banner
+-- Widgets
 ---------------------------------------------------------------------------
-local ICON = {
-    tool = "Interface\\Icons\\INV_Hammer_20", learn = "Interface\\Icons\\INV_Misc_Book_09",
-    buy = "Interface\\Icons\\INV_Misc_Coin_01", craft = "Interface\\Icons\\Trade_BlackSmithing",
-}
+local function Flat(parent, text, w, h)
+    local b = CreateFrame("Button", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    b:SetSize(w, h or 20)
+    b:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+    b:SetBackdropColor(0.13, 0.13, 0.2, 0.95)
+    b:SetBackdropBorderColor(0.4, 0.33, 0.12, 1)
+    b.label = b:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    b.label:SetPoint("CENTER")
+    b.label:SetText(text)
+    b:SetScript("OnEnter", function(s)
+        if s:IsEnabled() then s:SetBackdropColor(0.22, 0.2, 0.32, 1) end
+        if s.tip then
+            GameTooltip:SetOwner(s, "ANCHOR_BOTTOM")
+            GameTooltip:AddLine(s.tip, 1, 1, 1, true)
+            GameTooltip:Show()
+        end
+    end)
+    b:SetScript("OnLeave", function(s) s:SetBackdropColor(0.13, 0.13, 0.2, 0.95); GameTooltip:Hide() end)
+    local setEnabled = b.SetEnabled
+    b.SetEnabled = function(s, on)
+        setEnabled(s, on)
+        s.label:SetTextColor(on and 1 or 0.45, on and 0.82 or 0.45, on and 0 or 0.45)
+    end
+    return b
+end
 
 local function Build()
-    if banner then return banner end
-    local f = CreateFrame("Frame", "CapitalismRouteBanner", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    f:SetSize(400, 62)
+    if assistant then return assistant end
+    local f = CreateFrame("Frame", "CapitalismRouteAssistant", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    f:SetSize(500, 92)
     f:SetFrameStrata("MEDIUM")
     f:SetClampedToScreen(true)
     f:SetMovable(true)
     f:EnableMouse(true)
     f:RegisterForDrag("LeftButton")
-    f:SetBackdrop({
-        bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-        tile = false, edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 },
-    })
-    f:SetBackdropColor(0.05, 0.05, 0.1, 0.92)
-    f:SetBackdropBorderColor(0.8, 0.62, 0.15, 1)
+    f:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+    f:SetBackdropColor(0.035, 0.04, 0.07, 0.93)
+    f:SetBackdropBorderColor(0.45, 0.37, 0.12, 0.9)
     f:SetScript("OnDragStart", f.StartMoving)
     f:SetScript("OnDragStop", function(s)
         s:StopMovingOrSizing()
         local p, _, rp, x, y = s:GetPoint()
         if FG.db then FG.db.bannerPos = { p, rp, x, y } end
     end)
-    f.icon = f:CreateTexture(nil, "ARTWORK")
-    f.icon:SetSize(36, 36)
-    f.icon:SetPoint("LEFT", 10, 0)
-    f.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    f.title:SetPoint("TOPLEFT", f.icon, "TOPRIGHT", 8, 0)
-    f.title:SetPoint("RIGHT", f, "RIGHT", -110, 0)
-    f.title:SetJustifyH("LEFT")
-    f.text = f:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-    f.text:SetPoint("TOPLEFT", f.title, "BOTTOMLEFT", 0, -3)
-    f.text:SetPoint("RIGHT", f, "RIGHT", -110, 0)
-    f.text:SetJustifyH("LEFT")
-    f.text:SetWordWrap(true)
 
-    local function Btn(label, w, x)
-        local b = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-        b:SetSize(w, 20)
-        b:SetPoint("TOPRIGHT", f, "TOPRIGHT", x, -8)
-        b:SetText(label)
-        return b
-    end
-    f.go = Btn("Go", 44, -26)
-    f.go:SetScript("OnClick", function()
-        local t = f.tasks and f.tasks[taskIndex]
-        if t and t.go then t.go() end
-    end)
-    f.prev = Btn("<", 22, -76)
-    f.prev:SetScript("OnClick", function() taskIndex = math.max(1, taskIndex - 1); FG:BannerRender() end)
-    f.next = Btn(">", 22, -52)
-    f.next:SetScript("OnClick", function() taskIndex = math.min(#(f.tasks or {}), taskIndex + 1); FG:BannerRender() end)
+    f.accent = f:CreateTexture(nil, "ARTWORK")
+    f.accent:SetPoint("TOPLEFT", 1, -1)
+    f.accent:SetPoint("BOTTOMLEFT", 1, 4)
+    f.accent:SetWidth(4)
+
+    f.icon = f:CreateTexture(nil, "ARTWORK")
+    f.icon:SetSize(46, 46)
+    f.icon:SetPoint("LEFT", 16, 3)
+    f.icon:SetTexCoord(0.07, 0.93, 0.07, 0.93)
+    if f.icon.SetMask then pcall(f.icon.SetMask, f.icon, "Interface\\CharacterFrame\\TempPortraitAlphaMask") end
+    f.ring = f:CreateTexture(nil, "BACKGROUND")
+    f.ring:SetPoint("TOPLEFT", f.icon, "TOPLEFT", -2, 2)
+    f.ring:SetPoint("BOTTOMRIGHT", f.icon, "BOTTOMRIGHT", 2, -2)
+    f.ring:SetColorTexture(1, 1, 1, 0.9)
+    if f.ring.SetMask then pcall(f.ring.SetMask, f.ring, "Interface\\CharacterFrame\\TempPortraitAlphaMask") end
+
+    f.title = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    f.title:SetPoint("TOPLEFT", f.icon, "TOPRIGHT", 12, 0)
+    f.title:SetPoint("RIGHT", f, "RIGHT", -120, 0)
+    f.title:SetJustifyH("LEFT")
+    f.text = f:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
+    f.text:SetPoint("TOPLEFT", f.title, "BOTTOMLEFT", 0, -3)
+    f.text:SetPoint("RIGHT", f, "RIGHT", -16, 0)
+    f.text:SetJustifyH("LEFT")
+    f.text:SetWordWrap(false)
+    f.detail = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    f.detail:SetPoint("TOPLEFT", f.text, "BOTTOMLEFT", 0, -3)
+    f.detail:SetPoint("RIGHT", f, "RIGHT", -16, 0)
+    f.detail:SetJustifyH("LEFT")
+    f.detail:SetWordWrap(false)
+
+    f.bar = CreateFrame("StatusBar", nil, f)
+    f.bar:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 5, 1)
+    f.bar:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -1, 1)
+    f.bar:SetHeight(3)
+    f.bar:SetStatusBarTexture("Interface\\Buttons\\WHITE8X8")
+    f.bar:SetMinMaxValues(0, 1)
+
+    -- step counter and the arrows to look at the other tasks
+    f.next = CreateFrame("Button", nil, f)
+    f.next:SetSize(18, 18)
+    f.next:SetPoint("TOPRIGHT", f, "TOPRIGHT", -30, -6)
+    f.next:SetNormalTexture("Interface\\Buttons\\UI-SpellbookIcon-NextPage-Up")
+    f.next:SetPushedTexture("Interface\\Buttons\\UI-SpellbookIcon-NextPage-Down")
+    f.next:SetDisabledTexture("Interface\\Buttons\\UI-SpellbookIcon-NextPage-Disabled")
+    f.next:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+    f.next:SetScript("OnClick", function() view.index = math.min(#current.tasks, view.index + 1); FG:BannerRender(true) end)
+    f.count = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    f.count:SetPoint("RIGHT", f.next, "LEFT", -2, 0)
+    f.count:SetWidth(34)
+    f.count:SetJustifyH("CENTER")
+    f.prev = CreateFrame("Button", nil, f)
+    f.prev:SetSize(18, 18)
+    f.prev:SetPoint("RIGHT", f.count, "LEFT", -2, 0)
+    f.prev:SetNormalTexture("Interface\\Buttons\\UI-SpellbookIcon-PrevPage-Up")
+    f.prev:SetPushedTexture("Interface\\Buttons\\UI-SpellbookIcon-PrevPage-Down")
+    f.prev:SetDisabledTexture("Interface\\Buttons\\UI-SpellbookIcon-PrevPage-Disabled")
+    f.prev:SetHighlightTexture("Interface\\Buttons\\UI-Common-MouseHilight", "ADD")
+    f.prev:SetScript("OnClick", function() view.index = math.max(1, view.index - 1); FG:BannerRender(true) end)
+
     f.close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
     f.close:SetSize(22, 22)
-    f.close:SetPoint("TOPRIGHT", f, "TOPRIGHT", 1, 1)
+    f.close:SetPoint("TOPRIGHT", f, "TOPRIGHT", 2, 2)
     f.close:SetScript("OnClick", function() FG:RouteStop() end)
     f.close:SetScript("OnEnter", function(s)
         GameTooltip:SetOwner(s, "ANCHOR_BOTTOM")
@@ -165,79 +271,304 @@ local function Build()
         GameTooltip:Show()
     end)
     f.close:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    -- action buttons (bottom right)
+    f.skip = Flat(f, "Skip", 48, 20)
+    f.skip:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -10, 9)
+    f.skip.tip = "Skip this task for now. It comes back when you reach the next step of the route."
+    f.skip:SetScript("OnClick", function()
+        local t = current.tasks[view.index]
+        local r = FG.db and FG.db.route
+        if not (t and r) then return end
+        r.skipped = r.skipped or {}
+        r.skipped[t.stepKey] = r.skipped[t.stepKey] or {}
+        r.skipped[t.stepKey][t.key] = true
+        FG:BannerRefresh(true)
+    end)
+    f.window = Flat(f, "Planner", 54, 20)
+    f.window:SetPoint("RIGHT", f.skip, "LEFT", -6, 0)
+    f.window.tip = "Open this route in the Professions tab."
+    f.window:SetScript("OnClick", function()
+        local r = FG.db and FG.db.route
+        if r and FG.OpenProfessionPlanner then FG:OpenProfessionPlanner(r.prof) end
+    end)
+    f.go = Flat(f, "Navigate", 70, 20)
+    f.go:SetPoint("RIGHT", f.window, "LEFT", -6, 0)
+    f.go:SetScript("OnClick", function() FG:AssistantGo() end)
+
+    -- clicking the title line folds the banner to a single line
+    f.fold = CreateFrame("Button", nil, f)
+    f.fold:SetPoint("TOPLEFT", f.title, "TOPLEFT")
+    f.fold:SetPoint("BOTTOMRIGHT", f.title, "BOTTOMRIGHT")
+    f.fold:SetScript("OnClick", function() SetOpt("collapsed", not Opt("collapsed")); FG:BannerRender(true) end)
+    f.fold:SetScript("OnEnter", function(s)
+        GameTooltip:SetOwner(s, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine("Click to fold or unfold the banner", 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    f.fold:SetScript("OnLeave", function() GameTooltip:Hide() end)
+
+    f:SetScript("OnEnter", function(s)
+        if #current.tasks == 0 then return end
+        GameTooltip:SetOwner(s, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine(ProfName(current.route and current.route.prof or ""), 1, 0.82, 0)
+        for i, t in ipairs(current.tasks) do
+            local c = KIND_COLOR[t.kind] or { 1, 1, 1 }
+            GameTooltip:AddLine((i == view.index and "> " or "   ") .. t.text, c[1], c[2], c[3])
+        end
+        if current.plan then
+            local shown = 0
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddLine("Coming up", 0.7, 0.7, 0.7)
+            for i = 2, #current.plan.steps do
+                local st = current.plan.steps[i]
+                if not st.gap and shown < 4 then
+                    shown = shown + 1
+                    GameTooltip:AddLine(("   %d-%d  %s  x%d"):format(st.s0, st.s1, st.rec.name, st.crafts), 0.8, 0.8, 0.8)
+                end
+            end
+        end
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("Drag to move. Right-click for options.", 0.5, 0.5, 0.5)
+        GameTooltip:Show()
+    end)
+    f:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    f:SetScript("OnMouseUp", function(s, button)
+        if button == "RightButton" and MenuUtil and MenuUtil.CreateContextMenu then
+            MenuUtil.CreateContextMenu(s, function(_, root)
+                root:CreateCheckbox("Show the GPS arrow", function() return Opt("arrow") end, function() SetOpt("arrow", not Opt("arrow")); FG:NavChanged() end)
+                root:CreateCheckbox("Fold the banner", function() return Opt("collapsed") end, function() SetOpt("collapsed", not Opt("collapsed")); FG:BannerRender(true) end)
+                root:CreateButton("Reset position", function()
+                    FG.db.bannerPos = nil
+                    s:ClearAllPoints()
+                    s:SetPoint("TOP", UIParent, "TOP", 0, -110)
+                end)
+                root:CreateButton("Stop the route", function() FG:RouteStop() end)
+            end)
+        end
+    end)
     f:Hide()
-    banner = f
+
+    -- the GPS arrow panel, above the banner
+    local n = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    n:SetSize(300, 44)
+    n:SetPoint("BOTTOM", f, "TOP", 0, 6)
+    n:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+    n:SetBackdropColor(0.035, 0.04, 0.07, 0.93)
+    n:SetBackdropBorderColor(0.45, 0.37, 0.12, 0.9)
+    n.arrow = n:CreateTexture(nil, "ARTWORK")
+    n.arrow:SetSize(30, 30)
+    n.arrow:SetPoint("LEFT", 10, 0)
+    n.arrow:SetTexture("Interface\\Minimap\\ROTATING-MINIMAPARROW")
+    n.name = n:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    n.name:SetPoint("TOPLEFT", n.arrow, "TOPRIGHT", 10, 1)
+    n.name:SetPoint("RIGHT", n, "RIGHT", -30, 0)
+    n.name:SetJustifyH("LEFT")
+    n.name:SetWordWrap(false)
+    n.info = n:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    n.info:SetPoint("TOPLEFT", n.name, "BOTTOMLEFT", 0, -3)
+    n.info:SetPoint("RIGHT", n, "RIGHT", -8, 0)
+    n.info:SetJustifyH("LEFT")
+    n.info:SetWordWrap(false)
+    n.stop = CreateFrame("Button", nil, n, "UIPanelCloseButton")
+    n.stop:SetSize(20, 20)
+    n.stop:SetPoint("TOPRIGHT", n, "TOPRIGHT", 3, 3)
+    n.stop:SetScript("OnClick", function() FG:NavClear() end)
+    n:Hide()
+    f.nav = n
+
+    local acc = 0
+    n:SetScript("OnUpdate", function(s, dt)
+        acc = acc + dt
+        if acc < 0.05 then return end
+        acc = 0
+        FG:NavUpdate()
+    end)
+
+    assistant = f
     return f
 end
 
-function FG:BannerRender()
+---------------------------------------------------------------------------
+-- Drawing
+---------------------------------------------------------------------------
+function FG:BannerRender(keepIndex)
     local f = Build()
     local tasks, r, rank, plan, step = self:RouteTasks()
     if not r then f:Hide() return end
-    f.tasks = tasks or {}
-    local prof = r.prof
-    for _, p in ipairs(D.levelingProfs or {}) do if p[1] == r.prof then prof = p[2] end end
+    current = { tasks = tasks or {}, route = r, rank = rank, plan = plan, step = step }
+    local prof = ProfName(r.prof)
+    local folded = Opt("collapsed")
+    f:SetHeight(folded and 34 or 92)
+    f.icon:SetShown(not folded)
+    f.ring:SetShown(not folded)
+    f.detail:SetShown(not folded)
+    f.bar:SetShown(not folded)
+    f.go:SetShown(not folded); f.window:SetShown(not folded); f.skip:SetShown(not folded)
+
+    local function Plain(color, title, text, icon)
+        f.accent:SetColorTexture(color[1], color[2], color[3], 1)
+        f.ring:SetVertexColor(color[1], color[2], color[3])
+        f.title:SetText(title)
+        f.text:SetText(text)
+        f.detail:SetText("")
+        if icon then f.icon:SetTexture(icon) end
+        f.go:Hide(); f.skip:Hide(); f.prev:Hide(); f.next:Hide(); f.count:SetText("")
+        f.bar:SetValue(0)
+    end
     if not tasks then
-        f.title:SetText(prof)
-        f.text:SetText("|cffff8040This character does not have " .. prof .. ".|r")
-        f.icon:SetTexture(ICON.craft)
-        f.go:Hide(); f.prev:Hide(); f.next:Hide()
+        Plain({ 1, 0.5, 0.25 }, prof, "|cffff8040This character does not have " .. prof .. ".|r", ICON.craft)
         f:Show()
         return
     end
     if #tasks == 0 then
-        f.title:SetText(prof .. " " .. (rank or "?") .. "/" .. r.to)
-        f.text:SetText("|cff40e040Route finished. Nice work!|r")
-        f.icon:SetTexture(ICON.craft)
-        f.go:Hide(); f.prev:Hide(); f.next:Hide()
+        local done = rank and rank >= r.to
+        Plain({ 0.35, 0.9, 0.45 }, ("%s  %d / %d"):format(prof, rank or 0, r.to),
+            done and "|cff40e040Route finished. Nice work!|r" or "|cffffd100Nothing left to do for this step.|r", ICON.craft)
+        f.bar:SetValue(done and 1 or 0)
+        f.bar:SetStatusBarColor(0.35, 0.9, 0.45)
         f:Show()
         return
     end
-    taskIndex = math.min(math.max(taskIndex, 1), #tasks)
-    local t = tasks[taskIndex]
-    f.title:SetText(("%s  %d to %d   |cff999999step %d of %d|r"):format(prof, rank or 0, r.to, taskIndex, #tasks))
-    f.text:SetText(t.text)
+    if not keepIndex then view.index = 1 end
+    view.index = math.min(math.max(view.index, 1), #tasks)
+    local t = tasks[view.index]
+    local col = KIND_COLOR[t.kind] or { 1, 0.82, 0.25 }
+    f.accent:SetColorTexture(col[1], col[2], col[3], 1)
+    f.ring:SetVertexColor(col[1], col[2], col[3])
     f.icon:SetTexture(ICON[t.kind] or ICON.craft)
-    f.go:SetShown(t.go ~= nil)
-    f.prev:SetShown(#tasks > 1)
-    f.next:SetShown(#tasks > 1)
-    f.prev:SetEnabled(taskIndex > 1)
-    f.next:SetEnabled(taskIndex < #tasks)
+    f.title:SetText(("%s  %d to %d   |cff8a8a8a%s|r"):format(prof, rank or 0, r.to, folded and "(folded)" or t.title))
+    f.text:SetText(t.text)
+    f.detail:SetText(t.detail or "")
+    f.count:SetText(("%d/%d"):format(view.index, #tasks))
+    f.prev:SetShown(#tasks > 1); f.next:SetShown(#tasks > 1)
+    f.prev:SetEnabled(view.index > 1); f.next:SetEnabled(view.index < #tasks)
+    f.skip:SetShown(not folded and #tasks > 0)
+    -- the main action of the task
+    local label
+    if t.dest then label = (FG.Nav.dest and FG.Nav.dest.name == t.dest.name) and "Stop" or "Navigate"
+    elseif t.go then label = t.goLabel or "Go" end
+    f.go:SetShown(label ~= nil and not folded)
+    if label then f.go.label:SetText(label); f.go:SetEnabled(true) end
+    if step and step.s1 > step.s0 and rank then
+        f.bar:SetValue(math.min(1, math.max(0, (rank - step.s0) / (step.s1 - step.s0))))
+        f.bar:SetStatusBarColor(col[1], col[2], col[3])
+    else
+        f.bar:SetValue(0)
+    end
     f:Show()
+    if self.NavChanged then self:NavChanged() end
+end
+
+-- the main button of the current task: navigate to an NPC, or run the task's own action
+function FG:AssistantGo()
+    local t = current.tasks[view.index]
+    if not t then return end
+    if t.dest then
+        if self.Nav.dest and self.Nav.dest.name == t.dest.name then
+            self:NavClear()
+        else
+            self:SetWaypoint(t.dest.map, t.dest.x, t.dest.y, t.dest.name)
+            self:NavSet(t.dest)
+            self:Print(("Heading for %s%s."):format(t.dest.name, t.dest.zone and (" in " .. t.dest.zone) or ""))
+        end
+        self:BannerRender(true)
+    elseif t.go then
+        t.go()
+    end
+end
+
+-- the GPS panel: arrow, name and distance (called while there is a destination)
+function FG:NavUpdate()
+    local f = assistant
+    if not (f and f.nav:IsShown()) then return end
+    local n = f.nav
+    local dest = self.Nav.dest
+    if not dest then return end
+    local east, south = self:NavRelative(dest)
+    if not east then
+        local why = south
+        n.arrow:SetVertexColor(0.6, 0.6, 0.6)
+        n.arrow:SetRotation(0)
+        n.name:SetText(dest.name .. (dest.zone and ("  |cff9a9a9a" .. dest.zone .. "|r") or ""))
+        if why == "continent" then
+            local cont, route = self:NavTravelHint(dest.map)
+            n.info:SetText("|cffffd100Travel to " .. (cont or "that continent") .. " first.|r " .. (route or ""))
+        elseif why == "here" then
+            n.info:SetText("No position here (an instance?)")
+        else
+            n.info:SetText("The map position is not available.")
+        end
+        return
+    end
+    local yards = math.sqrt(east * east + south * south)
+    if yards < 10 then
+        n.arrow:SetVertexColor(0.35, 1, 0.35)
+        n.name:SetText(dest.name)
+        n.info:SetText("|cff40e040You have arrived.|r")
+        return
+    end
+    local facing = GetPlayerFacing and GetPlayerFacing()
+    n.name:SetText(dest.name .. (dest.zone and ("  |cff9a9a9a" .. dest.zone .. "|r") or ""))
+    n.info:SetText(("%d yards  -  about %s"):format(math.floor(yards + 0.5), self.NavDuration(self.NavSeconds(yards))))
+    if facing then
+        local turn = self.NavTurn(east, south, facing)
+        n.arrow:SetRotation(-turn)
+        n.arrow:SetVertexColor(self.NavColor(turn))
+    end
+end
+
+-- the arrow panel is shown while there is a destination (and the option is on)
+function FG:NavChanged()
+    local f = assistant
+    if not f then return end
+    f.nav:SetShown(Opt("arrow") and self.Nav.dest ~= nil and f:IsShown())
+    if f.nav:IsShown() then self:NavUpdate() end
 end
 
 local pending
-function FG:BannerRefresh()
-    if not (self.db and self.db.route) or pending then return end
+function FG:BannerRefresh(now)
+    if not (self.db and self.db.route) then return end
+    if now then
+        pending = false
+        local ok, err = pcall(FG.BannerRender, FG, false)
+        if not ok then FG.db.routeError = tostring(err) end
+        return
+    end
+    if pending then return end
     pending = true
     C_Timer.After(0.8, function()
         pending = false
         if FG.db and FG.db.route then
-            local ok, err = pcall(FG.BannerRender, FG)
+            local ok, err = pcall(FG.BannerRender, FG, true)
             if not ok then FG.db.routeError = tostring(err) end
         end
     end)
 end
 
+---------------------------------------------------------------------------
+-- Starting and stopping
+---------------------------------------------------------------------------
 function FG:RouteStart(prof, to, opts, silent)
     opts = opts or {}
-    self.db.route = { prof = prof, to = math.min(300, to or 300), vendor = opts.vendor, drops = opts.drops, ah = opts.ah }
-    taskIndex = 1
+    self.db.route = { prof = prof, to = math.min(300, to or 300), vendor = opts.vendor, drops = opts.drops, ah = opts.ah, skipped = opts.skipped }
+    view.index = 1
     local f = Build()
+    f:ClearAllPoints()
     if self.db.bannerPos then
         local p = self.db.bannerPos
-        f:ClearAllPoints()
         f:SetPoint(p[1], UIParent, p[2], p[3], p[4])
-    elseif not f:GetPoint() then
-        f:SetPoint("TOP", UIParent, "TOP", 0, -120)
+    else
+        f:SetPoint("TOP", UIParent, "TOP", 0, -110)
     end
-    self:BannerRender()
-    if not silent then self:Print("Following the route: the banner shows what to do next. Drag it where you like.") end
+    self:BannerRender(false)
+    if not silent then self:Print("Following the route: the banner at the top of the screen shows what to do next.") end
 end
 
 function FG:RouteStop()
     if self.db then self.db.route = nil end
-    if banner then banner:Hide() end
+    self:NavClear()
+    if assistant then assistant:Hide() end
 end
 
 function FG:RouteActive(prof)
@@ -245,9 +576,23 @@ function FG:RouteActive(prof)
     return r and (prof == nil or r.prof == prof) and true or false
 end
 
+-- opens the main window on the Professions tab, on the profession of the route
+function FG:OpenProfessionPlanner(prof)
+    if not (self.frame and self.frame:IsShown()) and self.ToggleUI then self:ToggleUI(true) end
+    for i, tab in ipairs(FG.Tabs or {}) do
+        if tab.name == "Professions" then
+            self:SelectTab(i)
+            for n, sub in ipairs(tab.subs or {}) do
+                if sub.view and sub.view.prof == prof then self:SelectSub(n) end
+            end
+            break
+        end
+    end
+end
+
 local ev = CreateFrame("Frame")
 for _, name in ipairs({ "PLAYER_ENTERING_WORLD", "SKILL_LINES_CHANGED", "CHAT_MSG_SKILL", "BAG_UPDATE_DELAYED", "AUCTION_HOUSE_SHOW",
-                        "AUCTION_HOUSE_CLOSED", "TRADE_SKILL_LIST_UPDATE", "NEW_RECIPE_LEARNED" }) do
+                        "AUCTION_HOUSE_CLOSED", "TRADE_SKILL_LIST_UPDATE", "NEW_RECIPE_LEARNED", "ZONE_CHANGED_NEW_AREA" }) do
     pcall(ev.RegisterEvent, ev, name)
 end
 ev:SetScript("OnEvent", function(_, event)

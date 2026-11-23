@@ -34,6 +34,7 @@ Leveling.lua
 LevelingUI.lua
 Map.lua
 Waypoints.lua
+Navigation.lua
 Banner.lua
 Source.lua
 UI.lua

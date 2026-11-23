@@ -546,6 +546,13 @@ SlashCmdList["CAPITALISM"] = function(msg)
         for _, l in ipairs(lines) do print("  " .. tostring(l)) end
         local tools = FG.ParseTools and FG.ParseTools(lines) or {}
         FG:Print("Tools read: " .. (#tools > 0 and table.concat(tools, ", ") or "none"))
+    elseif msg == "route" or msg == "route stop" then
+        if FG.RouteActive and FG:RouteActive() then
+            FG:RouteStop()
+            FG:Print("Route stopped.")
+        else
+            FG:Print("No route is being followed. Open the Professions tab and press Follow.")
+        end
     elseif msg:find("^npc") then
         -- /cap npc <npc id>: where we and QuestieDB (if installed) place an NPC - for checking the data
         local id = tonumber(msg:match("(%d+)"))

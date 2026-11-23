@@ -1,0 +1,145 @@
+-- Capitalism!: navigation. Where a destination is relative to you (yards, direction), for the GPS arrow of the route assistant
+-- (Banner.lua), and a hint for how to cross to another continent.
+--
+-- A destination is { map = uiMapId, x, y (percent of the zone map), name, zone }. All the maths is done on the map of the continent
+-- you are on: your position and the destination's, in yards east and south of you. Everything that can fail in a given client
+-- (a missing map API, being in an instance) returns nil and a reason, and the assistant then just shows the waypoint text.
+local ADDON, FG = ...
+
+local TWO_PI = 2 * math.pi
+local nav = { dest = nil }
+FG.Nav = nav
+
+local continentCache = {}
+local function Continent(map)
+    if not map then return nil end
+    if continentCache[map] then return continentCache[map] end
+    local c = FG.ContinentOf and FG.ContinentOf(map)
+    if c then continentCache[map] = c end
+    return c
+end
+
+-- width and height of a map in yards (measured from its corners in the world, so it holds whichever way the axes run)
+local yardsCache = {}
+local function MapYards(map)
+    local c = yardsCache[map]
+    if c then return c[1], c[2] end
+    if not (C_Map and C_Map.GetWorldPosFromMapPos and CreateVector2D) then return nil end
+    local function World(u, v)
+        local ok, _, pos = pcall(C_Map.GetWorldPosFromMapPos, map, CreateVector2D(u, v))
+        if ok and pos then return pos:GetXY() end
+    end
+    local ax, ay = World(0, 0)
+    local bx, by = World(1, 0)
+    local cx, cy = World(0, 1)
+    if not (ax and bx and cx) then return nil end
+    local w, h = math.sqrt((bx - ax) ^ 2 + (by - ay) ^ 2), math.sqrt((cx - ax) ^ 2 + (cy - ay) ^ 2)
+    if w <= 0 or h <= 0 then return nil end
+    yardsCache[map] = { w, h }
+    return w, h
+end
+
+-- the destination on the map of the continent you are on (cached: it does not move)
+local destCache = {}
+local function DestOnContinent(dest, cont)
+    local key = tostring(dest.map) .. ":" .. dest.x .. ":" .. dest.y .. ":" .. cont
+    local c = destCache[key]
+    if c then return c[1], c[2] end
+    local ok, instance, world = pcall(C_Map.GetWorldPosFromMapPos, dest.map, CreateVector2D(dest.x / 100, dest.y / 100))
+    if not (ok and world and C_Map.GetMapPosFromWorldPos) then return nil end
+    local ok2, _, pos = pcall(C_Map.GetMapPosFromWorldPos, instance, world, cont)
+    if not (ok2 and pos) then return nil end
+    local x, y = pos:GetXY()
+    destCache[key] = { x, y }
+    return x, y
+end
+
+-- yards east and south from you to the destination, or nil and why: "continent" (it is on another continent), "here" (no position
+-- for you: an instance, for example), "unknown"
+function FG:NavRelative(dest)
+    if not (dest and dest.map and C_Map and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition) then return nil, "unknown" end
+    local mine = Continent(C_Map.GetBestMapForUnit("player"))
+    if not mine then return nil, "here" end
+    if Continent(dest.map) ~= mine then return nil, "continent" end
+    local me = C_Map.GetPlayerMapPosition(mine, "player")
+    if not me then return nil, "here" end
+    local tx, ty = DestOnContinent(dest, mine)
+    if not tx then return nil, "unknown" end
+    local w, h = MapYards(mine)
+    if not w then return nil, "unknown" end
+    local px, py = me:GetXY()
+    return (tx - px) * w, (ty - py) * h
+end
+
+-- clockwise angle from where you face to the destination (0 = straight ahead), 0 to 2 pi. GetPlayerFacing is 0 facing north and
+-- grows towards the west
+function FG.NavTurn(east, south, facing)
+    return (math.atan2(east, -south) + facing) % TWO_PI
+end
+
+-- green straight ahead, gold to the side, red behind
+function FG.NavColor(turn)
+    local off = math.abs((turn + math.pi) % TWO_PI - math.pi) / math.pi
+    local a, b, t = { 0.35, 1, 0.35 }, { 1, 0.82, 0.25 }, off * 2
+    if off > 0.5 then a, b, t = { 1, 0.82, 0.25 }, { 1, 0.3, 0.25 }, (off - 0.5) * 2 end
+    return a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t
+end
+
+-- seconds to walk (or ride) that far
+function FG.NavSeconds(yards)
+    local speed = 7
+    if IsMounted and IsMounted() then speed = 14 end
+    return yards / speed
+end
+
+-- "5 s", "2 min"
+function FG.NavDuration(secs)
+    secs = math.floor(secs + 0.5)
+    if secs < 60 then return secs .. " s" end
+    return math.floor(secs / 60 + 0.5) .. " min"
+end
+
+---------------------------------------------------------------------------
+-- Crossing to another continent: the connections between Eastern Kingdoms and Kalimdor (World of Warcraft: Forever)
+---------------------------------------------------------------------------
+-- { faction -> { "to Kalimdor", "to the Eastern Kingdoms" } }; neutral: Booty Bay and Ratchet
+local CROSSINGS = {
+    Alliance = {
+        kalimdor = "Take the boat from Menethil Harbor (Wetlands) or Stormwind City to Auberdine (Darkshore).",
+        eastern = "Take the boat from Auberdine (Darkshore) to Menethil Harbor (Wetlands) or to Stormwind City.",
+    },
+    Horde = {
+        kalimdor = "Take the zeppelin from Undercity or Grom'gol Base Camp (Stranglethorn Vale) to Orgrimmar.",
+        eastern = "Take the zeppelin from Orgrimmar to Undercity or to Grom'gol Base Camp (Stranglethorn Vale).",
+    },
+}
+local NEUTRAL = "The goblin boat connects Booty Bay (Stranglethorn Vale) and Ratchet (The Barrens)."
+
+-- text for getting from where you are to the continent of `destMap`, or nil
+function FG:NavTravelHint(destMap)
+    local mine = Continent(C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player"))
+    local to = Continent(destMap)
+    if not (mine and to) or mine == to then return nil end
+    local ok, info = pcall(C_Map.GetMapInfo, to)
+    local name = ok and info and info.name or "another continent"
+    local faction = UnitFactionGroup and UnitFactionGroup("player")
+    local key = name:lower():find("kalimdor") and "kalimdor" or "eastern"
+    local route = CROSSINGS[faction or ""] and CROSSINGS[faction][key]
+    return name, route, NEUTRAL
+end
+
+---------------------------------------------------------------------------
+-- The active destination
+---------------------------------------------------------------------------
+function FG:NavSet(dest)
+    nav.dest = dest
+    nav.arrived = false
+    if self.NavChanged then self:NavChanged() end
+end
+
+function FG:NavClear()
+    nav.dest, nav.arrived = nil, false
+    if self.NavChanged then self:NavChanged() end
+end
+
+function FG:NavActive() return nav.dest ~= nil end
