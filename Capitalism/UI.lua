@@ -51,10 +51,12 @@ local Views = {}
 
 -- ---- Active gold: skinning ------------------------------------------------
 
--- the dungeon icon WoW already has (falls back to a text tag when the client has no such icon)
+-- the dungeon entrance icon from the world map ("Dungeon" atlas, the one Leatrix Maps draws); a text tag only when the
+-- client reports that the atlas does not exist
 function FG.InstanceMark()
-    if C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo("Dungeon") then
-        return " |A:Dungeon:14:14|a"
+    local api = C_Texture and C_Texture.GetAtlasInfo
+    if not api or api("Dungeon") then
+        return " |A:Dungeon:16:16|a"
     end
     return " |cff66ccff[Inst]|r"
 end
