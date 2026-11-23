@@ -15,10 +15,10 @@ local OPTIONS = {
       desc = "The button in the top right corner of the Auction House that opens and closes this window.",
       default = true },
     { key = "noDataPopup", label = "Ask to scan when there is no Auction House data",
-      desc = "Shows the \"Scan Now / Use Snapshot\" popup when you open the Auction House without any price data.",
+      desc = "Shows the \"Scan Now\" popup when you open the Auction House without any price data.",
       default = true },
     { key = "tooltipPrice", label = "Show the Auction House price in item tooltips",
-      desc = "Adds a \"Capitalism! - price\" line to item tooltips, from your scan, Auctionator or the snapshot.",
+      desc = "Adds a \"Capitalism! - price\" line to item tooltips, from your scan or Auctionator.",
       default = true },
     { key = "lockPos",     label = "Lock the window position",
       desc = "Stops the window from being dragged by accident.",
@@ -154,7 +154,7 @@ function FG:BuildSettingsUI(f)
     srcLabel:SetTextColor(1, 1, 1)
     local srcDesc = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     srcDesc:SetPoint("LEFT", srcLabel, "RIGHT", 10, 0)
-    srcDesc:SetText(GRAY .. "Auto, your own scan, Auctionator or the built-in snapshot.|r")
+    srcDesc:SetText(GRAY .. "Auto, your own scan or Auctionator.|r")
     local sb = CreateFrame("Button", nil, c, "UIPanelButtonTemplate")
     sb:SetSize(120, 22)
     sb:SetPoint("TOPRIGHT", c, "TOPRIGHT", -30, y + 2)

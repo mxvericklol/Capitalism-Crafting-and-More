@@ -23,13 +23,13 @@ trainers and a shopping-list calculator. It appears beside the Auction House (or
 | **Crafting** | Leatherworking, Engineering, Alchemy, Blacksmithing, Tailoring, Cooking | Buy the materials on the AH, sell the craft on the AH: cost, sale price after the 5% cut, profit, margin and estimated sales per day (from your own scans). |
 | **Vendor Flips** | All, plus one per profession | The same recipes, but the result is sold to a vendor: instant profit, no waiting on the AH. |
 
-| **Recipes** | All, plus one per profession | Pattern / plan / recipe items worth farming and selling on the AH: price, skill, best source, estimated sold per day (from your own scans) and how many are listed. Sort by price or by /day. Right-click for the recipe location dialog, the map and the Calculator. Prices from your scan or Auctionator, with a built-in price snapshot as a fallback; `tools/build_market.py` rebuilds it. |
+| **Recipes** | All, plus one per profession | Pattern / plan / recipe items worth farming and selling on the AH: price, skill, best source, estimated sold per day (from your own scans) and how many are listed. Sort by price or by /day. Right-click for the recipe location dialog, the map and the Calculator. Prices come from your scan or Auctionator. |
 | **Favor** | Waylaid, Writs | Waylaid Crates for the Azeroth Commerce Authority (tier check boxes Apprentice / Journeyman / Expert / Artisan work independently; none ticked shows every tier): crate price, the cheapest of the bundles that fills it (only one bundle is needed), total cost, Merchant's Favor it gives on hand-in and the cost per Favor, cheapest first. Hover for every bundle. Expert/Artisan Favor values are estimates (marked `*`). The **Writs** sub tab (with its own Journeyman / Expert / Artisan check boxes) lists every Craftsman's Writ with its price, the cost of the item to hand in (crafted or bought, whichever is cheaper), the average coin pouch reward and the net coins, plus the hand-in NPC and zone (right-click for the map). Data: `tools/build_crates.py`, `tools/build_writs.py`. |
 | **Training** | One per profession | Which trainer to visit for each rank (Apprentice, Journeyman, Expert, Artisan): skill and character level needed, training cost, the main trainers with their zone and faction, right-click to open the map. *Alliance trainers only*, *Horde trainers only* and *Show every trainer* filters. Cooking, First Aid and Fishing: the Expert book is sold by vendors and the Artisan rank is a quest (listed with its giver and what to bring). Data: `tools/build_training.py`. |
 | **Calculator** | All, plus one per profession | Pick any recipe (search box and profession buttons), enter how many to craft (the **Queue** sub tab keeps several crafts and builds one combined shopping list), and get a shopping list: needed / owned / cost of what is still missing, plus totals for selling on the AH or to a vendor. **Purchase** next to a material opens it in the Auction House with the quantity set (it never buys; you press Buy). Right-click any recipe in Crafting or Vendor Flips and choose **Go to Calculator** to jump here with it selected. |
 | **Settings** | General | Open automatically with the Auction House (on by default), show the Gold Guide button, the no-data scan popup, lock the window position, window size, price source, reset position. |
 
-**Items (side tab):** the tab on the right edge of the window lists every item with a saved Auction House price (your scan, Auctionator, or the built-in snapshot). Pick one to see its description, price, how many are listed and, where known, sales per day, plus vendor prices. Sub tabs: All, My Scan, Crafted, Recipes. Sales per day is estimated from your own Full Scans.
+**Items (side tab):** the tab on the right edge of the window lists every item with a saved Auction House price (from your own scans). Pick one to see its description, price, how many are listed and, where known, sales per day, plus vendor prices. Sub tabs: All, Crafted, Recipes. Auctionator-only users can still see prices everywhere else; this list is built from your own Full Scans. Sales per day is estimated from your own Full Scans.
 
 **Profit (side tab):** the second tab on the right edge. *Farming*: press Start and it counts the items you loot and the coin you pick up, valued at their Auction House price after the 5% cut (or the vendor price if higher), with gold per hour, a latest-loot list, lifetime stats, a 14-day chart and your best earners. *Crafting*: every item you create is recorded with the cost of its materials; when you collect an "Auction successful" mail, the money is matched to the crafted item and the profit is added to the lifetime stats and charts. Sales are matched by item name and the number sold is estimated from the money received, so treat per-item profit as an estimate.
 
@@ -57,24 +57,24 @@ The window shows live profits from **your own Auction House scan**:
   no 15-minute cooldown).
 * **Auctionator (optional)** - if installed, its stored prices are used automatically; scanning with
   Auctionator updates this window too. Capitalism! works fine without it.
-* **Snapshot** - prices from Booty Bay Broker (US PvP, Alliance, 2026-11-21) are built in so the window is
-  never empty. Anything built from the snapshot is marked with an orange `*`.
+* **No built-in prices.** Nothing market-related ships with the addon, so nothing can be out of date: until you
+  run a Full Scan (or have Auctionator) the price columns stay empty and say so.
 
-The **Prices:** button at the bottom switches between Auto / Own scan / Auctionator / Snapshot.
-When you open the AH with no auction data, you get a notice with a **Scan Now** button.
+The **Prices:** button at the bottom switches between Auto / Own scan / Auctionator.
+When you open the AH with no auction data, you get a notice with a **Scan Now** button; the first Full Scan fills in every tab.
 
 ## Notes and limits
 
 * Profit uses the 5% AH cut; AH deposits are not included.
-* Vendor sell prices are built in. Drop rates, node data and recipes come from Wowhead (Forever) and
-  Booty Bay Broker as of 2026-11-21 and do not update by themselves.
+* Vendor prices are built in. Drop rates, node data, recipes, trainers and quests come from Wowhead (Forever)
+  as of November 2026 and do not update by themselves. No Auction House prices or sales numbers are shipped.
 * A few Forever zones have no public name yet and show as `Forever zone #id`.
 * Skinning skill needed is computed with the classic rule (level x 5, with the usual low-level steps).
 
 ## Rebuilding the data
 
-`tools/build_data.py` turns the JSON files in `tools/data/` into the `Data_*.lua` files. Edit the two
-paths at the top if you move things.
+`tools/build_data.py` (and the other `tools/build_*.py` scripts) turn the JSON files in `tools/data/` into the
+`Data_*.lua` files. They only contain static game data, no market prices.
 
 ## Sales per day
 

@@ -41,7 +41,6 @@ end
 
 local function ReagentNote(tag)
     if tag == "vendor" then return " |cff66ccff(vendor)|r" end
-    if tag == "snap" then return " |cffff8040(snapshot)|r" end
     return ""
 end
 
@@ -373,13 +372,12 @@ local function RecipesBuild(profFilter)
                     if keep then
                         seen[itemId] = true
                         if not D.names[itemId] then D.names[itemId] = data[2] end
-                        local m = D.recipeMarket and D.recipeMarket[itemId]   -- listed count only; sales come from your scans
                         out[#out + 1] = {
                             r = r, srcs = data[3] or {}, first = first,
                             name = data[2], itemId = itemId, price = price, snap = (tag == "snap"),
                             net = math.floor(price * (1 - FG.AH_CUT)),
                             perDay = FG:SoldPerDay(itemId),
-                            listed = FG:ListedQuantity(itemId) or (m and m[2]),
+                            listed = FG:ListedQuantity(itemId),
                         }
                     end
                 end
@@ -485,7 +483,7 @@ local function CrateBuild(tier)
                             name = name, itemId = id, crateId = id, quality = quality, lvl = lvl, tier = ctier,
                             favor = favor, sure = sure, crate = crate, best = best, bundles = list, total = total,
                             per = total / favor, snap = (tag == "snap" or best.tag == "snap"),
-                            listed = FG:ListedQuantity(id) or (D.crateListed and D.crateListed[id]),
+                            listed = FG:ListedQuantity(id),
                         }
                     end
                 end
@@ -716,7 +714,7 @@ local function WritBuild(ui, ctx)
                 name = "Writ: " .. name, itemId = id, id = id, prof = prof, tier = tier, price = price, pouch = pouch,
                 rep = rep, npc = npc, zone = zone, zoneName = zone, title = name, cost = cost, snap = (tag == "snap"),
                 net = cost and (pouch - price - cost) or nil,
-                listed = FG:ListedQuantity(id) or (D.writListed and D.writListed[id]),
+                listed = FG:ListedQuantity(id),
             }
         end
     end
@@ -796,7 +794,6 @@ FG.Tabs = {
     -- side tab on the right edge of the window (not part of the bottom tab row)
     { name = "Items", side = true, tip = "Every item with a saved Auction House price: description, price and sales per day.", subs = {
         { label = "All",      view = { key = "items_all",     itemsView = true, filter = "all" } },
-        { label = "My Scan",  view = { key = "items_scan",    itemsView = true, filter = "scan" } },
         { label = "Crafted",  view = { key = "items_crafted", itemsView = true, filter = "crafted" } },
         { label = "Recipes",  view = { key = "items_recipes", itemsView = true, filter = "recipes" } },
     } },
@@ -1063,12 +1060,10 @@ function FG:EnsureUI()
     srcBtn:SetScript("OnEnter", function(s)
         GameTooltip:SetOwner(s, "ANCHOR_TOP")
         GameTooltip:AddLine("Price source (click to change)", 1, 0.82, 0)
-        GameTooltip:AddLine("Auto: your own scan if recent, otherwise Auctionator, otherwise the built-in snapshot.", 1, 1, 1, true)
+        GameTooltip:AddLine("Auto: your own scan or Auctionator, whichever is more recent.", 1, 1, 1, true)
         GameTooltip:AddLine("Own scan: only prices Capitalism! scanned.", 0.8, 0.8, 0.8, true)
         GameTooltip:AddLine("Auctionator: its stored prices (if installed).", 0.8, 0.8, 0.8, true)
-        GameTooltip:AddLine("Snapshot: built-in Booty Bay Broker prices from " .. D.snapshotDate .. ".", 0.8, 0.8, 0.8, true)
         GameTooltip:AddLine(" ")
-        GameTooltip:AddLine("|cffff8040*|r after a price = built from snapshot data, not a live price.", 1, 1, 1, true)
         GameTooltip:Show()
     end)
     srcBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -1153,9 +1148,9 @@ function FG:EnsureUI()
 
     -- data notice
     StaticPopupDialogs["CAPITALISM_NEEDS_DATA"] = {
-        text = "|cffffd100Capitalism!|r needs Auction House data to show live profits.\n\nClick |cffffffffScan Now|r to run a Full Scan (allowed once every 15 minutes), scan with Auctionator, or keep using the built-in snapshot from %s.",
+        text = "|cffffd100Capitalism!|r needs Auction House data to show live profits.\n\nClick |cffffffffScan Now|r to run a Full Scan (allowed once every 15 minutes), or scan with Auctionator. Prices always come from your own scans.",
         button1 = "Scan Now",
-        button2 = "Use Snapshot",
+        button2 = "Later",
         OnAccept = function() FG:StartFullScan() end,
         timeout = 0,
         whileDead = true,
@@ -1561,7 +1556,9 @@ function FG:UpdateList()
     if #entries == 0 then
         self.emptyText = self.emptyText or self.listPanel:CreateFontString(nil, "OVERLAY", "GameFontDisable")
         self.emptyText:SetPoint("CENTER", self.frame, "CENTER", 0, 20)
-        self.emptyText:SetText("Nothing to show with the current filters and prices.")
+        self.emptyText:SetWidth(420)
+        self.emptyText:SetText(self:HasLiveData() and "Nothing to show with the current filters and prices."
+            or "No price data yet. Run a Full Scan (button below) or use Auctionator, then this list fills in.")
         self.emptyText:Show()
     elseif self.emptyText then
         self.emptyText:Hide()
@@ -1645,8 +1642,8 @@ function FG:OnAuctionHouseShow()
         end
         if not FG:HasLiveData() and not FG.dataNoticeShown and FG.db.noDataPopup then
             FG.dataNoticeShown = true
-            FG:Print("No auction data yet. Click |cffffffffScan Now|r in the window (or use Auctionator's scan) for live profits; until then the built-in snapshot from " .. D.snapshotDate .. " is shown, marked with |cffff8040*|r.")
-            StaticPopup_Show("CAPITALISM_NEEDS_DATA", D.snapshotDate)
+            FG:Print("No price data yet. Click |cffffffffScan Now|r in the window (or use Auctionator's scan) to fill the price columns.")
+            StaticPopup_Show("CAPITALISM_NEEDS_DATA")
         elseif FG:HasLiveData() and not FG.db.scanTime then
             FG:Print("Using Auctionator prices. Click 'Full Scan' to store your own.")
         end

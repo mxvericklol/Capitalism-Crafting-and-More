@@ -504,7 +504,7 @@ local function Build()
         if not data or data[1] == 0 then return end
         local p, tag = FG:GetPrice(data[1])
         if p then
-            local src = (tag == "own" and "your last scan") or (tag == "atr" and "Auctionator") or "snapshot"
+            local src = (tag == "own" and "your last scan") or "Auctionator"
             self.ahLine:SetText(FG.FormatMoney(p) .. " " .. GRAY .. "(" .. src .. ")|r")
         else
             self.ahLine:SetText(GRAY .. "not in your last scan|r")

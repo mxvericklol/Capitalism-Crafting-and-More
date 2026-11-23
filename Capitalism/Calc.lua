@@ -753,7 +753,7 @@ function FG:BuildCalcUI(f)
             GameTooltip:AddLine(" ")
             GameTooltip:AddDoubleLine("Price each:", Money(l.price))
             if l.tag == "vendor" then GameTooltip:AddLine("Vendor price", 0.4, 0.8, 1)
-            elseif l.tag == "snap" then GameTooltip:AddLine("Snapshot price (scan the AH for a live one)", 1, 0.5, 0.25) end
+            end
             GameTooltip:Show()
         end)
         row:SetScript("OnLeave", function() GameTooltip:Hide() end)

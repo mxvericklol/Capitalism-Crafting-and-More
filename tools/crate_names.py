@@ -7,13 +7,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 def load_names():
     txt = open(os.path.join(HERE, "..", "Capitalism", "Data_Core.lua"), encoding="utf8").read()
     a = txt.index("D.names = {")
-    seg = txt[a:txt.index("D.snap", a)]
+    seg = txt[a:txt.index("D.vendorBuy", a)]
     names = {}
     for m in re.finditer(r'\[(\d+)\]="((?:[^"\\]|\\.)*)"', seg):
         names[m.group(2).replace('\\"', '"')] = int(m.group(1))
-    mk = json.load(open(os.path.join(HERE, "data", "ForeverGold_recipe_market.json"), encoding="utf8"))
-    for x in mk:
-        names.setdefault(x["name"], x["id"])
+    mk = json.load(open(os.path.join(HERE, "data", "recipe_item_names.json"), encoding="utf8"))
+    for i, n in mk.items():
+        names.setdefault(n, int(i))
     extra = os.path.join(HERE, "data", "ForeverGold_crate_items.json")
     if os.path.exists(extra):
         for k, v in json.load(open(extra, encoding="utf8")).items():

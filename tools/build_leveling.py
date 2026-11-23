@@ -1,11 +1,9 @@
 """Builds Capitalism/Data_Leveling.lua (profession skill-up data) from tools/data/ForeverGold_leveling.json
-(Wowhead spell lists: learned-at skill, the orange/yellow/green/gray thresholds, reagents, product, source)
-and tools/data/ForeverGold_leveling_prices.json (Booty Bay Broker prices for reagents the main snapshot lacked)."""
+(Wowhead spell lists: learned-at skill, the orange/yellow/green/gray thresholds, reagents, product, source)."""
 import json, os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 data = json.load(open(os.path.join(HERE, "data", "ForeverGold_leveling.json"), encoding="utf8"))
-prices = json.load(open(os.path.join(HERE, "data", "ForeverGold_leveling_prices.json"), encoding="utf8"))
 
 PROFS = [
     ("alchemy", "Alchemy", "ALC"), ("blacksmithing", "Blacksmithing", "BS"), ("cooking", "Cooking", "COOK"),
@@ -57,11 +55,6 @@ for key, name, _ in PROFS:
         total += 1
     out.append("},")
 out.append("}")
-out.append("D.levelSnap = {")
-for i, _n, p, _q in prices:
-    out.append("[%d]=%d," % (i, p))
-out.append("}")
-out.append("for id, p in pairs(D.levelSnap) do if not D.snap[id] then D.snap[id] = p end end")
 dst = os.path.join(HERE, "..", "Capitalism", "Data_Leveling.lua")
 open(dst, "w", encoding="utf8", newline="\n").write("\n".join(out) + "\n")
 print("recipes:", total)

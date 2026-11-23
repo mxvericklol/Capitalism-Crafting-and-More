@@ -393,7 +393,7 @@ function FG:BuildLevelUI(f)
     U.noSteps:SetPoint("TOPLEFT", c, "TOPLEFT", 26, -196)
     U.noSteps:SetWidth(210)
     U.noSteps:SetJustifyH("LEFT")
-    U.noSteps:SetText("Nothing to plan: this skill range is already covered, or no recipe has a known price. Scan the Auction House or change the range.")
+    U.noSteps:SetText("Nothing to plan: this skill range is already covered, or no recipe has a known price yet. Run a Full Scan in the Auction House or change the range.")
     U.noSteps:Hide()
 
     ---------------------------------------------------------------- right

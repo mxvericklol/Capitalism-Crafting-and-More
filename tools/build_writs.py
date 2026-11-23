@@ -1,6 +1,5 @@
 """Builds Capitalism/Data_Writs.lua (Craftsman's Writs) from tools/data:
    ForeverGold_writs.json        Wowhead guide: writ item id, profession, tier, hand-in NPC and zone
-   ForeverGold_writ_prices.json  Booty Bay Broker prices of the writs (US PvP Alliance)
 The item to craft for a writ is the writ's name without the "Craftsman's Writ: " prefix, matched to a recipe product."""
 import json, os, re, sys
 
@@ -11,7 +10,6 @@ from crate_names import load_names
 names = load_names()
 lower = {n.lower(): i for n, i in names.items()}
 writs = json.load(open(os.path.join(HERE, "data", "ForeverGold_writs.json"), encoding="utf8"))
-prices = {x[0]: x for x in json.load(open(os.path.join(HERE, "data", "ForeverGold_writ_prices.json"), encoding="utf8"))}
 
 # recipe products (item ids) so we only link crafts we can price
 rec = open(os.path.join(HERE, "..", "Capitalism", "Data_Recipes.lua"), encoding="utf8").read()
@@ -48,17 +46,6 @@ for w in writs:
     out.append("{%d,%s,%s,%d,%d,%s,%s,%d,%d}," % (w["id"], q(product), q(w["prof"]), tier, item,
                                                     q(w["npc"]), q(w["zone"]), POUCH[tier], REP[tier]))
 out.append("}")
-out.append("D.writSnap = {")
-for wid in sorted({w["id"] for w in writs}):
-    if wid in prices:
-        out.append("[%d]=%d," % (wid, prices[wid][2]))
-out.append("}")
-out.append("D.writListed = {")
-for wid in sorted({w["id"] for w in writs}):
-    if wid in prices:
-        out.append("[%d]=%d," % (wid, prices[wid][3]))
-out.append("}")
-out.append("for id, p in pairs(D.writSnap) do if not D.snap[id] then D.snap[id] = p end end")
 out.append("D.names = D.names or {}")
 for wid in sorted({w["id"] for w in writs}):
     nm = [w["name"] for w in writs if w["id"] == wid][0]

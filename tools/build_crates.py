@@ -1,6 +1,5 @@
 """Builds Capitalism/Data_Crates.lua (Waylaid Crates) from tools/data:
    ForeverGold_crates.json        Wowhead crate pages (name, quality, level, bundles)
-   ForeverGold_crate_prices.json  Booty Bay Broker prices of the crates (US PvP Alliance)
 """
 import json, os, sys
 
@@ -10,7 +9,6 @@ from crate_names import load_names, load_crates
 
 names = load_names()
 crates = load_crates()
-prices = {x[0]: x for x in json.load(open(os.path.join(HERE, "data", "ForeverGold_crate_prices.json"), encoding="utf8"))}
 
 BASE_FAVOR = {1: 5, 2: 10, 3: 15, 4: 20}      # white crate; green (quality 2) doubles it
 CONFIRMED = {1, 2}                             # tiers whose reward is listed on Wowhead; Expert/Artisan follow the pattern
@@ -31,15 +29,6 @@ for c in sorted(crates, key=lambda c: (c["tier"], c["name"])):
     out.append("{%d,%s,%d,%d,%d,%d,%s,{%s}}," % (c["id"], q(short), c["tier"], c["quality"], c["lvl"], favor,
                                                   "true" if c["tier"] in CONFIRMED else "false", bundles))
 out.append("}")
-out.append("D.crateSnap = {")
-for cid in sorted(prices):
-    out.append("[%d]=%d," % (cid, prices[cid][2]))
-out.append("}")
-out.append("D.crateListed = {")
-for cid in sorted(prices):
-    out.append("[%d]=%d," % (cid, prices[cid][3]))
-out.append("}")
-out.append("for id, p in pairs(D.crateSnap) do if not D.snap[id] then D.snap[id] = p end end")
 out.append("D.names = D.names or {}")
 for c in crates:
     out.append("D.names[%d] = %s" % (c["id"], q(c["name"])))

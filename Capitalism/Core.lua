@@ -34,7 +34,7 @@ local QUALITY_COLORS = {
 }
 
 local defaults = {
-    source = "auto",          -- auto | own | auctionator | snapshot
+    source = "auto",          -- auto | own | auctionator
     prices = {},              -- [itemId] = { p = lowestUnitBuyout, q = quantityListed }
     scanTime = nil,
     scanKind = nil,
@@ -224,33 +224,29 @@ function FG:AuctionatorAgeDays()
     return v
 end
 
--- Returns price (copper, per unit) and a tag: "own" | "atr" | "snap"
+-- Returns price (copper, per unit) and a tag: "own" (your scan) | "atr" (Auctionator). Nothing is shipped with the
+-- addon: without a scan or Auctionator there is simply no price.
 function FG:GetPrice(id)
     local src = self.db.source
-    if src == "snapshot" then
-        local s = D.snap[id]
-        return s, s and "snap" or nil
-    end
     local order
     if src == "own" then
-        order = { "own", "snap" }
+        order = { "own" }
     elseif src == "auctionator" then
-        order = { "atr", "own", "snap" }
+        order = { "atr", "own" }
     else
         -- auto: whichever of our own scan and Auctionator's data is fresher goes first
         local ownAge = self.db.scanTime and ((time() - self.db.scanTime) / 86400) or nil
         local atrAge = self:AuctionatorAgeDays()
         if ownAge and (not atrAge or ownAge <= atrAge) then
-            order = { "own", "atr", "snap" }
+            order = { "own", "atr" }
         else
-            order = { "atr", "own", "snap" }
+            order = { "atr", "own" }
         end
     end
     for _, o in ipairs(order) do
         local p
         if o == "own" then p = self:OwnPrice(id)
-        elseif o == "atr" then p = self:AuctionatorPrice(id)
-        else p = D.snap[id] end
+        else p = self:AuctionatorPrice(id) end
         if p and p > 0 then return p, o end
     end
     return nil
@@ -269,7 +265,7 @@ function FG:ListedQuantity(id)
     return q
 end
 
--- Is there any real (non snapshot) auction data to work with?
+-- Is there any auction data (your scan or Auctionator) to work with?
 function FG:HasLiveData()
     if self.db.scanTime then return true end
     if self:AuctionatorAvailable() then
@@ -282,10 +278,7 @@ end
 function FG:SourceDescription()
     local src = self.db.source
     local parts = {}
-    if src == "snapshot" then
-        return "Snapshot (" .. D.snapshotDate .. ")"
-    end
-    if self.db.scanTime then
+    if self.db.scanTime and src ~= "auctionator" then
         local age = time() - self.db.scanTime
         local txt
         if age < 120 then txt = "just now"
@@ -295,16 +288,16 @@ function FG:SourceDescription()
         parts[#parts + 1] = "own scan " .. txt
     end
     if self:AuctionatorAvailable() and src ~= "own" then parts[#parts + 1] = "Auctionator" end
-    parts[#parts + 1] = "snapshot " .. D.snapshotDate .. " fallback"
+    if #parts == 0 then return "no price data yet: run a Full Scan" end
     return table.concat(parts, " + ")
 end
 
-local SOURCE_ORDER = { "auto", "own", "auctionator", "snapshot" }
-local SOURCE_LABEL = { auto = "Auto", own = "Own scan", auctionator = "Auctionator", snapshot = "Snapshot" }
+local SOURCE_ORDER = { "auto", "own", "auctionator" }
+local SOURCE_LABEL = { auto = "Auto", own = "Own scan", auctionator = "Auctionator" }
 function FG:SourceLabel() return SOURCE_LABEL[self.db.source] or "Auto" end
 function FG:CycleSource()
     local cur = 1
-    for i, s in ipairs(SOURCE_ORDER) do if s == self.db.source then cur = i end end
+    for i, s2 in ipairs(SOURCE_ORDER) do if s2 == self.db.source then cur = i end end
     cur = cur % #SOURCE_ORDER + 1
     if SOURCE_ORDER[cur] == "auctionator" and not self:AuctionatorAvailable() then
         cur = cur % #SOURCE_ORDER + 1
@@ -433,6 +426,7 @@ ev:SetScript("OnEvent", function(self, event, arg1, ...)
         end
         CapitalismDB = CapitalismDB or {}
         CopyDefaults(CapitalismDB, defaults)
+        if CapitalismDB.source == "snapshot" then CapitalismDB.source = "auto" end   -- the snapshot no longer exists
         FG.db = CapitalismDB
     elseif event == "PLAYER_LOGIN" then
         FG:RefreshSkills()
@@ -480,7 +474,7 @@ SlashCmdList["CAPITALISM"] = function(msg)
         FG.db.prices = {}
         FG.db.history, FG.db.historyTime = nil, nil
         FG.db.scanTime = nil
-        FG:Print("Stored scan data and sales history cleared; the built-in snapshot will be used until you scan again.")
+        FG:Print("Stored scan data and sales history cleared; run a Full Scan to get prices again.")
         if FG.RefreshUI then FG:RefreshUI() end
     elseif msg == "auto" then
         FG.db.autoShow = not FG.db.autoShow

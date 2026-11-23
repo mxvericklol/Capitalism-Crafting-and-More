@@ -47,7 +47,7 @@ local function NameOf(id)
     return n
 end
 
-local SOURCE_TEXT = { own = "your scan", atr = "Auctionator", snap = "snapshot" }
+local SOURCE_TEXT = { own = "your scan", atr = "Auctionator" }
 
 -- which items are crafted / which are recipe items (for the Crafted and Recipes sub tabs)
 local craftedSet, recipeSet
@@ -108,10 +108,7 @@ function FG:ItemsBuildList()
         if q ~= "" and not name:lower():find(q, 1, true) then return end
         list[#list + 1] = { id = id, name = name, lname = name:lower(), price = price }
     end
-    for id in pairs(self.db.prices or {}) do consider(id) end
-    if filter ~= "scan" then
-        for id in pairs(D.snap or {}) do consider(id) end
-    end
+    for id in pairs(self.db.prices or {}) do consider(id) end    -- the items of your own scans
     table.sort(list, function(a, b) return a.lname < b.lname end)
     self.itemsList = list
 end
@@ -135,6 +132,11 @@ function FG:ItemsUpdateList()
             row.entry = nil
             row:Hide()
         end
+    end
+    if #list == 0 then
+        I.noResults:SetText(next(self.db.prices or {}) == nil
+            and "No items yet. Run a Full Scan (button below): every item found in the Auction House is listed here."
+            or "No items match.")
     end
     I.noResults:SetShown(#list == 0)
 end
@@ -181,8 +183,7 @@ function FG:ItemsUpdatePanel()
     local price, tag = self:GetPrice(id)
     ValueRow(I, 1, "Auction price", price and (self.FormatMoney(price) .. " " .. GRAY .. "(" ..
         (SOURCE_TEXT[tag] or "?") .. ")|r") or nil)
-    local listed = self:ListedQuantity(id) or (D.crateListed and D.crateListed[id])
-        or (D.recipeMarket and D.recipeMarket[id] and D.recipeMarket[id][2])
+    local listed = self:ListedQuantity(id)
     ValueRow(I, 2, "Listed on the AH", listed and tostring(listed) or nil)
     local perDay, days = self:SoldPerDay(id)
     local sales
@@ -339,6 +340,8 @@ function FG:BuildItemsUI(f)
     end
     I.noResults = c:CreateFontString(nil, "OVERLAY", "GameFontDisable")
     I.noResults:SetPoint("TOPLEFT", c, "TOPLEFT", 30, -140)
+    I.noResults:SetWidth(210)
+    I.noResults:SetJustifyH("LEFT")
     I.noResults:SetText("No items match.")
     I.noResults:Hide()
 
