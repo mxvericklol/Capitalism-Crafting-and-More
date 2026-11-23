@@ -200,7 +200,7 @@ function FG:LevelUpdatePanel()
     end
     if matCost then
         U.sellV:SetText(string.format("Sell to vendor: %s   >   %s", Money(vendorV), After(matCost, vendorV)))
-        U.sellA:SetText(string.format("Sell on the AH (-5%%): %s   >   %s", Money(ahV), After(matCost, ahV)))
+        U.sellA:SetText(string.format("Sell on the AH: %s   >   %s", Money(ahV), After(matCost, ahV)))
     else
         U.sellV:SetText("")
         U.sellA:SetText("")
