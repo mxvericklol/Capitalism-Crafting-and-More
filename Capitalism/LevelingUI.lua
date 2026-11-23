@@ -38,7 +38,7 @@ end
 -- State
 ---------------------------------------------------------------------------
 local function State()
-    FG.levelState = FG.levelState or { vendor = false, drops = false, all = false, whole = false }
+    FG.levelState = FG.levelState or { vendor = false, drops = false, all = false, whole = false, ah = false }
     return FG.levelState
 end
 
@@ -48,7 +48,7 @@ function FG:LevelCompute()
     if not key then return nil end
     local from, to = st.from or 1, st.to or 300
     if st.all then from, to = 1, 300 end
-    local plan = self:LevelPlan(key, from, to, { vendor = st.vendor, drops = st.drops })
+    local plan = self:LevelPlan(key, from, to, { vendor = st.vendor, drops = st.drops, ah = st.ah })
     self.levelPlan = plan
     -- keep the selection on a real step
     local sel = st.sel
@@ -266,6 +266,7 @@ function FG:LevelUpdate()
     U.vendor:SetChecked(st.vendor)
     U.drops:SetChecked(st.drops)
     U.all:SetChecked(st.all)
+    U.ah:SetChecked(st.ah)
 end
 
 function FG:LevelShow(v)
@@ -372,8 +373,10 @@ function FG:BuildLevelUI(f)
     U.drops = Check("CapitalismLevelDrops", 134, -100, "Drop recipes", "drops",
         "Also use recipes that drop or come from quests. Only tick this if you already know them.")
 
-    U.all = Check("CapitalismLevelAll", 22, -124, "Show all levels (1 to 300)", "all",
+    U.all = Check("CapitalismLevelAll", 22, -124, "Show all levels", "all",
         "Show the best path for every level from 1 to 300 instead of starting at your current skill.")
+    U.ah = Check("CapitalismLevelAH", 134, -124, "Auction prices", "ah",
+        "Also value what you craft at its Auction House price when choosing recipes. Only as many units as the market takes in about a week (from your own scans) count at that price, the rest at the vendor price, and thinly stocked or spiking prices are ignored. The result is compared with the normal route and never costs more after selling.")
 
     ---------------------------------------------------------------- left: steps list
     local hdr = c:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
@@ -439,6 +442,10 @@ function FG:BuildLevelUI(f)
             GameTooltip:AddLine(string.format("Skill %d to %d, about %d crafts", step.s0, step.s1, step.crafts), 0.8, 0.8, 0.8)
             GameTooltip:AddDoubleLine("Expected cost:", Money(step.cost))
             GameTooltip:AddDoubleLine("Crafting time:", "about " .. FG.FormatDuration(step.seconds or 0))
+            if step.ahUnit and (step.ahUnits or 0) > 0 then
+                GameTooltip:AddLine(string.format("Auction House value counts about %d of the %d items made (what the market takes); the rest is valued at the vendor price.",
+                    math.floor(step.ahUnits + 0.5), math.floor(step.crafts * (step.rec.yield or 1) + 0.5)), 0.7, 0.7, 0.7, true)
+            end
             if step.rec.toolList and #step.rec.toolList > 0 then
                 local names = {}
                 for _, t in ipairs(step.rec.toolList) do names[#names + 1] = (t.id and FG:ItemName(t.id)) or t.name or "?" end

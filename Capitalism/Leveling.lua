@@ -20,6 +20,13 @@ local recsByProf = {}
 -- skill line ids so the planner can start at the player's current skill
 local SWITCH_COST = 100      -- copper: starting a different recipe costs this (plus SWITCH_SCALE of one point's cost)
 local SWITCH_SCALE = 0.5
+-- Auction-house value of what a recipe makes. The market only takes so many units at about the listed price, and a thinly
+-- stocked or spiking price is not a market, so a stretch of crafts is valued like this: the first K units at the AH price
+-- (after the cut and a slippage haircut), the rest at the vendor price.
+local AH_HAIRCUT = 0.15      -- sellers undercut and the price slips as units are sold
+local AH_SELL_DAYS = 7       -- K = a week of the item's sales (from the player's own scans); without sales data, 30% of what is listed
+local AH_MIN_LISTED = 4      -- 3 or fewer units listed is not a market
+local AH_SPIKE = 25          -- a price on 10 or fewer units that is over this many times the cost to make / vendor price is distrusted
 local GREEN_RISK = 2        -- weight of the green-skill risk penalty (see the planner loop)
 local MIN_CHANCE = 0.35      -- skill-up chance below which a recipe is a last resort
 local INTERMEDIATE_SAVING = 5   -- copper per unit: an intermediate is only crafted when that saves at least this
@@ -149,6 +156,44 @@ local function Expand(self, key, id, qty, depth, rec, out)
     end
 end
 
+-- the trusted auction price of a recipe's product (copper per unit, after the cut and haircut) and how many units the market
+-- takes at about that price; nil, 0 when there is no trustworthy market
+function FG:LevelMarket(rec, unitCost)
+    if rec.mktStamp == self.priceStamp then return rec.mktUnit, rec.mktK end
+    rec.mktStamp, rec.mktUnit, rec.mktK = self.priceStamp, nil, 0
+    local item = rec.product
+    if not item or item <= 0 then return nil, 0 end
+    local price = self:GetPrice(item)
+    if not price then return nil, 0 end
+    local listed = self:ListedQuantity(item)
+    if listed then
+        if listed < AH_MIN_LISTED then return nil, 0 end
+        local vendor = self:VendorSellPrice(item, nil) or 0
+        if listed <= 10 and price > AH_SPIKE * math.max(unitCost or 0, vendor, 1) then return nil, 0 end
+    end
+    local perDay = self.SoldPerDay and self:SoldPerDay(item)
+    local k
+    if perDay then k = math.ceil(perDay * AH_SELL_DAYS)
+    elseif listed then k = math.floor(listed * 0.3)
+    else k = 5 end
+    k = math.max(3, k)
+    if listed then k = math.min(k, math.max(listed, 5)) end
+    rec.mktUnit, rec.mktK = price * (1 - self.AH_CUT) * (1 - AH_HAIRCUT), k
+    return rec.mktUnit, k
+end
+
+-- what n crafts of a recipe are worth: value, units valued at the AH price, AH price per unit
+function FG:LevelSaleValue(rec, n)
+    local units = n * (rec.yield or 1)
+    local vendor = (rec.product and rec.product > 0) and (self:VendorSellPrice(rec.product, nil) or 0) or 0
+    local unit, k = self:LevelMarket(rec, (rec.mcost or rec.cost or 0) / math.max(rec.yield or 1, 1))
+    if unit and unit > vendor and k > 0 then
+        local atAH = math.min(units, k)
+        return atAH * unit + (units - atAH) * vendor, atAH, unit
+    end
+    return units * vendor, 0, nil
+end
+
 -- cost of one craft (copper) from the materials that have a price, and the same net of what a vendor pays for the
 -- product. rec.partial is true when some material has no price at all (then the cost is only a lower bound).
 -- rec.matList = the raw materials of one craft (intermediates that are cheaper to make than to buy are broken down).
@@ -168,12 +213,18 @@ function FG:LevelCraftCost(rec)
     for id, q in pairs(raw) do list[#list + 1] = { id, q } end
     table.sort(list, function(x, y) return x[1] < y[1] end)
     rec.matList = list
+    rec.mcost = mcost
     local salvage = 0
     if rec.product and rec.product > 0 then
-        salvage = (self:VendorSellPrice(rec.product, nil) or 0) * rec.yield
+        if self.levelAHOn then
+            -- (auction mode) what a craft returns on average over the crafts the route is expected to make of this recipe
+            local n = (self.levelSaleN and self.levelSaleN[rec.sid]) or 10
+            salvage = self:LevelSaleValue(rec, n) / n
+        else
+            salvage = (self:VendorSellPrice(rec.product, nil) or 0) * rec.yield
+        end
     end
     rec.cost, rec.net, rec.partial, rec.costStamp = cost, math.max(0, cost - salvage), unknown, self.priceStamp
-    rec.mcost = mcost
     return rec.cost, rec.net
 end
 
@@ -530,15 +581,14 @@ function FG:LevelSolve(key, from, to, opts)
             -- (items without an Auction House price are counted at their vendor price)
             local rec = st.rec
             local made = st.expected * rec.yield
-            local v, a = 0, nil
+            local v = 0
             if rec.product and rec.product > 0 then
                 v = (self:VendorSellPrice(rec.product, nil) or 0) * made
-                local ah = self:GetPrice(rec.product)
-                if ah then a = ah * made * (1 - self.AH_CUT) end
             end
+            local val, atAH, unit = self:LevelSaleValue(rec, st.expected)
             st.vendorValue = v
-            st.ahValue = a or v
-            st.ahPriced = a ~= nil
+            st.ahValue = val                                  -- depth-aware: the market takes only so many units at its price
+            st.ahUnits, st.ahUnit = atAH, unit
             vendorTotal = vendorTotal + st.vendorValue
             ahTotal = ahTotal + st.ahValue
         end
@@ -598,6 +648,30 @@ function FG:LevelPlan(key, from, to, opts)
         if not any then break end
         self.levelAvg, self.levelOwned, self.levelRound = avg, own, round
         plan = self:LevelSolve(key, from, to, opts)
+    end
+    if opts and opts.ah then
+        -- Auction-aware route (optional). The plan is made again with recipes valued at what their products really bring
+        -- (see LevelSaleValue), using the crafts the previous plan makes of each recipe; a few rounds, averaging the crafts
+        -- so the route does not swing between two recipes. The route with the lowest cost after selling wins, and that includes
+        -- the ordinary vendor-valued route, so this never ends worse than not using it.
+        local function Net(pl) return pl.total - pl.ahValue end
+        local best, bestNet = plan, Net(plan)
+        self.levelAHOn, self.levelSaleN = true, {}
+        for round = 1, 3 do
+            for _, st in ipairs(plan.steps) do
+                if not st.gap then
+                    local sid = st.rec.sid
+                    local prev = self.levelSaleN[sid]
+                    self.levelSaleN[sid] = prev and (prev + st.expected) / 2 or st.expected
+                end
+            end
+            self.levelRound = 10 + round
+            plan = self:LevelSolve(key, from, to, opts)
+            local net = Net(plan)
+            if net < bestNet - 1e-6 then best, bestNet = plan, net end
+        end
+        self.levelAHOn, self.levelSaleN = false, nil
+        plan = best
     end
     self.levelOwned = nil
     return plan
