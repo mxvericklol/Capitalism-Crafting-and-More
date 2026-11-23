@@ -96,6 +96,14 @@ function FG.FormatMoney(c, plain)
     return out
 end
 
+-- The player's faction, read from the game: 1 = Alliance, 2 = Horde, nil = unknown. Nothing assumes one of them.
+function FG:PlayerFaction()
+    local f = UnitFactionGroup and UnitFactionGroup("player")
+    if f == "Alliance" then return 1 end
+    if f == "Horde" then return 2 end
+    return nil
+end
+
 function FG:ItemName(id)
     local name = GetItemInfo and GetItemInfo(id)
     return name or D.names[id] or ("item:" .. tostring(id))

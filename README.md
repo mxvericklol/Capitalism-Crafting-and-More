@@ -41,7 +41,7 @@ trainers and a shopping-list calculator. It appears beside the Auction House (or
 Vendor Flips, right-click a craft for *Go to Calculator* or *Show Recipe Location* (who drops or sells the
 pattern, level, drop chance, other sources, Auction House price, and a *Show Location* map button).
 Recipe sources come from Wowhead (`tools/build_sources.py`): drops (with level and chance), vendors, quests and
-trainers ("Taught by", Alliance-friendly trainers first). About 70 recipes have no entry.
+trainers ("Taught by"). The addon asks the game which faction you are and lists your faction's vendors, trainers and quests first; the other faction's sources stay visible and are tagged `[Alliance]` / `[Horde]`. About 70 recipes have no entry.
 
 Hover a row for the full breakdown (drops, reagents with prices, nodes and zones).
 Click a column header to sort. Shift-click a row to link the item in chat.

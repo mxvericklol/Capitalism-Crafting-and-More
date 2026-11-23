@@ -81,9 +81,29 @@ local function ChanceInfo(v)
     return color .. txt .. "|r" .. (oneIn > 1 and (GRAY .. "   (about 1 in " .. oneIn .. ")|r") or "")
 end
 
-local function RowText(s)
+local FACTION_TAG = { [1] = " |cff4da6ff[Alliance]|r", [2] = " |cffff5050[Horde]|r" }
+
+-- the sources of a recipe, the player's own faction (and neutral ones) first; each entry = { s = source, fac = 0/1/2 }
+function FG:OrderedSources(data)
+    local list = {}
+    local mine = self:PlayerFaction()
+    for i, s in ipairs(data and data[3] or {}) do
+        list[#list + 1] = { s = s, fac = (data[4] and data[4][i]) or 0, i = i }
+    end
+    if mine then
+        table.sort(list, function(a, b)
+            local ra = (a.fac == 0 or a.fac == mine) and 0 or 1
+            local rb = (b.fac == 0 or b.fac == mine) and 0 or 1
+            if ra ~= rb then return ra < rb end
+            return a.i < b.i
+        end)
+    end
+    return list
+end
+
+local function RowText(s, fac)
     local k = KIND[s[1]] or KIND.g
-    local out = k.color .. k.short .. "|r  " .. WHITE .. (s[3] ~= "" and s[3] or "?") .. "|r"
+    local out = k.color .. k.short .. "|r  " .. WHITE .. (s[3] ~= "" and s[3] or "?") .. "|r" .. (FACTION_TAG[fac or 0] or "")
     local bits = {}
     local lvl = LevelText(s)
     if (s[1] == "d" or s[1] == "p") and lvl then bits[#bits + 1] = "lvl " .. lvl end
@@ -448,8 +468,9 @@ local function Build()
     function f:Select(i)
         self.index = i
         local data = self.data
-        local srcs = data and data[3] or {}
+        local srcs = self.srcs or {}
         local s = srcs[i]
+        local fac = self.srcFac and self.srcFac[i] or 0
         for n, row in ipairs(self.rows) do row.sel:SetShown(n == i) end
         self:SetPortraitFor(s, self.recipe)
         for n = 1, 3 do self.labels[n]:SetText(""); self.values[n]:SetText("") end
@@ -489,12 +510,19 @@ local function Build()
             self.labels[n]:SetText(GOLD .. fact[1] .. "|r")
             self.values[n]:SetText(fact[2])
         end
-        self.desc:SetText(Describe(s))
+        local text = Describe(s)
+        local mine = FG:PlayerFaction()
+        if fac ~= 0 and mine and fac ~= mine then
+            text = text .. "\n|cffff8040This source is for the " .. (fac == 1 and "Alliance" or "Horde") .. ", not your faction.|r"
+        elseif fac ~= 0 and not mine then
+            text = text .. "\n|cff9a9a9aOnly for the " .. (fac == 1 and "Alliance" or "Horde") .. ".|r"
+        end
+        self.desc:SetText(text)
         if s[6] and #s[6] > 0 then self.locBtn:Enable() else self.locBtn:Disable() end
     end
 
     function f:ShowLocation()
-        local s = self.data and self.data[3] and self.data[3][self.index or 1]
+        local s = self.srcs and self.srcs[self.index or 1]
         if not s then return end
         FG:ShowZonesOnMap(s[6], s[3])
     end
@@ -534,6 +562,7 @@ function FG:ShowRecipeLocation(r)
     local prof = FG.PROF[r[2]]
     f.recipe = r
     f.data = data
+    f.srcs, f.srcFac = {}, {}
     f.index = nil
     f.subtitle:SetText(GRAY .. (prof and prof.name or "") .. " - skill " .. r[3] .. "|r")
 
@@ -562,14 +591,17 @@ function FG:ShowRecipeLocation(r)
         f.subtitle:SetText(GRAY .. "Teaches |r" .. self:ColoredItemName(r[4], r[10]) ..
             GRAY .. "  -  " .. (prof and prof.name or "") .. " skill " .. r[3] .. "|r")
     end
-    local srcs = data[3]
+    local ordered = self:OrderedSources(data)
+    local srcs = {}
+    f.srcs, f.srcFac = srcs, {}
+    for i, e in ipairs(ordered) do srcs[i] = e.s; f.srcFac[i] = e.fac end
     f.div1:SetShown(#srcs > 1)
     f.othersTitle:SetShown(#srcs > 1)
     for i, row in ipairs(f.rows) do
         local s = srcs[i]
         if s and #srcs > 1 then
             row.index = i
-            row.text:SetText(RowText(s))
+            row.text:SetText(RowText(s, f.srcFac[i]))
             row:Show()
         else
             row.index = nil

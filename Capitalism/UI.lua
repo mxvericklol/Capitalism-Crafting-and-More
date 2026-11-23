@@ -361,7 +361,8 @@ local function RecipesBuild(profFilter)
                         local rank = FG:SkillRank(FG.PROF[r[2]].line)
                         if rank and r[3] > rank then keep = false end
                     end
-                    local first = data[3] and data[3][1]
+                    local ordered = FG:OrderedSources(data)
+                    local first = ordered[1] and ordered[1].s
                     if keep and ui.onlyDrops then
                         local drops = false
                         for _, s in ipairs(data[3] or {}) do
@@ -373,7 +374,7 @@ local function RecipesBuild(profFilter)
                         seen[itemId] = true
                         if not D.names[itemId] then D.names[itemId] = data[2] end
                         out[#out + 1] = {
-                            r = r, srcs = data[3] or {}, first = first,
+                            r = r, srcs = ordered, first = first,
                             name = data[2], itemId = itemId, price = price, snap = (tag == "snap"),
                             net = math.floor(price * (1 - FG.AH_CUT)),
                             perDay = FG:SoldPerDay(itemId),
@@ -403,9 +404,9 @@ local function RecipesTooltip(e)
     if e.listed then GameTooltip:AddDoubleLine("Listed on AH:", tostring(e.listed)) end
     GameTooltip:AddLine(" ")
     GameTooltip:AddLine("Where it comes from:", 1, 0.82, 0)
-    for i, s in ipairs(e.srcs) do
+    for i, src in ipairs(e.srcs) do
         if i > 6 then break end
-        GameTooltip:AddLine(FG.SourceRowText(s), 1, 1, 1)
+        GameTooltip:AddLine(FG.SourceRowText(src.s, src.fac), 1, 1, 1)
     end
     GameTooltip:AddLine(" ")
     GameTooltip:AddLine("Right-click: recipe location, map and Calculator", 0.5, 1, 0.5)
@@ -600,9 +601,11 @@ local function TrainingBuild(profName)
                     if keep then
                         if okA then na = na + 1 end
                         if okH then nh = nh + 1 end
+                        local mineF = FG:PlayerFaction()
+                        local mineOk = (mineF == nil) or (mineF == 1 and okA) or (mineF == 2 and okH)
                         local e = {
                             name = t[2], trainer = t[2], zones = t[3], a = a, h = h, npcLevel = t[6], id = nil,
-                            title = t[2], order = i, note = t[7],
+                            title = t[2], order = i + (mineOk and 0 or 500), note = t[7],
                             kindText = t[7] and ((t[7]:find("^Quest") and "Quest") or "Book") or nil,
                         }
                         for k, v in pairs(base) do e[k] = v end
