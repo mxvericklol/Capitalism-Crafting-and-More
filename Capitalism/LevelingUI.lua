@@ -375,7 +375,7 @@ function FG:BuildLevelUI(f)
 
     U.all = Check("CapitalismLevelAll", 22, -124, "Show all levels", "all",
         "Show the best path for every level from 1 to 300 instead of starting at your current skill.")
-    U.ah = Check("CapitalismLevelAH", 134, -124, "Auction prices", "ah",
+    U.ah = Check("CapitalismLevelAH", 134, -124, "Auction Sell", "ah",
         "Also value what you craft at its Auction House price when choosing recipes. Only as many units as the market takes in about a week (from your own scans) count at that price, the rest at the vendor price, and thinly stocked or spiking prices are ignored. The result is compared with the normal route and never costs more after selling.")
 
     ---------------------------------------------------------------- left: steps list
