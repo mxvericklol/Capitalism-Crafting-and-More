@@ -350,7 +350,7 @@ function FG:EvalRecipe(r)
         ahUnit = ahUnit, sell = sell, profit = profit, margin = margin,
         vendor = vend, vprofit = vend - cost,
         vmargin = cost > 0 and ((vend - cost) / cost * 100) or 0,
-        perDay = (r[8] and r[8] > 0) and r[8] or nil,
+        perDay = self:SoldPerDay(itemId),
     }
 end
 
@@ -477,8 +477,9 @@ SlashCmdList["CAPITALISM"] = function(msg)
         FG:Print("Window position reset.")
     elseif msg == "clear" then
         FG.db.prices = {}
+        FG.db.history, FG.db.historyTime = nil, nil
         FG.db.scanTime = nil
-        FG:Print("Stored scan data cleared; the built-in snapshot will be used until you scan again.")
+        FG:Print("Stored scan data and sales history cleared; the built-in snapshot will be used until you scan again.")
         if FG.RefreshUI then FG:RefreshUI() end
     elseif msg == "auto" then
         FG.db.autoShow = not FG.db.autoShow

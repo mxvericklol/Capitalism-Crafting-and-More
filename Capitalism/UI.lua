@@ -224,7 +224,9 @@ local function ReagentTooltip(e, vendorMode)
         GameTooltip:AddDoubleLine("After 5% AH cut:", Money(e.sell))
         GameTooltip:AddDoubleLine("Profit:", Signed(e.profit))
         if e.perDay then
-            GameTooltip:AddLine(string.format("Estimated %.0f-%.0f sold per day (snapshot)", r[8], r[9]), 0.6, 0.6, 0.6)
+            GameTooltip:AddLine(string.format("About %s sold per day (estimated from your scans)", FG.FormatPerDay(e.perDay)), 0.6, 0.6, 0.6)
+        else
+            GameTooltip:AddLine("Sales per day: needs two Full Scans a few hours apart", 0.6, 0.6, 0.6)
         end
         GameTooltip:AddDoubleLine("Vendor would pay:", Money(e.vendor))
     end
@@ -293,7 +295,7 @@ local function CraftView(profCode)
             { label = "Margin", w = 50, sort = function(e) return e.margin or -1e12 end,
               text = function(e) return Percent(e.margin) end },
             { label = "/day",   w = 42, sort = function(e) return e.perDay or 0 end,
-              text = function(e) return e.perDay and string.format("%.0f", e.perDay) or (GRAY .. "-|r") end },
+              text = function(e) return e.perDay and FG.FormatPerDay(e.perDay) or (GRAY .. "-|r") end },
         },
         defaultSort = { col = 5, desc = true },
     }
@@ -371,13 +373,12 @@ local function RecipesBuild(profFilter)
                     if keep then
                         seen[itemId] = true
                         if not D.names[itemId] then D.names[itemId] = data[2] end
-                        local m = D.recipeMarket and D.recipeMarket[itemId]
+                        local m = D.recipeMarket and D.recipeMarket[itemId]   -- listed count only; sales come from your scans
                         out[#out + 1] = {
                             r = r, srcs = data[3] or {}, first = first,
                             name = data[2], itemId = itemId, price = price, snap = (tag == "snap"),
                             net = math.floor(price * (1 - FG.AH_CUT)),
-                            perDay = (m and m[3] and m[3] > 0) and m[3] or nil,
-                            low = m and m[4], high = m and m[5],
+                            perDay = FG:SoldPerDay(itemId),
                             listed = FG:ListedQuantity(itemId) or (m and m[2]),
                         }
                     end
@@ -398,8 +399,7 @@ local function RecipesTooltip(e)
     GameTooltip:AddDoubleLine("AH price:", Money(e.price, e.snap))
     GameTooltip:AddDoubleLine("After 5% AH cut:", Money(e.net, e.snap))
     if e.perDay then
-        GameTooltip:AddDoubleLine("Estimated sold per day:",
-            string.format("%.0f  |cff999999(%.0f-%.0f)|r", e.perDay, e.low or e.perDay, e.high or e.perDay))
+        GameTooltip:AddDoubleLine("Estimated sold per day:", FG.FormatPerDay(e.perDay) .. " |cff999999(from your scans)|r")
         GameTooltip:AddDoubleLine("Estimated gold per day:", Money(math.floor(e.net * e.perDay)))
     end
     if e.listed then GameTooltip:AddDoubleLine("Listed on AH:", tostring(e.listed)) end
@@ -432,7 +432,7 @@ local function RecipesView(profCode)
             { label = "Price",  w = 92, sort = function(e) return e.price end,
               text = function(e) return Money(e.price, e.snap) end },
             { label = "/day",   w = 48, sort = function(e) return e.perDay or 0 end,
-              text = function(e) return e.perDay and string.format("%.0f", e.perDay) or (GRAY .. "-|r") end },
+              text = function(e) return e.perDay and FG.FormatPerDay(e.perDay) or (GRAY .. "-|r") end },
             { label = "Listed", w = 48, sort = function(e) return e.listed or 0 end,
               text = function(e) return e.listed and tostring(e.listed) or (GRAY .. "-|r") end },
         },
@@ -587,7 +587,8 @@ local function TrainingBuild(profName)
                         if okH then nh = nh + 1 end
                         local e = {
                             name = t[2], trainer = t[2], zones = t[3], a = a, h = h, npcLevel = t[6], id = nil,
-                            title = t[2], order = i,
+                            title = t[2], order = i, note = t[7],
+                            kindText = t[7] and ((t[7]:find("^Quest") and "Quest") or "Book") or nil,
                         }
                         for k, v in pairs(base) do e[k] = v end
                         out[#out + 1] = e
@@ -605,7 +606,12 @@ local function TrainingTooltip(e)
     GameTooltip:AddLine(" ")
     GameTooltip:AddDoubleLine("Needs skill:", tostring(e.skill))
     GameTooltip:AddDoubleLine("Needs character level:", tostring(e.lvl))
-    GameTooltip:AddDoubleLine("Training cost:", FG.FormatMoney(e.cost))
+    if e.note then
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(e.note, 1, 0.82, 0, true)
+    else
+        GameTooltip:AddDoubleLine("Training cost:", FG.FormatMoney(e.cost))
+    end
     if e.zones and #e.zones > 0 then
         GameTooltip:AddLine(" ")
         GameTooltip:AddDoubleLine("Location:", FG:ZoneList(e.zones, 4))
@@ -648,7 +654,7 @@ local function TrainingView(profName)
                   return "|cffff5050Horde|r"
               end },
             { label = "Cost", w = 36, sort = function(e) return e.cost end,
-              text = function(e) return FG.FormatMoney(e.cost) end },
+              text = function(e) return e.kindText and ("|cffffd100" .. e.kindText .. "|r") or FG.FormatMoney(e.cost) end },
         },
         defaultSort = { col = 1, desc = false },
     }
@@ -672,6 +678,13 @@ FG.Tabs = {
     { name = "Training", subs = {} },
     { name = "Calculator", calc = true, subs = { { label = "All", view = FG.CalcView(nil) } } },
     { name = "Settings", subs = { { label = "General", view = { key = "settings", settings = true } } } },
+    -- side tab on the right edge of the window (not part of the bottom tab row)
+    { name = "Items", side = true, subs = {
+        { label = "All",      view = { key = "items_all",     itemsView = true, filter = "all" } },
+        { label = "My Scan",  view = { key = "items_scan",    itemsView = true, filter = "scan" } },
+        { label = "Crafted",  view = { key = "items_crafted", itemsView = true, filter = "crafted" } },
+        { label = "Recipes",  view = { key = "items_recipes", itemsView = true, filter = "recipes" } },
+    } },
 }
 for _, code in ipairs(FG.PROF_ORDER) do
     table.insert(FG.Tabs[2].subs, { label = FG.PROF[code].name, view = CraftView(code) })
@@ -925,6 +938,7 @@ function FG:EnsureUI()
     -- bottom tabs (PanelTabButtonTemplate is the tab style used across this client)
     self.tabButtons = {}
     for i, t in ipairs(FG.Tabs) do
+      if not t.side then
         local tab = CreateFrame("Button", "CapitalismFrameTab" .. i, f, "PanelTabButtonTemplate")
         tab:SetID(i)
         if tab.Text then tab.Text:SetText(t.name) else tab:SetText(t.name) end
@@ -936,10 +950,59 @@ function FG:EnsureUI()
         tab:SetScript("OnClick", function(s) FG:SelectTab(s:GetID()) end)
         pcall(function() if PanelTemplates_TabResize then PanelTemplates_TabResize(tab, 0) end end)
         self.tabButtons[i] = tab
+      end
+    end
+
+    -- side tab on the right edge of the window: Items
+    local sideIdx
+    for i, t in ipairs(FG.Tabs) do if t.side then sideIdx = i end end
+    if sideIdx then
+        -- styled like the bottom tabs: dark panel, gold text, brighter gold border when selected
+        local sb = CreateFrame("Button", "CapitalismSideTab", f, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        sb:SetSize(74, 34)
+        sb:SetPoint("TOPLEFT", f, "TOPRIGHT", -6, -50)
+        sb:SetFrameLevel(f:GetFrameLevel() + 6)
+        sb:SetBackdrop({
+            bgFile = "Interface\\Buttons\\WHITE8X8",
+            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+            tile = false, edgeSize = 14,
+            insets = { left = 3, right = 3, top = 3, bottom = 3 },
+        })
+        sb.text = sb:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+        sb.text:SetPoint("CENTER", sb, "CENTER", 2, 0)
+        sb.text:SetText(FG.Tabs[sideIdx].name)
+        function sb:SetActive(on)
+            self.active = on
+            if on then
+                self:SetBackdropColor(0.22, 0.15, 0.05, 1)
+                self:SetBackdropBorderColor(1, 0.82, 0, 1)
+                self.text:SetTextColor(1, 1, 1)
+            else
+                self:SetBackdropColor(0.08, 0.05, 0.03, 0.97)
+                self:SetBackdropBorderColor(0.6, 0.45, 0.15, 1)
+                self.text:SetTextColor(1, 0.82, 0)
+            end
+        end
+        sb:SetActive(false)
+        sb:SetID(sideIdx)
+        sb:SetScript("OnEnter", function(s)
+            if not s.active then s:SetBackdropColor(0.16, 0.1, 0.04, 1) end
+            GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
+            GameTooltip:AddLine("Items", 1, 0.82, 0)
+            GameTooltip:AddLine("Every item with a saved Auction House price: description, price and sales per day.", 1, 1, 1, true)
+            GameTooltip:Show()
+        end)
+        sb:SetScript("OnLeave", function(s)
+            if not s.active then s:SetBackdropColor(0.08, 0.05, 0.03, 0.97) end
+            GameTooltip:Hide()
+        end)
+        sb:SetScript("OnClick", function(s) FG:SelectTab(s:GetID()) end)
+        self.sideTab = sb
     end
 
     self:BuildCalcUI(f)
     self:BuildSettingsUI(f)
+    self:BuildItemsUI(f)
     self:CreateAuctionHouseButton()
     self:ApplyPosition()
 
@@ -1001,6 +1064,9 @@ function FG:SelectTab(i, skipRefresh)
         else
             if PanelTemplates_DeselectTab then PanelTemplates_DeselectTab(tb) end
         end
+    end
+    if self.sideTab then
+        self.sideTab:SetActive(tab.side and true or false)
     end
     local subs = tab.subs
     -- size each button to its text (long names like Leatherworking), shrinking the padding so the
@@ -1076,7 +1142,20 @@ function FG:LayoutView()
     local v = self.currentView
     local f = self.frame
 
-    if self.listPanel then self.listPanel:SetShown(not (v.calc or v.settings)) end
+    if self.listPanel then self.listPanel:SetShown(not (v.calc or v.settings or v.itemsView)) end
+    self:ItemsHide()
+    if v.itemsView then
+        self.search:Hide()
+        self.scroll:Hide()
+        for _, cb in ipairs(self.checks) do cb:Hide() end
+        for _, h in ipairs(self.headers) do h:Hide() end
+        for _, row in ipairs(self.rows) do row:Hide() end
+        if self.emptyText then self.emptyText:Hide() end
+        self:CalcHide()
+        self:SettingsHide()
+        self:ItemsShow()
+        return
+    end
     if v.settings then
         self.search:Hide()
         self.scroll:Hide()
@@ -1200,6 +1279,12 @@ end
 function FG:RefreshUI()
     if not self.frame or not self.frame:IsShown() or not self.currentView then return end
     self:RefreshSkills()
+    if self.currentView.itemsView then
+        self:ItemsUpdate()
+        self:UpdateStatus()
+        self.sourceBtn:SetText("Prices: " .. self:SourceLabel())
+        return
+    end
     if self.currentView.settings then
         self:SettingsRefresh()
         self:UpdateStatus()
@@ -1261,6 +1346,7 @@ function FG:UpdateList()
     local v = self.currentView
     if not v then return end
     if v.settings then return end
+    if v.itemsView then self:ItemsUpdate(); return end
     if v.calc then self:CalcUpdate(); return end
     local vis = self.visRows or NUM_ROWS
     FauxScrollFrame_Update(self.scroll, #entries, vis, ROW_H)
@@ -1303,6 +1389,9 @@ function FG:UpdateStatus()
         end
         text = string.format("%d %s   |   Prices: %s", n, noun, self:SourceDescription())
         if self.currentView and self.currentView.settings then text = "Settings   |   Prices: " .. self:SourceDescription() end
+        if self.currentView and self.currentView.itemsView then
+            text = string.format("%d items   |   Prices: %s", self.itemsList and #self.itemsList or 0, self:SourceDescription())
+        end
         if self.status and self.status ~= "" then text = text .. "   |   " .. self.status end
     end
     self.statusText:SetText(text)

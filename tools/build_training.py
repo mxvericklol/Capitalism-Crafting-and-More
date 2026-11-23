@@ -11,14 +11,40 @@ CAPITALS = {1519: 0, 1537: 1, 1657: 2, 1637: 3, 1497: 4, 1638: 5}      # Stormwi
 # rank -> (min skill, min character level, training cost in copper)
 RANKS = {0: (1, 1, 10), 1: (50, 10, 500), 2: (125, 20, 5000), 3: (225, 35, 50000)}
 # ranks that are learned from books / quests rather than from a trainer (Wowhead lists no trainer for them)
-BOOKS = {
-    ("Cooking", 2): "Expert Cookbook (Auction House or vendors)",
-    ("Cooking", 3): "A cooking book or quest, not a trainer",
-    ("First Aid", 2): "Expert First Aid - Under Wraps (Auction House or vendors)",
-    ("First Aid", 3): "A first aid book or quest, not a trainer",
-    ("Fishing", 2): "Expert Fishing - The Bass and You (Auction House or vendors)",
-    ("Fishing", 3): "A fishing book or quest, not a trainer",
+def coins(c):
+    return "%dg %ds %dc" % (c // 10000, (c // 100) % 100, c % 100)
+
+
+# Ranks with no trainer: Expert comes from a book sold by vendors, Artisan from a quest.
+# (id, name, zones, allianceReact, hordeReact, note)
+EXTRA = {
+    ("Cooking", 2): [
+        (3955, "Shandrina", [331], 1, -1, "Sells the Expert Cookbook for " + coins(10588)),
+        (12033, "Wulan", [405], -1, 1, "Sells the Expert Cookbook for " + coins(9000)),
+    ],
+    ("Cooking", 3): [
+        (8125, "Dirge Quikcleave", [440], 1, 1,
+         "Quest: Clamlette Surprise (level 35). Bring 12 Giant Eggs, 10 Zesty Clam Meat and 20 Alterac Swiss."),
+    ],
+    ("First Aid", 2): [
+        (2805, "Deneb Walker", [45], 1, -1, "Sells Expert First Aid - Under Wraps for " + coins(11111)),
+        (13476, "Balai Lok'Wein", [15], -1, 1, "Sells Expert First Aid - Under Wraps for " + coins(10588)),
+    ],
+    ("First Aid", 3): [
+        (12939, "Doctor Gustaf VanHowzen", [15], 1, -1,
+         "Quest: Triage (level 35). Save 15 patients with Triage Bandages before 6 die."),
+        (12920, "Doctor Gregory Victor", [45], -1, 1,
+         "Quest: Triage (level 35). Save 15 patients with Triage Bandages before 6 die."),
+    ],
+    ("Fishing", 2): [
+        (2626, "Old Man Heming", [33], 1, 1, "Sells Expert Fishing - The Bass and You for " + coins(9473)),
+    ],
+    ("Fishing", 3): [
+        (12919, "Nat Pagle", [15], 1, 1,
+         "Quest: Nat Pagle, Angler Extreme (level 35). Catch a Misty Reed Mahi Mahi, Sar'theris Striker, Feralas Ahi and Savage Coast Blue Sailfin."),
+    ],
 }
+BOOKS = {}
 
 
 def q(s):
@@ -49,13 +75,16 @@ for prof in PROF_ORDER:
             seen.add(key)
             trainers.append((t["id"], t["name"], zones, react(a), react(h), t.get("lvl") or 0))
         # capital cities first, then friendly-to-both, then by name
+        trainers = [t + ("",) for t in trainers]
         trainers.sort(key=lambda t: (CAPITALS.get(t[2][0], 99) if t[2] else 99, t[1]))
+        for i, n, z, a, h, note in EXTRA.get((prof, rank), []):
+            trainers.append((i, n, z, a, h, 0, note))
         skill, lvl, cost = RANKS[rank]
         book = BOOKS.get((prof, rank))
         if book is None and not trainers:
             book = "Not taught by a trainer"
-        tl = ",".join("{%d,%s,{%s},%d,%d,%d}" % (i, q(n), ",".join(map(str, z)), a, h, l)
-                      for i, n, z, a, h, l in trainers)
+        tl = ",".join("{%d,%s,{%s},%d,%d,%d%s}" % (i, q(n), ",".join(map(str, z)), a, h, l, "," + q(note) if note else "")
+                      for i, n, z, a, h, l, note in trainers)
         out.append("{%d,%d,%d,%d,%s,{%s}}," % (rank + 1, skill, lvl, cost, q(book) if book else "false", tl))
     out.append("},")
 out.append("}")

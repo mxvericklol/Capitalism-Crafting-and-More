@@ -7,6 +7,7 @@ local ADDON, FG = ...
 local D = FG.Data
 
 local floor = math.floor
+local function clamp(x, lo, hi) if x < lo then return lo elseif x > hi then return hi end return x end
 local CHUNK = 500             -- auctions read per frame during a full scan
 local FULL_TIMEOUT = 120      -- seconds to wait for the server to answer a full scan
 local ITEM_TIMEOUT = 6        -- seconds to wait for one item search
@@ -26,14 +27,18 @@ function FG:ScanBusy() return self.scan ~= nil end
 ---------------------------------------------------------------------------
 -- Collecting results
 ---------------------------------------------------------------------------
-local function AddResult(result, itemId, unit, qty)
+-- band: 1 short (<30 min), 2 medium (<2 h), 3 long (<12 h), 4 very long (up to 48 h); nil when unknown
+local function AddResult(result, itemId, unit, qty, band)
     local e = result[itemId]
     if not e then
-        result[itemId] = { p = unit, q = qty }
+        e = { p = unit, q = qty, b = { 0, 0, 0, 0 } }
+        result[itemId] = e
     else
         e.q = e.q + qty
         if unit < e.p then e.p = unit end
     end
+    band = band or 3
+    e.b[band] = e.b[band] + qty
 end
 
 -- modern full scan: one replicate entry (0-based index)
@@ -42,7 +47,12 @@ local function ReadReplicate(i, result)
     local count, buyout, saleStatus, itemId = info[3], info[10], info[16], info[17]
     if not itemId or not count or count < 1 or not buyout or buyout < 1 then return end
     if saleStatus == 1 then return end
-    AddResult(result, itemId, buyout / count, count)
+    local band
+    if C_AuctionHouse.GetReplicateItemTimeLeft then
+        local ok, tl = pcall(C_AuctionHouse.GetReplicateItemTimeLeft, i)
+        if ok and type(tl) == "number" then band = clamp(tl + 1, 1, 4) end    -- Enum.AuctionHouseTimeLeftBand is 0-3
+    end
+    AddResult(result, itemId, buyout / count, count, band or 3)
 end
 
 -- legacy full scan / targeted: one list entry (1-based index)
@@ -64,6 +74,7 @@ local function Finish(self, ok, msg)
             local fresh = {}
             for id, e in pairs(s.result) do fresh[id] = { p = floor(e.p + 0.5), q = e.q }; n = n + 1 end
             self.db.prices = fresh
+            if self.RecordScanHistory then self:RecordScanHistory(s.result, time()) end
         else
             for id, e in pairs(s.result) do
                 self.db.prices[id] = { p = floor(e.p + 0.5), q = e.q }

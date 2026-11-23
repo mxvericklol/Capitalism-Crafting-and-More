@@ -20,14 +20,16 @@ trainers and a shopping-list calculator. It appears beside the Auction House (or
 | Tab | Sub tabs | Contents |
 |---|---|---|
 | **Gathering** | Skinning, Herbalism, Mining | Skinning: mobs ranked by gold per skin (incl. the *Scarce* Pristine drops), level, zone, skill needed. Herbalism / Mining: price, skill needed, how many are listed, where the nodes are and the drop chance per node (new Forever herbs/ores included). |
-| **Crafting** | Leatherworking, Engineering, Alchemy, Blacksmithing, Tailoring, Cooking | Buy the materials on the AH, sell the craft on the AH: cost, sale price after the 5% cut, profit, margin and estimated sales per day. |
+| **Crafting** | Leatherworking, Engineering, Alchemy, Blacksmithing, Tailoring, Cooking | Buy the materials on the AH, sell the craft on the AH: cost, sale price after the 5% cut, profit, margin and estimated sales per day (from your own scans). |
 | **Vendor Flips** | All, plus one per profession | The same recipes, but the result is sold to a vendor: instant profit, no waiting on the AH. |
 
-| **Recipes** | All, plus one per profession | Pattern / plan / recipe items worth farming and selling on the AH: price, skill, best source, estimated sold per day and how many are listed. Sort by price or by /day. Right-click for the recipe location dialog, the map and the Calculator. Prices from your scan or Auctionator, with a Booty Bay Broker snapshot (incl. sales/day) built in; `tools/build_market.py` rebuilds it. |
+| **Recipes** | All, plus one per profession | Pattern / plan / recipe items worth farming and selling on the AH: price, skill, best source, estimated sold per day (from your own scans) and how many are listed. Sort by price or by /day. Right-click for the recipe location dialog, the map and the Calculator. Prices from your scan or Auctionator, with a built-in price snapshot as a fallback; `tools/build_market.py` rebuilds it. |
 | **Crates** | All, Apprentice, Journeyman, Expert, Artisan | Waylaid Crates for the Azeroth Commerce Authority: crate price, the cheapest of the bundles that fills it (only one bundle is needed), total cost, Merchant's Favor it gives on hand-in and the cost per Favor, cheapest first. Hover for every bundle. Expert/Artisan Favor values are estimates (marked `*`). Data: `tools/build_crates.py`. |
-| **Training** | One per profession | Which trainer to visit for each rank (Apprentice, Journeyman, Expert, Artisan): skill and character level needed, training cost, the main trainers with their zone and faction, right-click to open the map. *Alliance trainers only*, *Horde trainers only* and *Show every trainer* filters. Cooking, First Aid and Fishing Expert/Artisan are learned from books or quests. Data: `tools/build_training.py`. |
+| **Training** | One per profession | Which trainer to visit for each rank (Apprentice, Journeyman, Expert, Artisan): skill and character level needed, training cost, the main trainers with their zone and faction, right-click to open the map. *Alliance trainers only*, *Horde trainers only* and *Show every trainer* filters. Cooking, First Aid and Fishing: the Expert book is sold by vendors and the Artisan rank is a quest (listed with its giver and what to bring). Data: `tools/build_training.py`. |
 | **Calculator** | All, plus one per profession | Pick any recipe (search box and profession buttons), enter how many to craft, and get a shopping list: needed / owned / cost of what is still missing, plus totals for selling on the AH or to a vendor. **Purchase** next to a material opens it in the Auction House with the quantity set (it never buys; you press Buy). Right-click any recipe in Crafting or Vendor Flips and choose **Go to Calculator** to jump here with it selected. |
 | **Settings** | General | Open automatically with the Auction House (on by default), show the Gold Guide button, the no-data scan popup, lock the window position, window size, price source, reset position. |
+
+**Items (side tab):** the tab on the right edge of the window lists every item with a saved Auction House price (your scan, Auctionator, or the built-in snapshot). Pick one to see its description, price, how many are listed and, where known, sales per day, plus vendor prices. Sub tabs: All, My Scan, Crafted, Recipes. Sales per day is estimated from your own Full Scans.
 
 **Right-click menus:** in Gathering, right-click a row to open the map at one of its zones. In Crafting and
 Vendor Flips, right-click a craft for *Go to Calculator* or *Show Recipe Location* (who drops or sells the
@@ -67,3 +69,11 @@ When you open the AH with no auction data, you get a notice with a **Scan Now** 
 
 `tools/build_data.py` turns the JSON files in `tools/data/` into the `Data_*.lua` files. Edit the two
 paths at the top if you move things.
+
+## Sales per day
+
+Capitalism! estimates sales per day from **your own Full Scans**; nothing is downloaded and no sales numbers ship with
+the addon. Each Full Scan stores how many of every item were listed and how long they had left. Comparing two scans
+(at least 30 minutes apart) gives the units that disappeared, minus the ones that simply ran out of time, divided by
+the days between the scans. The figure is averaged over about two weeks of scans and shows `-` until you have done
+two Full Scans a few hours apart. It is a lower bound: auctions posted after the first scan can hide some sales.
