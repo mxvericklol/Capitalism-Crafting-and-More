@@ -260,7 +260,7 @@ function FG:BuildProfitUI(f)
     U.start:SetScript("OnEnter", function(s)
         GameTooltip:SetOwner(s, "ANCHOR_TOP")
         GameTooltip:AddLine("Counts the items you loot and the coin you pick up while it runs.", 1, 1, 1, true)
-        GameTooltip:AddLine("Items are valued at the Auction House price after the 5% cut (or the vendor price if higher).", 0.7, 0.7, 0.7, true)
+        GameTooltip:AddLine("Items are valued at the Auction House price after the cut (or the vendor price if higher).", 0.7, 0.7, 0.7, true)
         GameTooltip:Show()
     end)
     U.start:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -470,7 +470,7 @@ function FG:ProfitUpdate()
         U.chart:Set(DaySeries("farm"))
         U.topTitle:SetText("Best earners (total value looted)")
         U.top:Set(TopFarm(4))
-        U.note:SetText("Loot counts at its AH value after the 5% cut; coin as it is.")
+        U.note:SetText("Loot counts at its AH value after the cut; coin as it is.")
     else
         local c = p.craft
         local roi = c.cost > 0 and (c.profit / c.cost * 100) or 0

@@ -369,7 +369,7 @@ function FG:BuildCalcQueueUI(calc, P)
     sep:SetColorTexture(1, 0.82, 0, 0.4)
     sep:SetSize(PANEL_W, 1)
     sep:SetPoint("TOPLEFT", Q, "TOPLEFT", PANEL_X, sepY)
-    local labels = { "Materials (full cost)", "Still to buy", "Sell on AH (after 5% cut)", "Profit on AH" }
+    local labels = { "Materials (full cost)", "Still to buy", "Sell on AH", "Profit on AH" }
     Q.sumR = {}
     for i, text in ipairs(labels) do
         local y = sepY - 5 - (i - 1) * 15

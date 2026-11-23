@@ -220,7 +220,7 @@ local function ReagentTooltip(e, vendorMode)
     else
         GameTooltip:AddDoubleLine("AH price" .. (r[5] > 1 and (" x" .. r[5]) or "") .. ":",
             Money(e.ahUnit and e.ahUnit * r[5] or nil, e.snap))
-        GameTooltip:AddDoubleLine("After 5% AH cut:", Money(e.sell))
+        GameTooltip:AddDoubleLine("After AH cut:", Money(e.sell))
         GameTooltip:AddDoubleLine("Profit:", Signed(e.profit))
         if e.perDay then
             GameTooltip:AddLine(string.format("About %s sold per day (estimated from your scans)", FG.FormatPerDay(e.perDay)), 0.6, 0.6, 0.6)
@@ -396,7 +396,7 @@ local function RecipesTooltip(e)
         0.8, 0.8, 0.8)
     GameTooltip:AddLine(" ")
     GameTooltip:AddDoubleLine("AH price:", Money(e.price, e.snap))
-    GameTooltip:AddDoubleLine("After 5% AH cut:", Money(e.net, e.snap))
+    GameTooltip:AddDoubleLine("After AH cut:", Money(e.net, e.snap))
     if e.perDay then
         GameTooltip:AddDoubleLine("Estimated sold per day:", FG.FormatPerDay(e.perDay) .. " |cff999999(from your scans)|r")
         GameTooltip:AddDoubleLine("Estimated gold per day:", Money(math.floor(e.net * e.perDay)))

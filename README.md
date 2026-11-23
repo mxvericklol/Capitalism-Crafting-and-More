@@ -20,7 +20,7 @@ trainers and a shopping-list calculator. It appears beside the Auction House (or
 | Tab | Sub tabs | Contents |
 |---|---|---|
 | **Gathering** | Skinning, Herbalism, Mining | Skinning: mobs ranked by gold per skin (incl. the *Scarce* Pristine drops), level, zone, skill needed. Herbalism / Mining: price, skill needed, how many are listed, where the nodes are and the drop chance per node (new Forever herbs/ores included). |
-| **Crafting** | Leatherworking, Engineering, Alchemy, Blacksmithing, Tailoring, Cooking | Buy the materials on the AH, sell the craft on the AH: cost, sale price after the 5% cut, profit, margin and estimated sales per day (from your own scans). |
+| **Crafting** | Leatherworking, Engineering, Alchemy, Blacksmithing, Tailoring, Cooking | Buy the materials on the AH, sell the craft on the AH: cost, sale price after the AH cut, profit, margin and estimated sales per day (from your own scans). |
 | **Vendor Flips** | All, plus one per profession | The same recipes, but the result is sold to a vendor: instant profit, no waiting on the AH. |
 
 | **Recipes** | All, plus one per profession | Pattern / plan / recipe items worth farming and selling on the AH: price, skill, best source, estimated sold per day (from your own scans) and how many are listed. Sort by price or by /day. Right-click for the recipe location dialog, the map and the Calculator. Prices come from your scan or Auctionator. |
@@ -31,7 +31,7 @@ trainers and a shopping-list calculator. It appears beside the Auction House (or
 
 **Items (side tab):** the tab on the right edge of the window lists every item with a saved Auction House price (from your own scans). Pick one to see its description, price, how many are listed and, where known, sales per day, plus vendor prices. Sub tabs: All, Crafted, Recipes. Auctionator-only users can still see prices everywhere else; this list is built from your own Full Scans. Sales per day is estimated from your own Full Scans.
 
-**Profit (side tab):** the second tab on the right edge. *Farming*: press Start and it counts the items you loot and the coin you pick up, valued at their Auction House price after the 5% cut (or the vendor price if higher), with gold per hour, a latest-loot list, lifetime stats, a 14-day chart and your best earners. *Crafting*: every item you create is recorded with the cost of its materials; when you collect an "Auction successful" mail, the money is matched to the crafted item and the profit is added to the lifetime stats and charts. Sales are matched by item name and the number sold is estimated from the money received, so treat per-item profit as an estimate.
+**Profit (side tab):** the second tab on the right edge. *Farming*: press Start and it counts the items you loot and the coin you pick up, valued at their Auction House price after the AH cut (or the vendor price if higher), with gold per hour, a latest-loot list, lifetime stats, a 14-day chart and your best earners. *Crafting*: every item you create is recorded with the cost of its materials; when you collect an "Auction successful" mail, the money is matched to the crafted item and the profit is added to the lifetime stats and charts. Sales are matched by item name and the number sold is estimated from the money received, so treat per-item profit as an estimate.
 
 **Item tooltips:** items show a `Capitalism! - <price>` line (turn it off in Settings).
 
@@ -65,7 +65,7 @@ When you open the AH with no auction data, you get a notice with a **Scan Now** 
 
 ## Notes and limits
 
-* Profit uses the 5% AH cut; AH deposits are not included.
+* Profit subtracts the Auction House cut; AH deposits are not included.
 * Vendor prices are built in. Drop rates, node data, recipes, trainers and quests come from Wowhead (Forever)
   as of November 2026 and do not update by themselves. No Auction House prices or sales numbers are shipped.
 * A few Forever zones have no public name yet and show as `Forever zone #id`.

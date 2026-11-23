@@ -767,7 +767,7 @@ function FG:BuildCalcUI(f)
     sep:SetSize(PANEL_W, 1)
     sep:SetPoint("TOPLEFT", d, "TOPLEFT", PANEL_X, sepY)
     local labels = {
-        "Materials (full cost)", "Still to buy", "Sell on AH (after 5% cut)",
+        "Materials (full cost)", "Still to buy", "Sell on AH",
         "Profit on AH", "Sell to vendor", "Profit to vendor",
     }
     P.sumR = {}

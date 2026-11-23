@@ -197,7 +197,7 @@ function FG:ItemsUpdatePanel()
         sales = GRAY .. "needs two Full Scans a few hours apart|r"
     end
     ValueRow(I, 3, "Sold per day", sales)
-    ValueRow(I, 4, "After the 5% AH cut", price and self.FormatMoney(math.floor(price * (1 - self.AH_CUT))) or nil)
+    ValueRow(I, 4, "After the AH cut", price and self.FormatMoney(math.floor(price * (1 - self.AH_CUT))) or nil)
     ValueRow(I, 5, "Vendors pay", (sell and sell > 0) and self.FormatMoney(sell) or nil)
     local vb = D.vendorBuy and D.vendorBuy[id]
     ValueRow(I, 6, "Vendors sell for", vb and self.FormatMoney(vb) or nil)
