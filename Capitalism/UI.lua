@@ -892,6 +892,16 @@ function FG:EnsureUI()
     dd:SetSize(230, 24)
     dd:SetPoint("TOPLEFT", f, "TOPLEFT", LIST_LEFT, -42)
     dd:SetText("Choose...")
+    -- a real arrow on the right edge says "this opens a menu" more cleanly than a letter in the text
+    dd.arrow = dd:CreateTexture(nil, "OVERLAY")
+    dd.arrow:SetTexture("Interface\\Buttons\\Arrow-Down-Up")
+    dd.arrow:SetSize(16, 16)
+    dd.arrow:SetPoint("RIGHT", dd, "RIGHT", -8, -1)
+    local fs = dd:GetFontString()
+    if fs then
+        fs:ClearAllPoints()
+        fs:SetPoint("CENTER", dd, "CENTER", -8, 0)
+    end
     dd:SetScript("OnClick", function(btn)
         local tab = FG.Tabs[FG.db.ui.tab]
         if not (tab and UsesDropdown(tab)) then return end
@@ -1309,7 +1319,7 @@ function FG:SelectSub(n, skipRefresh)
                 if not s2.button then ci = i; break end
             end
         end
-        self.subDropdown:SetText((tab.dropLabel or "View") .. ": " .. tab.subs[ci].label .. "  v")
+        self.subDropdown:SetText((tab.dropLabel or "View") .. ": " .. tab.subs[ci].label)
     end
     self.currentView = sub.view
     self:LayoutView()
