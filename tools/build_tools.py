@@ -45,15 +45,20 @@ def recipes(key):
             yield int(head[1:head.index(",")]), head[head.index('"') + 1:q2], int(float(head[q2 + 1:].split(",")[1]))
 
 
-def rod_for(skill):
-    # from the fetched recipes: Copper to ~105, Silver ~110-150, Golden ~155-200, Truesilver ~210-300
+def rod_for(skill, name):
+    # checked against the fetched recipes: Copper to ~105, Silver ~110-150, Golden ~155-200, Truesilver ~205-285, Arcanite 290+.
+    # Items that are not enchants (staffs, wands, librams, idols, totems...) follow no pattern: left to the in-game reader.
+    if not name.startswith("Enchant") and skill >= 205:
+        return None
     if skill <= 105:
         return "Runed Copper Rod"
     if skill <= 150:
         return "Runed Silver Rod"
-    if skill <= 205:
+    if skill <= 200:
         return "Runed Golden Rod"
-    return "Runed Truesilver Rod"
+    if skill < 290:
+        return "Runed Truesilver Rod"
+    return "Runed Arcanite Rod"
 
 
 inferred = 0
@@ -62,8 +67,9 @@ for sid, name, skill in recipes("blacksmithing"):      # every recipe needs a ha
         data[str(sid)] = {"t": ["Blacksmith Hammer"], "c": None}
         inferred += 1
 for sid, name, skill in recipes("enchanting"):        # a rod that fits the recipe's skill
-    if str(sid) not in data and not name.endswith(" Rod"):
-        data[str(sid)] = {"t": [rod_for(skill)], "c": None}
+    rod = None if name.endswith(" Rod") else rod_for(skill, name)
+    if str(sid) not in data and rod:
+        data[str(sid)] = {"t": [rod], "c": None}
         inferred += 1
 print("tool lists inferred from the patterns:", inferred)
 
