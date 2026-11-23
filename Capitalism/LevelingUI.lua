@@ -102,8 +102,10 @@ function FG:LevelUpdateList()
     if #steps == 0 then
         local from = plan and plan.from or 1
         local to = plan and plan.to or 300
+        U.noHint:SetText("")
         if from >= 300 then
             U.noSteps:SetText("You're already level 300. Congrats!")
+            U.noHint:SetText('Select "Show all levels" to view the path anyway.')
         elseif from >= to then
             U.noSteps:SetText("Set the second number higher than the first.")
         else
@@ -111,6 +113,7 @@ function FG:LevelUpdateList()
         end
     end
     U.noSteps:SetShown(#steps == 0)
+    U.noHint:SetShown(#steps == 0)
 end
 
 local function MatLines(self)
@@ -424,6 +427,11 @@ function FG:BuildLevelUI(f)
     U.noSteps:SetWidth(210)
     U.noSteps:SetJustifyH("LEFT")
     U.noSteps:SetText("")
+    U.noHint = c:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    U.noHint:SetPoint("TOPLEFT", U.noSteps, "BOTTOMLEFT", 0, -6)
+    U.noHint:SetWidth(210)
+    U.noHint:SetJustifyH("LEFT")
+    U.noHint:Hide()
     U.noSteps:Hide()
 
     ---------------------------------------------------------------- right
