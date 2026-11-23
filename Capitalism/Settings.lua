@@ -17,6 +17,9 @@ local OPTIONS = {
     { key = "noDataPopup", label = "Ask to scan when there is no Auction House data",
       desc = "Shows the \"Scan Now / Use Snapshot\" popup when you open the Auction House without any price data.",
       default = true },
+    { key = "tooltipPrice", label = "Show the Auction House price in item tooltips",
+      desc = "Adds a \"Capitalism! - price\" line to item tooltips, from your scan, Auctionator or the snapshot.",
+      default = true },
     { key = "lockPos",     label = "Lock the window position",
       desc = "Stops the window from being dragged by accident.",
       default = false },
@@ -106,7 +109,7 @@ function FG:BuildSettingsUI(f)
             FG:ApplySettings()
         end)
         S.opts[#S.opts + 1] = { key = o.key, check = cb, state = state }
-        y = y - 46
+        y = y - 40
     end
 
     -- window scale
@@ -142,7 +145,7 @@ function FG:BuildSettingsUI(f)
         end
     end)
     S.slider = sl
-    y = y - 58
+    y = y - 50
 
     -- price source and window position
     local srcLabel = c:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -161,7 +164,7 @@ function FG:BuildSettingsUI(f)
         FG:RefreshUI()
     end)
     S.sourceBtn = sb
-    y = y - 36
+    y = y - 32
 
     local posLabel = c:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     posLabel:SetPoint("TOPLEFT", c, "TOPLEFT", 60, y - 3)
@@ -175,7 +178,7 @@ function FG:BuildSettingsUI(f)
     pb:SetPoint("TOPRIGHT", c, "TOPRIGHT", -30, y + 2)
     pb:SetText("Reset position")
     pb:SetScript("OnClick", function() FG:ResetPosition(); FG:Print("Window position reset.") end)
-    y = y - 36
+    y = y - 32
 
     local db = CreateFrame("Button", nil, c, "UIPanelButtonTemplate")
     db:SetSize(150, 22)

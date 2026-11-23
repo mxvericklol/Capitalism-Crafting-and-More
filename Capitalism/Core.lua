@@ -42,6 +42,7 @@ local defaults = {
     showButton = true,        -- "Capitalism!" button on the Auction House
     noDataPopup = true,       -- "needs Auction House data" popup
     lockPos = false,          -- lock the window position
+    tooltipPrice = true,      -- show the Auction House price in item tooltips
     scale = 1.0,              -- window scale
     pos = nil,
     ui = {

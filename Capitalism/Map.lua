@@ -51,6 +51,17 @@ function FG:OpenMap(mapID)
     return false
 end
 
+-- same, for a zone given by its name (writ hand-in zones come as names)
+function FG:ShowZoneNameOnMap(name, what)
+    local e = name and name ~= "" and BuildMapIndex()[name:lower()]
+    if e and self:OpenMap(e.id) then
+        self:Print(("Showing %s on the map%s."):format(name, what and (" (" .. what .. ")") or ""))
+        return true
+    end
+    self:Print(("The map for %s could not be opened."):format(name or "that location"))
+    return false
+end
+
 -- Opens the map at the first of the given zones that has a map. Returns true on success.
 function FG:ShowZonesOnMap(zones, what)
     if not zones or #zones == 0 then

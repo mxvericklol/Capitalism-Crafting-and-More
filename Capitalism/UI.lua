@@ -664,6 +664,100 @@ local function TrainingView(profName)
     return v
 end
 
+-- ---- Craftsman's Writs (inside the Favor tab) -------------------------------------
+local WRIT_TIER = { "Jour", "Exp", "Art" }
+local WRIT_TIER_FULL = { "Journeyman", "Expert", "Artisan" }
+local writProducts
+
+local function WritCraftCost(itemId)
+    if not itemId or itemId == 0 then return nil end
+    if not writProducts then
+        writProducts = {}
+        for _, r in ipairs(D.recipes or {}) do
+            if not writProducts[r[4]] then writProducts[r[4]] = r end
+        end
+    end
+    local best
+    local r = writProducts[itemId]
+    if r then
+        local e = FG:EvalRecipe(r)
+        if e and e.cost then best = e.cost / ((r[5] and r[5] > 0) and r[5] or 1) end
+    end
+    local ah = FG:GetPrice(itemId)
+    if ah and (not best or ah < best) then best = ah end
+    return best
+end
+
+local function WritBuild(ui, ctx)
+    local out = {}
+    for _, w in ipairs(D.writs or {}) do
+        local id, name, prof, tier, craftId, npc, zone, pouch, rep = w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9]
+        local price, tag = FG:GetPrice(id)
+        if price then
+            local cost = WritCraftCost(craftId)
+            out[#out + 1] = {
+                name = "Writ: " .. name, itemId = id, id = id, prof = prof, tier = tier, price = price, pouch = pouch,
+                rep = rep, npc = npc, zone = zone, zoneName = zone, title = name, cost = cost, snap = (tag == "snap"),
+                net = cost and (pouch - price - cost) or nil,
+                listed = FG:ListedQuantity(id) or (D.writListed and D.writListed[id]),
+            }
+        end
+    end
+    return out
+end
+
+local function WritTooltip(e)
+    GameTooltip:AddLine("Craftsman's " .. e.name, 0.4, 0.7, 1)
+    GameTooltip:AddLine(string.format("%s - %s writ", e.prof, WRIT_TIER_FULL[e.tier] or "?"), 0.8, 0.8, 0.8)
+    GameTooltip:AddLine(" ")
+    GameTooltip:AddDoubleLine("Writ on the AH:", Money(e.price, e.snap))
+    if e.listed then GameTooltip:AddDoubleLine("Listed on the AH:", tostring(e.listed)) end
+    GameTooltip:AddDoubleLine("Item to hand in:", e.cost and Money(e.cost) or (GRAY .. "unknown|r"))
+    GameTooltip:AddDoubleLine("Coin pouch reward (average):", Money(e.pouch))
+    GameTooltip:AddDoubleLine("Reputation:", "+" .. e.rep)
+    GameTooltip:AddDoubleLine("Net coins:", e.net and Signed(e.net) or (GRAY .. "unknown|r"))
+    GameTooltip:AddLine(" ")
+    if e.npc and e.npc ~= "" then
+        GameTooltip:AddDoubleLine("Hand in to:", e.npc)
+        GameTooltip:AddDoubleLine("Where:", e.zone ~= "" and e.zone or "unknown")
+        GameTooltip:AddLine("Right-click: show the zone on the map", 0.5, 1, 0.5)
+    else
+        GameTooltip:AddLine("The hand-in NPC is not known yet.", 0.7, 0.7, 0.7)
+    end
+    GameTooltip:AddLine("The item must stay tradeable (not soulbound) to be handed in. Pouch values are estimates from player reports.", 0.6, 0.6, 0.6, true)
+end
+
+local function WritView()
+    return {
+        key = "favor_writs",
+        icons = true,
+        search = "Search writ...",
+        checks = {},
+        cols = {
+            { label = "Writ", w = 168, sort = function(e) return e.name:lower() end, asc = true,
+              text = function(e) return "|cff0070dd" .. e.name:gsub("^Writ: ", "") .. "|r" end },
+            { label = "Lvl", w = 40, sort = function(e) return e.tier end,
+              text = function(e) return WRIT_TIER[e.tier] end },
+            { label = "Prof", w = 100, sort = function(e) return e.prof end, asc = true,
+              text = function(e) return e.prof end },
+            { label = "Item", w = 76, sort = function(e) return e.cost or 1e12 end, asc = true,
+              text = function(e) return e.cost and Money(e.cost) or (GRAY .. "?|r") end },
+            { label = "Writ", w = 76, sort = function(e) return e.price end, asc = true,
+              text = function(e) return Money(e.price, e.snap) end },
+            { label = "Net", w = 90, sort = function(e) return e.net or -1e12 end,
+              text = function(e) return e.net and Signed(e.net) or (GRAY .. "?|r") end },
+        },
+        defaultSort = { col = 6, desc = true },
+        build = WritBuild,
+        tooltip = WritTooltip,
+        items = function(entries)
+            local ids = {}
+            for i = 1, math.min(#entries, 40) do ids[#ids + 1] = entries[i].id end
+            return ids
+        end,
+    }
+end
+
 -- Top level tabs and their sub tabs
 FG.Tabs = {
     { name = "Gathering", subs = {
@@ -674,16 +768,20 @@ FG.Tabs = {
     { name = "Crafting", subs = {} },
     { name = "Vendor Flips", subs = { { label = "All", view = VendorView(nil) } } },
     { name = "Recipes", subs = { { label = "All", view = RecipesView(nil) } } },
-    { name = "Crates", subs = { { label = "All", view = CrateView(nil) } } },
+    { name = "Favor", subs = { { label = "All", view = CrateView(nil) } } },
     { name = "Training", subs = {} },
     { name = "Calculator", calc = true, subs = { { label = "All", view = FG.CalcView(nil) } } },
     { name = "Settings", subs = { { label = "General", view = { key = "settings", settings = true } } } },
     -- side tab on the right edge of the window (not part of the bottom tab row)
-    { name = "Items", side = true, subs = {
+    { name = "Items", side = true, tip = "Every item with a saved Auction House price: description, price and sales per day.", subs = {
         { label = "All",      view = { key = "items_all",     itemsView = true, filter = "all" } },
         { label = "My Scan",  view = { key = "items_scan",    itemsView = true, filter = "scan" } },
         { label = "Crafted",  view = { key = "items_crafted", itemsView = true, filter = "crafted" } },
         { label = "Recipes",  view = { key = "items_recipes", itemsView = true, filter = "recipes" } },
+    } },
+    { name = "Profit", side = true, tip = "Track the gold you earn: farming sessions, crafted items and auction sales, with lifetime stats.", subs = {
+        { label = "Farming",  view = { key = "profit_farm",  profitView = true, mode = "farm" } },
+        { label = "Crafting", view = { key = "profit_craft", profitView = true, mode = "craft" } },
     } },
 }
 for _, code in ipairs(FG.PROF_ORDER) do
@@ -692,9 +790,11 @@ for _, code in ipairs(FG.PROF_ORDER) do
     table.insert(FG.Tabs[4].subs, { label = code == "COOK" and "Cooking" or FG.PROF[code].name, view = RecipesView(code) })
     table.insert(FG.Tabs[7].subs, { label = FG.PROF[code].name, view = FG.CalcView(code) })
 end
+table.insert(FG.Tabs[7].subs, { label = "Queue", view = FG.CalcView(nil, true) })
 for i, name in ipairs(TIER_NAMES) do
     table.insert(FG.Tabs[5].subs, { label = name, view = CrateView(i) })
 end
+table.insert(FG.Tabs[5].subs, { label = "Writs", view = WritView() })
 for _, name in ipairs(D.trainingOrder) do
     table.insert(FG.Tabs[6].subs, { label = name, view = TrainingView(name) })
 end
@@ -953,56 +1053,61 @@ function FG:EnsureUI()
       end
     end
 
-    -- side tab on the right edge of the window: Items
-    local sideIdx
-    for i, t in ipairs(FG.Tabs) do if t.side then sideIdx = i end end
-    if sideIdx then
-        -- styled like the bottom tabs: dark panel, gold text, brighter gold border when selected
-        local sb = CreateFrame("Button", "CapitalismSideTab", f, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        sb:SetSize(74, 34)
-        sb:SetPoint("TOPLEFT", f, "TOPRIGHT", -6, -50)
-        sb:SetFrameLevel(f:GetFrameLevel() + 6)
-        sb:SetBackdrop({
-            bgFile = "Interface\\Buttons\\WHITE8X8",
-            edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-            tile = false, edgeSize = 14,
-            insets = { left = 3, right = 3, top = 3, bottom = 3 },
-        })
-        sb.text = sb:CreateFontString(nil, "OVERLAY", "GameFontNormal")
-        sb.text:SetPoint("CENTER", sb, "CENTER", 2, 0)
-        sb.text:SetText(FG.Tabs[sideIdx].name)
-        function sb:SetActive(on)
-            self.active = on
-            if on then
-                self:SetBackdropColor(0.22, 0.15, 0.05, 1)
-                self:SetBackdropBorderColor(1, 0.82, 0, 1)
-                self.text:SetTextColor(1, 1, 1)
-            else
-                self:SetBackdropColor(0.08, 0.05, 0.03, 0.97)
-                self:SetBackdropBorderColor(0.6, 0.45, 0.15, 1)
-                self.text:SetTextColor(1, 0.82, 0)
+    -- side tabs on the right edge of the window (Items, Profit)
+    self.sideTabs = {}
+    local sideN = 0
+    for idx, t in ipairs(FG.Tabs) do
+        if t.side then
+            sideN = sideN + 1
+            -- styled like the bottom tabs: dark panel, gold text, brighter gold border when selected
+            local sb = CreateFrame("Button", "CapitalismSideTab" .. sideN, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
+            sb:SetSize(74, 34)
+            sb:SetPoint("TOPLEFT", f, "TOPRIGHT", -6, -50 - (sideN - 1) * 38)
+            sb:SetFrameLevel(f:GetFrameLevel() + 6)
+            sb:SetBackdrop({
+                bgFile = "Interface\\Buttons\\WHITE8X8",
+                edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+                tile = false, edgeSize = 14,
+                insets = { left = 3, right = 3, top = 3, bottom = 3 },
+            })
+            sb.text = sb:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+            sb.text:SetPoint("CENTER", sb, "CENTER", 2, 0)
+            sb.text:SetText(t.name)
+            sb.tip = t.tip
+            function sb:SetActive(on)
+                self.active = on
+                if on then
+                    self:SetBackdropColor(0.22, 0.15, 0.05, 1)
+                    self:SetBackdropBorderColor(1, 0.82, 0, 1)
+                    self.text:SetTextColor(1, 1, 1)
+                else
+                    self:SetBackdropColor(0.08, 0.05, 0.03, 0.97)
+                    self:SetBackdropBorderColor(0.6, 0.45, 0.15, 1)
+                    self.text:SetTextColor(1, 0.82, 0)
+                end
             end
+            sb:SetActive(false)
+            sb:SetID(idx)
+            sb:SetScript("OnEnter", function(s2)
+                if not s2.active then s2:SetBackdropColor(0.16, 0.1, 0.04, 1) end
+                GameTooltip:SetOwner(s2, "ANCHOR_RIGHT")
+                GameTooltip:AddLine(FG.Tabs[s2:GetID()].name, 1, 0.82, 0)
+                if s2.tip then GameTooltip:AddLine(s2.tip, 1, 1, 1, true) end
+                GameTooltip:Show()
+            end)
+            sb:SetScript("OnLeave", function(s2)
+                if not s2.active then s2:SetBackdropColor(0.08, 0.05, 0.03, 0.97) end
+                GameTooltip:Hide()
+            end)
+            sb:SetScript("OnClick", function(s2) FG:SelectTab(s2:GetID()) end)
+            self.sideTabs[idx] = sb
         end
-        sb:SetActive(false)
-        sb:SetID(sideIdx)
-        sb:SetScript("OnEnter", function(s)
-            if not s.active then s:SetBackdropColor(0.16, 0.1, 0.04, 1) end
-            GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
-            GameTooltip:AddLine("Items", 1, 0.82, 0)
-            GameTooltip:AddLine("Every item with a saved Auction House price: description, price and sales per day.", 1, 1, 1, true)
-            GameTooltip:Show()
-        end)
-        sb:SetScript("OnLeave", function(s)
-            if not s.active then s:SetBackdropColor(0.08, 0.05, 0.03, 0.97) end
-            GameTooltip:Hide()
-        end)
-        sb:SetScript("OnClick", function(s) FG:SelectTab(s:GetID()) end)
-        self.sideTab = sb
     end
 
     self:BuildCalcUI(f)
     self:BuildSettingsUI(f)
     self:BuildItemsUI(f)
+    self:BuildProfitUI(f)
     self:CreateAuctionHouseButton()
     self:ApplyPosition()
 
@@ -1065,9 +1170,7 @@ function FG:SelectTab(i, skipRefresh)
             if PanelTemplates_DeselectTab then PanelTemplates_DeselectTab(tb) end
         end
     end
-    if self.sideTab then
-        self.sideTab:SetActive(tab.side and true or false)
-    end
+    for idx, sb in pairs(self.sideTabs or {}) do sb:SetActive(idx == self.db.ui.tab) end
     local subs = tab.subs
     -- size each button to its text (long names like Leatherworking), shrinking the padding so the
     -- whole row always fits inside the window
@@ -1084,7 +1187,7 @@ function FG:SelectTab(i, skipRefresh)
     end
     local gap = 2
     local avail = FRAME_W - 2 * LIST_LEFT - 6
-    if count > 7 then
+    if count > 8 then
         -- many sub tabs (Training): two rows of equally sized buttons with the full names
         local perRow = math.ceil(count / 2)
         local w = math.floor((avail - gap * (perRow - 1)) / perRow)
@@ -1142,8 +1245,21 @@ function FG:LayoutView()
     local v = self.currentView
     local f = self.frame
 
-    if self.listPanel then self.listPanel:SetShown(not (v.calc or v.settings or v.itemsView)) end
+    if self.listPanel then self.listPanel:SetShown(not (v.calc or v.settings or v.itemsView or v.profitView)) end
     self:ItemsHide()
+    self:ProfitHide()
+    if v.profitView then
+        self.search:Hide()
+        self.scroll:Hide()
+        for _, cb in ipairs(self.checks) do cb:Hide() end
+        for _, h in ipairs(self.headers) do h:Hide() end
+        for _, row in ipairs(self.rows) do row:Hide() end
+        if self.emptyText then self.emptyText:Hide() end
+        self:CalcHide()
+        self:SettingsHide()
+        self:ProfitShow(v)
+        return
+    end
     if v.itemsView then
         self.search:Hide()
         self.scroll:Hide()
@@ -1279,6 +1395,12 @@ end
 function FG:RefreshUI()
     if not self.frame or not self.frame:IsShown() or not self.currentView then return end
     self:RefreshSkills()
+    if self.currentView.profitView then
+        self:ProfitUpdate()
+        self:UpdateStatus()
+        self.sourceBtn:SetText("Prices: " .. self:SourceLabel())
+        return
+    end
     if self.currentView.itemsView then
         self:ItemsUpdate()
         self:UpdateStatus()
@@ -1346,6 +1468,7 @@ function FG:UpdateList()
     local v = self.currentView
     if not v then return end
     if v.settings then return end
+    if v.profitView then self:ProfitUpdate(); return end
     if v.itemsView then self:ItemsUpdate(); return end
     if v.calc then self:CalcUpdate(); return end
     local vis = self.visRows or NUM_ROWS
@@ -1389,6 +1512,9 @@ function FG:UpdateStatus()
         end
         text = string.format("%d %s   |   Prices: %s", n, noun, self:SourceDescription())
         if self.currentView and self.currentView.settings then text = "Settings   |   Prices: " .. self:SourceDescription() end
+        if self.currentView and self.currentView.profitView then
+            text = "Profit tracker   |   Prices: " .. self:SourceDescription()
+        end
         if self.currentView and self.currentView.itemsView then
             text = string.format("%d items   |   Prices: %s", self.itemsList and #self.itemsList or 0, self:SourceDescription())
         end

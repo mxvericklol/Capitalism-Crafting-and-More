@@ -71,10 +71,11 @@ end
 ---------------------------------------------------------------------------
 -- View definition used by the tab / sub tab machinery in UI.lua
 ---------------------------------------------------------------------------
-function FG.CalcView(profCode)
+function FG.CalcView(profCode, queue)
     return {
-        key = "calc_" .. (profCode or "ALL"),
+        key = "calc_" .. (queue and "QUEUE" or (profCode or "ALL")),
         calc = true,
+        calcQueue = queue and true or false,
         calcProf = profCode,
         cols = {},
         checks = {},
@@ -165,6 +166,10 @@ end
 
 function FG:CalcSelect(r)
     self.db.calc = self.db.calc or { qty = 1 }
+    if self.currentView and self.currentView.calcQueue then
+        self:QueueAdd(r, 1)          -- on the Queue tab a click adds the recipe to the queue
+        return
+    end
     self.db.calc.recipe = r[1]
     self:CalcUpdate()
 end
@@ -212,6 +217,10 @@ end
 function FG:CalcUpdatePanel(typing)
     local P = self.calcUI
     if not P then return end
+    if self.currentView and self.currentView.calcQueue then
+        self:CalcQueueUpdate()
+        return
+    end
     local c = self:CalcCompute()
     if not c then
         P.detail:Hide()
@@ -271,6 +280,11 @@ function FG:CalcLayout(v)
     self.db.calc = self.db.calc or { qty = 1 }
     self.calcProf = v.calcProf
     self.calcFrame:Show()
+    if self.calcUI and self.calcUI.queue then self.calcUI.queue:SetShown(v.calcQueue and true or false) end
+    if v.calcQueue then
+        self.calcUI.detail:Hide()
+        self.calcUI.empty:Hide()
+    end
     self:CalcBuildList()
 end
 
@@ -335,7 +349,14 @@ function FG:ShowRowMenu(owner, e)
         local r = e.r
         self:ShowMenu(owner, D.names[r[4]] or "Recipe", {
             { text = "Go to Calculator", func = function() FG:GoToCalculator(r) end },
+            { text = "Add to craft queue", func = function() FG:QueueAdd(r, 1) end },
             { text = "Show Recipe Location", func = function() FG:ShowRecipeLocation(r) end },
+        })
+        return
+    end
+    if e.zoneName and e.zoneName ~= "" then
+        self:ShowMenu(owner, e.title or "Location", {
+            { text = "Show on map: " .. e.zoneName, func = function() FG:ShowZoneNameOnMap(e.zoneName, e.title) end },
         })
         return
     end
@@ -632,9 +653,24 @@ function FG:BuildCalcUI(f)
 
     P.crafts = d:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     P.crafts:SetPoint("TOPLEFT", d, "TOPLEFT", PANEL_X, -144)
-    P.crafts:SetWidth(PANEL_W)
+    P.crafts:SetWidth(PANEL_W - 126)
     P.crafts:SetJustifyH("LEFT")
     P.crafts:SetWordWrap(false)
+    local addQ = CreateFrame("Button", nil, d, "UIPanelButtonTemplate")
+    addQ:SetSize(120, 20)
+    addQ:SetPoint("TOPLEFT", d, "TOPLEFT", PANEL_X + PANEL_W - 120, -141)
+    addQ:SetText("Add to queue")
+    addQ:SetScript("OnClick", function()
+        local r = FG:CalcSelected()
+        if r then FG:QueueAdd(r, tonumber(FG.db.calc.qty) or 1) end
+    end)
+    addQ:SetScript("OnEnter", function(s)
+        GameTooltip:SetOwner(s, "ANCHOR_TOP")
+        GameTooltip:AddLine("Add this craft (and the quantity above) to the craft queue.", 1, 1, 1, true)
+        GameTooltip:AddLine("The Queue sub tab shows the combined shopping list.", 0.7, 0.7, 0.7, true)
+        GameTooltip:Show()
+    end)
+    addQ:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     -- column headers of the shopping list
     local function Header(text, x, w, just)
@@ -748,6 +784,8 @@ function FG:BuildCalcUI(f)
         r:SetJustifyH("RIGHT")
         P.sumR[i] = r
     end
+
+    self:BuildCalcQueueUI(calc, P)
 
     -- keep the "Have" column current
     local ev = CreateFrame("Frame")
