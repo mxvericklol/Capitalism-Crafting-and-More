@@ -111,7 +111,7 @@ function FG:RouteTasks()
     end
     for _, t in ipairs(step.tools or {}) do
         local name = (t.id and self:ItemName(t.id)) or t.name or "a tool"
-        Add({ key = "tool:" .. (t.id or name), kind = "tool", title = "Get a tool", text = "Get " .. name,
+        Add({ key = "tool:" .. (t.id or name), kind = "tool", title = "Get a tool", text = "Get " .. name, icon = t.id and self:ItemIcon(t.id) or nil,
             detail = t.price and ("About " .. self.FormatMoney(t.price) .. " on the Auction House") or "Needed for this recipe",
             go = t.id and function()
                 if FG.ahOpen then FG:PurchaseItem(t.id, 1) else FG:Print("Open the Auction House to buy " .. name .. ".") end
@@ -130,25 +130,27 @@ function FG:RouteTasks()
                 detail = rec.src == 2 and "Buy the pattern from a vendor (see the Recipes tab)" or "Learn it from your profession trainer" })
         end
     end
+    -- one task per material, so it is a plain list to work through: "Buy 196 Thick Leather", then "Buy 56 Silken Thread"
     local short = {}
     for _, m in ipairs(self:LevelMaterials(plan, step)) do
         local buy = math.max(m.qty - ItemCount(m.id), 0)
-        if buy > 0 then short[#short + 1] = { id = m.id, buy = buy } end
+        if buy > 0 then
+            local price = self:ReagentPrice(m.id)
+            short[#short + 1] = { id = m.id, buy = buy, total = price and price * buy or 0, price = price }
+        end
     end
-    if #short > 0 then
-        table.sort(short, function(a, b) return a.buy > b.buy end)
-        local first = short[1]
-        local lines = {}
-        for i = 1, math.min(3, #short) do lines[#lines + 1] = ("%d %s"):format(short[i].buy, self:ItemName(short[i].id) or "?") end
-        Add({ key = "buy:" .. first.id, kind = "buy", title = "Buy materials",
-            text = ("Buy %d %s%s"):format(first.buy, self:ItemName(first.id) or "?", #short > 1 and (" and %d more"):format(#short - 1) or ""),
-            detail = #short > 1 and table.concat(lines, ", ") or "At the Auction House or a vendor",
+    table.sort(short, function(a, b) return a.total > b.total end)
+    for i, m in ipairs(short) do
+        local name = self:ItemName(m.id) or "?"
+        Add({ key = "buy:" .. m.id, kind = "buy", title = ("Buy materials  %d of %d"):format(i, #short),
+            text = ("Buy %d %s"):format(m.buy, name), icon = self:ItemIcon(m.id),
+            detail = m.price and ("About " .. self.FormatMoney(m.total) .. "  (" .. self.FormatMoney(m.price) .. " each)") or "At the Auction House or a vendor",
             go = function()
-                if FG.ahOpen then FG:PurchaseItem(first.id, first.buy) else FG:Print("Open the Auction House to buy the materials.") end
+                if FG.ahOpen then FG:PurchaseItem(m.id, m.buy) else FG:Print("Open the Auction House to buy " .. name .. ".") end
             end, goLabel = "Buy" })
     end
     Add({ key = "craft", kind = "craft", title = "Craft",
-        text = ("Craft %d %s"):format(step.crafts, rec.name),
+        text = ("Craft %d %s"):format(step.crafts, rec.name), icon = (rec.product and rec.product > 0) and self:ItemIcon(rec.product) or nil,
         detail = ("Skill %d to %d%s"):format(step.s0, step.s1, step.seconds and ("  -  about " .. FG.FormatDuration(step.seconds)) or "") })
     return tasks, r, rank, plan, step
 end
@@ -443,7 +445,7 @@ function FG:BannerRender(keepIndex)
     local col = KIND_COLOR[t.kind] or { 1, 0.82, 0.25 }
     f.accent:SetColorTexture(col[1], col[2], col[3], 1)
     f.ring:SetVertexColor(col[1], col[2], col[3])
-    f.icon:SetTexture(ICON[t.kind] or ICON.craft)
+    f.icon:SetTexture(t.icon or ICON[t.kind] or ICON.craft)
     f.title:SetText(("%s  %d to %d   |cff8a8a8a%s|r"):format(prof, rank or 0, r.to, folded and "(folded)" or t.title))
     f.text:SetText(t.text)
     f.detail:SetText(t.detail or "")
