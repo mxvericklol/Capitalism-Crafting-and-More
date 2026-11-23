@@ -239,13 +239,33 @@ local function BuildPortrait(f)
     -- 3D head (framed by the camera below so the model's rectangle never shows)
     local ok, model = pcall(CreateFrame, "PlayerModel", nil, p)
     if ok and model then
-        model:SetSize(84, 84)
+        model:SetSize(72, 72)       -- its corners reach (just) the outer edge of the rim, which is drawn on top
         model:SetPoint("CENTER", p, "CENTER", 0, 0)
         pcall(model.SetScript, model, "OnModelLoaded", function(m) ApplyCamera(m) end)
         model:SetFrameLevel(p:GetFrameLevel() + 1)
         model:Hide()
         p.model = model
     end
+
+    -- The rim is drawn ABOVE the model: a ring of small rotated pieces on a frame with a higher level, so the
+    -- model (and hair, shoulders...) disappears under the ring instead of poking out over it.
+    local rim = CreateFrame("Frame", nil, p)
+    rim:SetAllPoints(p)
+    rim:SetFrameLevel(p:GetFrameLevel() + 4)
+    local STEPS = 120
+    local function Ring(radius, thick, r, g, b2, sub)
+        for i = 0, STEPS - 1 do
+            local a2 = (i / STEPS) * math.pi * 2
+            local t = rim:CreateTexture(nil, "OVERLAY", nil, sub)
+            t:SetColorTexture(r, g, b2, 1)
+            t:SetSize(5, thick)
+            t:SetPoint("CENTER", rim, "CENTER", math.cos(a2) * radius, math.sin(a2) * radius)
+            if t.SetRotation then pcall(t.SetRotation, t, a2 + math.pi / 2) end
+        end
+    end
+    Ring(38.5, 6, 0.30, 0.20, 0.04, 1)        -- dark inner edge
+    Ring(43.5, 5, 0.95, 0.74, 0.12, 2)        -- gold rim
+    p.rim = rim
 
     -- level badge (bottom left), like a unit frame
     local badge = CreateFrame("Frame", nil, p)
