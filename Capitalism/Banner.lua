@@ -556,8 +556,15 @@ function FG:NavUpdate()
             n.arrow:SetVertexColor(0.35, 1, 0.35)
             n.info:SetText("|cff40e040You have arrived.|r")
             n.then_:SetText("")
+            -- the route ends by itself a moment after you arrive (so the message can be read)
+            nav.arrivedAt = nav.arrivedAt or now
+            if now - nav.arrivedAt >= 3 then
+                self:NavClear()
+                if self.db and self.db.route then self:BannerRefresh() end
+            end
             return
         end
+        nav.arrivedAt = nil
         n.info:SetText(yards and ("%d yards  -  about %s%s"):format(math.floor(yards + 0.5), self.NavDuration(self.NavSeconds(yards)), total) or "")
     elseif yards and yards < 40 then
         n.info:SetText(("|cff40e040You are at %s.|r  About %s%s"):format(where, self.NavDuration(leg.secs), total))

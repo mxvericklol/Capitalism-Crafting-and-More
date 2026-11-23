@@ -147,12 +147,17 @@ end
 ---------------------------------------------------------------------------
 function FG:NavSet(dest)
     nav.dest = dest
-    nav.arrived = false
+    nav.arrived, nav.arrivedAt, nav.legs, nav.wpKey, nav.planAt = false, nil, nil, nil, nil
     if self.NavChanged then self:NavChanged() end
 end
 
 function FG:NavClear()
-    nav.dest, nav.arrived = nil, false
+    local had = nav.dest ~= nil
+    nav.dest, nav.arrived, nav.arrivedAt, nav.legs, nav.wpKey, nav.planAt = nil, false, nil, nil, nil, nil
+    if had and C_Map and C_Map.ClearUserWaypoint then                     -- the game's map pin goes with it
+        pcall(C_Map.ClearUserWaypoint)
+        if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then pcall(C_SuperTrack.SetSuperTrackedUserWaypoint, false) end
+    end
     if self.NavChanged then self:NavChanged() end
 end
 
