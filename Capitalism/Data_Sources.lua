@@ -30,7 +30,7 @@ FG.Data.recipeSrc = {
 },{0}},
 [2143]={8405,"Pattern: Wild Leather Helmet",{
 {"q",2850,"Wild Leather Helmet",45,0,{357},0,0,0,"","Pratt McGrubben",7852},
-{"g",0,"the Horde version of this quest (giver not recorded yet)",0,0,{},0,0,0,"Horde players get this quest from"}
+{"q",2857,"Wild Leather Helmet",45,0,{357},0,0,0,"","Jangdor Swiftstrider",7854}
 },{1,2}},
 [2078]={276986,"Pattern: Azure Gustwoven Hood",{
 {"v",32287,"Archmage Alvareaux",0,0,{36},0,0,0}
@@ -485,7 +485,7 @@ FG.Data.recipeSrc = {
 },{0}},
 [2144]={8404,"Pattern: Wild Leather Vest",{
 {"q",2849,"Wild Leather Vest",45,0,{357},0,0,0,"","Pratt McGrubben",7852},
-{"g",0,"the Horde version of this quest (giver not recorded yet)",0,0,{},0,0,0,"Horde players get this quest from"}
+{"q",2856,"Wild Leather Vest",45,0,{357},0,0,0,"","Jangdor Swiftstrider",7854}
 },{1,2}},
 [2220]={252915,"Pattern: Charged Scorpid Helm",{
 {"d",9318,"Incendosaur",47,49,{51},0,0.0269,0}
@@ -520,7 +520,7 @@ FG.Data.recipeSrc = {
 },{0,0,0}},
 [2130]={8403,"Pattern: Wild Leather Shoulders",{
 {"q",2848,"Wild Leather Shoulders",45,0,{357},0,0,0,"","Pratt McGrubben",7852},
-{"g",0,"the Horde version of this quest (giver not recorded yet)",0,0,{},0,0,0,"Horde players get this quest from"}
+{"q",2855,"Wild Leather Shoulders",45,0,{357},0,0,0,"","Jangdor Swiftstrider",7854}
 },{1,2}},
 [1963]={6474,"Pattern: Deviate Scale Cloak",{
 {"v",5783,"Kalldan Felmoon",0,0,{},0,0,0}
@@ -673,7 +673,7 @@ FG.Data.recipeSrc = {
 },{0}},
 [2185]={8407,"Pattern: Wild Leather Leggings",{
 {"q",2852,"Wild Leather Leggings",45,0,{357},0,0,0,"","Pratt McGrubben",7852},
-{"g",0,"the Horde version of this quest (giver not recorded yet)",0,0,{},0,0,0,"Horde players get this quest from"}
+{"q",2859,"Wild Leather Leggings",45,0,{357},0,0,0,"","Jangdor Swiftstrider",7854}
 },{1,2}},
 [1893]={0,"Light Armor Kit",{
 {"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
@@ -716,7 +716,7 @@ FG.Data.recipeSrc = {
 },{0,0,0}},
 [2175]={8406,"Pattern: Wild Leather Boots",{
 {"q",2851,"Wild Leather Boots",45,0,{357},0,0,0,"","Pratt McGrubben",7852},
-{"g",0,"the Horde version of this quest (giver not recorded yet)",0,0,{},0,0,0,"Horde players get this quest from"}
+{"q",2858,"Wild Leather Boots",45,0,{357},0,0,0,"","Jangdor Swiftstrider",7854}
 },{1,2}},
 [2088]={7451,"Pattern: Green Whelp Bracers",{
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
@@ -789,7 +789,7 @@ FG.Data.recipeSrc = {
 },{0}},
 [2184]={8408,"Pattern: Wild Leather Cloak",{
 {"q",2853,"Master of the Wild Leather",45,0,{357},0,0,0,"","Pratt McGrubben",7852},
-{"g",0,"the Horde version of this quest (giver not recorded yet)",0,0,{},0,0,0,"Horde players get this quest from"}
+{"q",2860,"Master of the Wild Leather",45,0,{357},0,0,0,"","Jangdor Swiftstrider",7854}
 },{1,2}},
 [2206]={252859,"Pattern: Blue Suede Shoes",{
 {"d",5846,"Dark Iron Taskmaster",47,48,{51},0,0.0181,0}
@@ -2369,7 +2369,7 @@ FG.Data.recipeSrc = {
 },{0}},
 [2496]={4597,"Recipe: Minor Discolored Healing Potion",{
 {"q",92110,"My First Real Potion",10,0,{},0,0,0,"","Odd Child",249713},
-{"g",0,"the Horde version of this quest (giver not recorded yet)",0,0,{},0,0,0,"Horde players get this quest from"}
+{"q",91920,"Wild Eyes",10,0,{130},0,0,0,"","Quinn Yorick",1951}
 },{1,2}},
 [2533]={0,"Fire Oil",{
 {"t",4160,"Ainethil",0,0,{1657},0,0,0},
@@ -2984,9 +2984,8 @@ FG.Data.recipeSrc = {
 {"q",92818,"Big, No, MASSIVE Iron Axes",0,0,{405},0,0,0,"","Grolkar",253163}
 },{0}},
 [1707]={12824,"Plans: Enchanted Battlehammer",{
-{"q",5305,"Sweet Serenity",60,0,{618},0,0,0,"","Lilith the Lithe",11191},
-{"g",0,"the Horde version of this quest (giver not recorded yet)",0,0,{},0,0,0,"Horde players get this quest from"}
-},{1,2}},
+{"q",5305,"Sweet Serenity",60,0,{618},0,0,0,"","Lilith the Lithe",11191}
+},{0}},
 [1540]={7981,"Plans: Barbaric Iron Boots",{
 {"q",2753,"Trampled Under Foot",0,0,{1637},0,0,0,"","Orokk Omosh",7790}
 },{0}},
@@ -3049,7 +3048,7 @@ FG.Data.recipeSrc = {
 },{0}},
 [1396]={277673,"Plans: Rough Copper Chain Boots",{
 {"q",95217,"The Quarry's Smith",10,0,{1},0,0,0,"","Frast Dokner",1698},
-{"g",0,"the Horde version of this quest (giver not recorded yet)",0,0,{},0,0,0,"Horde players get this quest from"}
+{"q",96874,"This Is Spinal Axe",10,0,{1637},0,0,0,"","Ug'thok",10266}
 },{1,2}},
 [1490]={0,"Bronze Battle Axe",{
 {"t",28694,"Alard Schmied",0,0,{36},0,0,0},
@@ -5490,14 +5489,14 @@ FG.Data.recipeSrc = {
 },{0,0}},
 [2771]={3737,"Recipe: Soothing Turtle Bisque",{
 {"q",555,"Soothing Turtle Bisque",31,0,{267},0,0,0,"","Chef Jessen",2430},
-{"g",0,"the Horde version of this quest (giver not recorded yet)",0,0,{},0,0,0,"Horde players get this quest from"}
+{"q",7321,"Soothing Turtle Bisque",31,0,{267},0,0,0,"","Christoph Jeffcoat",2393}
 },{1,2}},
 [2710]={5485,"Recipe: Fillet of Frenzy",{
 {"v",4200,"Laird",0,0,{148},0,0,0}
 },{0}},
 [2787]={250179,"Recipe: Steaming Stag Steak",{
 {"q",92433,"Now We're Cooking",57,0,{616},0,0,0,"","Hnaz Blunderflame",249968},
-{"g",0,"the Horde version of this quest (giver not recorded yet)",0,0,{},0,0,0,"Horde players get this quest from"}
+{"q",97119,"Now We're Cooking",57,0,{616},0,0,0,"","Ortak Lomgok",244512}
 },{1,2}},
 [2747]={250180,"Recipe: Swiftstrike Steak",{
 {"d",7434,"Frostsaber Pride Watcher",59,60,{618},0,0.0504,0}

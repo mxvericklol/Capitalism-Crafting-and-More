@@ -49,6 +49,12 @@ def lua_zones(z):
     return "{" + ",".join(str(x) for x in z) + "}"
 
 
+HORDE_QUESTS = {}
+try:
+    HORDE_QUESTS = json.load(open(os.path.join(HERE, "data", "ForeverGold_horde_quest_givers.json"), encoding="utf-8"))
+except OSError:
+    pass
+
 QG = {"quests": {}, "items": {}}
 try:
     QG = json.load(open(os.path.join(HERE, "data", "ForeverGold_quest_givers.json"), encoding="utf-8"))
@@ -173,10 +179,19 @@ def sources_for(x):
             gz = zones_of(g.get("zones")) if g else []
             out.append(row("q", iq["qid"], iq["qname"], iq.get("qlvl") or 0, 0, gz, 0, 0, 0,
                            giver=(g["name"], g["id"]) if g and g.get("t") == "npc" else None))
-            facs.append(1)          # the quest giver was collected for the Alliance version of the quest
-            out.append(row("g", 0, "the Horde version of this quest (giver not recorded yet)", 0, 0, [], 0, 0, 0,
-                           "Horde players get this quest from"))
-            facs.append(2)
+            if iq.get("side") == 3:
+                facs.append(0)      # one quest for both factions
+            else:
+                facs.append(1)      # the Alliance version of the quest
+                hq = HORDE_QUESTS.get(str(x["id"]))
+                hg = hq and hq.get("g")
+                if hg and hg.get("t") == "npc":
+                    out.append(row("q", hq["qid"], hq["qname"], iq.get("qlvl") or 0, 0, zones_of(hg.get("zones")), 0, 0, 0,
+                                   giver=(hg["name"], hg["id"])))
+                else:
+                    out.append(row("g", 0, "the Horde version of this quest (giver not recorded yet)", 0, 0, [], 0, 0, 0,
+                                   "Horde players get this quest from"))
+                facs.append(2)
         elif 4 in src:
             out.append(row("g", 0, "a quest reward", 0, 0, zs, 0, 0, 0, "This recipe comes from"))
         elif 3 in src:
