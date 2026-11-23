@@ -807,6 +807,88 @@ local function UsesDropdown(tab)
 end
 
 -- Top level tabs and their sub tabs
+-- ---- Best Crafts: what to craft today with the recipes you know, and what is worth learning -------------------------
+local function BestView(mode)
+    local learn = (mode == "learn")
+    local v = {
+        key = "best_" .. mode,
+        icons = true,
+        search = "Search recipe...",
+        checks = {},
+    }
+    if learn then
+        v.cols = {
+            { label = "Recipe", w = 160, sort = function(e) return e.name:lower() end, asc = true,
+              text = function(e) return FG:ColoredItemName(e.r[4], e.r[10]) .. (e.r[5] > 1 and (" x" .. e.r[5]) or "") end },
+            { label = "Skill",  w = 38, sort = function(e) return e.r[3] end,
+              text = function(e, ctx) return SkillText(e.r[3], ctx.prof and ctx.prof[e.r[2]]) end },
+            { label = "Learn from", w = 130, sort = function(e) return e.first and e.first[3]:lower() or (e.trainer and "trainer" or "~") end, asc = true,
+              text = function(e)
+                  if e.first then return FG.SourceBrief(e.first) end
+                  if e.trainer then return "Trainer" end
+                  return GRAY .. "unknown|r"
+              end },
+            { label = "Cost",   w = 74, sort = function(e) return e.learnCost or 1e12 end, asc = true,
+              text = function(e) return e.learnCost and ((e.learnEst and "~" or "") .. Money(e.learnCost)) or (GRAY .. "?|r") end },
+            { label = "Profit", w = 76, sort = function(e) return e.unitProfit or 0 end,
+              text = function(e) return Money(e.unitProfit) end },
+            { label = "Pays back", w = 62, sort = function(e) return e.payback or 1e12 end, asc = true,
+              text = function(e) return e.payback and (e.payback .. " crafts") or (GRAY .. "-|r") end },
+        }
+        v.defaultSort = { col = 5, desc = true }
+    else
+        v.cols = {
+            { label = "Recipe", w = 172, sort = function(e) return e.name:lower() end, asc = true,
+              text = function(e) return FG:ColoredItemName(e.r[4], e.r[10]) .. (e.r[5] > 1 and (" x" .. e.r[5]) or "") end },
+            { label = "Craft", w = 44, sort = function(e) return e.crafts end,
+              text = function(e) return "|cffffffff" .. e.crafts .. "|r" end },
+            { label = "Cost", w = 80, sort = function(e) return e.totalCost end,
+              text = function(e) return Money(e.totalCost) end },
+            { label = "Profit", w = 88, sort = function(e) return e.score end,
+              text = function(e) return Signed(e.totalProfit) .. FG.TrustMark(e.trust) end },
+            { label = "Each", w = 70, sort = function(e) return e.unitProfit end,
+              text = function(e) return Money(e.unitProfit) end },
+            { label = "Time", w = 56, sort = function(e) return e.seconds end,
+              text = function(e) return FG.FormatDuration and FG.FormatDuration(e.seconds) or "" end },
+        }
+        v.defaultSort = { col = 4, desc = true }
+    end
+    v.build = function(ui, ctx)
+        local best = FG:BestCrafts()
+        local out = {}
+        for _, e in ipairs(learn and best.learn or best.craft) do out[#out + 1] = e end
+        return out
+    end
+    v.tooltip = function(e)
+        ReagentTooltip(e, false)
+        GameTooltip:AddLine(" ")
+        if learn then
+            GameTooltip:AddLine("Worth learning", 1, 0.82, 0)
+            if e.soon then GameTooltip:AddLine("Needs " .. e.r[3] .. " skill: a little above yours.", 1, 0.6, 0.2, true) end
+            if e.first then GameTooltip:AddLine("From: " .. FG.SourceBrief(e.first), 1, 1, 1, true) end
+            if e.trainer then GameTooltip:AddLine("Learned from your profession trainer.", 1, 1, 1, true) end
+            if e.learnCost then
+                GameTooltip:AddDoubleLine("Cost to learn:", (e.learnEst and "~" or "") .. Money(e.learnCost))
+            end
+            if e.payback then GameTooltip:AddLine("Pays for itself after about " .. e.payback .. " crafts.", 0.7, 0.9, 0.7, true) end
+            GameTooltip:AddDoubleLine("Profit per craft:", Money(e.unitProfit))
+        else
+            GameTooltip:AddLine("Craft today", 1, 0.82, 0)
+            GameTooltip:AddDoubleLine("Craft:", "|cffffffff" .. e.crafts .. "|r  (" .. (e.crafts * (e.r[5] or 1)) .. " items)")
+            GameTooltip:AddDoubleLine("Materials:", Money(e.totalCost))
+            GameTooltip:AddDoubleLine("Expected profit:", Money(e.totalProfit))
+            GameTooltip:AddLine(e.proven and "Based on your own sales numbers for this item."
+                or "No sales data for this item yet, so it ranks lower: scan more often to learn how fast it sells.", 0.7, 0.7, 0.7, true)
+            if e.coveredCrafts and e.coveredCrafts > 0 then
+                GameTooltip:AddLine("Your bags already hold materials for " .. e.coveredCrafts .. " crafts.", 0.7, 0.9, 0.7, true)
+            end
+        end
+        GameTooltip:AddLine("Sale value assumes about 15% below the listed price as units sell.", 0.6, 0.6, 0.6, true)
+    end
+    v.items = RecipeItems
+    return v
+end
+
 FG.Tabs = {
     { name = "Gathering", dropLabel = "Gathering", subs = {
         { label = "Skinning",   view = skinView },
@@ -829,6 +911,10 @@ FG.Tabs = {
     { name = "Profit", side = true, tip = "Track the gold you earn: farming sessions, crafted items and auction sales, with lifetime stats.", subs = {
         { label = "Farming",  view = { key = "profit_farm",  profitView = true, mode = "farm" } },
         { label = "Crafting", view = { key = "profit_craft", profitView = true, mode = "craft" } },
+    } },
+    { name = "Best Crafts", side = true, dropLabel = "Show", tip = "What to craft today with the recipes you already know, how many to make and what it should bring - and recipes you do not know yet that would have made the list.", subs = {
+        { label = "Craft today",    view = BestView("craft") },
+        { label = "Worth learning", view = BestView("learn") },
     } },
     { name = "Professions", side = true, dropLabel = "Profession", tip = "Leveling planner: the cheapest way to level every profession, with orange recipes preferred and yellow ones where needed, plus the craft queue.", subs = {} },
 }

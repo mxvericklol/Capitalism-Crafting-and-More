@@ -23,6 +23,7 @@ Sales.lua
 Scan.lua
 Calc.lua
 Queue.lua
+BestCrafts.lua
 Tooltip.lua
 Settings.lua
 Items.lua
