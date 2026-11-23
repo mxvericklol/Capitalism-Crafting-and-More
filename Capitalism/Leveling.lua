@@ -5,7 +5,7 @@
 -- green recipes only sometimes. Blizzard does not publish the exact odds, so the usual community model is used:
 --     chance = 1                              while orange
 --     chance = (gray - skill) / (gray - yellow)   from yellow up to gray   (about 75% on average while yellow, 25% green)
--- For every single skill point the planner takes the recipe with the lowest EXPECTED cost:
+-- The planner picks, for every skill point, the recipe with the lowest EXPECTED cost (found as a shortest path, see LevelPlan):
 --     cost of one craft (materials minus what a vendor pays for the product) / chance of a skill-up
 -- Orange recipes get a small bonus (yellow ones count 15% more expensive), so yellow recipes are only chosen where
 -- they are clearly cheaper or where no orange recipe exists - the "crunch" levels.
@@ -18,6 +18,8 @@ FG.levelIndex = FG.levelIndex or {}
 local recsByProf = {}
 
 -- skill line ids so the planner can start at the player's current skill
+local SWITCH_COST = 100      -- copper: starting a different recipe costs this (plus SWITCH_SCALE of one point's cost)
+local SWITCH_SCALE = 0.5
 local MIN_CHANCE = 0.35      -- skill-up chance below which a recipe is a last resort
 local CRAFT_EFFORT = 15      -- copper of "effort" per craft, so a nearly free recipe is not spammed
 local LINES = { alchemy = 171, blacksmithing = 164, cooking = 185, enchanting = 333, engineering = 202,
@@ -101,29 +103,86 @@ function FG:LevelPlan(key, from, to, opts)
         end
     end
 
+    -- 1. Which recipe for each skill point. A shortest-path search over (skill, recipe): the cost of a point is the expected
+    --    cost of that recipe at that skill, and STARTING a different recipe costs a toll (SWITCH_COST), so the route
+    --    keeps to a few long stretches instead of hopping between near-identical recipes.
+    local INF = math.huge
+    local tiers = { { usable, MIN_CHANCE }, { partial, MIN_CHANCE }, { usable, 0 }, { partial, 0 } }
+    local choice, chanceAt = {}, {}
+    local backs, prevList, prevCost, segFrom = {}, {}, {}, nil
+
+    local function Flush(last)                       -- walk the winning path of the finished segment back
+        if not segFrom then return end
+        local rec, bestCost = nil, INF
+        for _, e in ipairs(prevList) do
+            if e.cost < bestCost then rec, bestCost = e.rec, e.cost end
+        end
+        for lvl = last, segFrom, -1 do
+            choice[lvl] = rec
+            rec = backs[lvl][rec]
+        end
+        backs, prevList, prevCost, segFrom = {}, {}, {}, nil
+    end
+
+    for s = from, to - 1 do
+        -- recipes whose materials all have a price come first; the others only fill levels nothing else covers.
+        -- A recipe is only a first choice while it still raises the skill reasonably often.
+        local cands
+        for _, t in ipairs(tiers) do
+            local list, floor = t[1], t[2]
+            local found = {}
+            for _, rec in ipairs(list) do
+                local ch = FG.LevelChance(rec, s)
+                if ch >= floor and ch > 0 then
+                    local key2 = (rec.net + CRAFT_EFFORT) / ch
+                    if ch < 1 then key2 = key2 * YELLOW_PENALTY end
+                    key2 = key2 + (1 - ch) * 0.001           -- ties: prefer the surer recipe
+                    found[#found + 1] = { rec = rec, ch = ch, key = key2 }
+                end
+            end
+            if #found > 0 then cands = found break end
+        end
+        if not cands then
+            Flush(s - 1)                                     -- a level nothing covers ends the segment
+        else
+            if not segFrom then segFrom = s end
+            local minKey = INF
+            for _, c in ipairs(cands) do minKey = math.min(minKey, c.key) end
+            local toll = SWITCH_COST + SWITCH_SCALE * minKey
+            local bestPrev, bestRec = INF, nil
+            for _, e in ipairs(prevList) do
+                if e.cost < bestPrev then bestPrev, bestRec = e.cost, e.rec end
+            end
+            local starting = (#prevList == 0)
+            local nextList, nextCost, back = {}, {}, {}
+            for _, c in ipairs(cands) do
+                local stay = prevCost[c.rec]
+                local cost, from2
+                if starting then
+                    cost, from2 = c.key, false
+                elseif stay and stay <= bestPrev + toll then
+                    cost, from2 = stay + c.key, c.rec
+                else
+                    cost, from2 = bestPrev + toll + c.key, bestRec
+                end
+                nextList[#nextList + 1] = { rec = c.rec, cost = cost }
+                nextCost[c.rec] = cost
+                back[c.rec] = from2
+                chanceAt[s] = chanceAt[s] or {}
+                chanceAt[s][c.rec] = c.ch
+            end
+            backs[s] = back
+            prevList, prevCost = nextList, nextCost
+        end
+    end
+    Flush(to - 1)
+
+    -- 2. Group the chosen recipes into steps (one step per stretch of the same recipe)
     local steps, gaps = {}, {}
     local cur
-    local function pick(list, s, floor)
-        local best, bestKey, bestChance
-        for _, rec in ipairs(list) do
-            local ch = FG.LevelChance(rec, s)
-            if ch >= floor and ch > 0 then
-                local key2 = (rec.net + CRAFT_EFFORT) / ch
-                if ch < 1 then key2 = key2 * YELLOW_PENALTY end
-                key2 = key2 + (1 - ch) * 0.001                   -- ties: prefer the surer recipe
-                if not bestKey or key2 < bestKey then best, bestKey, bestChance = rec, key2, ch end
-            end
-        end
-        return best, bestChance
-    end
     for s = from, to - 1 do
-        -- recipes whose materials all have a price come first; the others only fill levels nothing else covers
-        -- a recipe is only used while it still raises the skill reasonably often (otherwise a very cheap recipe
-        -- would be crafted hundreds of times); below that chance it is a last resort
-        local best, bestChance = pick(usable, s, MIN_CHANCE)
-        if not best then best, bestChance = pick(partial, s, MIN_CHANCE) end
-        if not best then best, bestChance = pick(usable, s, 0) end
-        if not best then best, bestChance = pick(partial, s, 0) end
+        local best = choice[s]
+        local bestChance = best and chanceAt[s][best]
         if best then
             if cur and cur.rec == best then
                 cur.s1 = s + 1
