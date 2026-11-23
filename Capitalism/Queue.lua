@@ -301,7 +301,7 @@ function FG:BuildCalcQueueUI(calc, P)
         fs:SetJustifyH(just or "LEFT")
         fs:SetText(text)
     end
-    Header("Combined shopping list", 22, 104)
+    Header("Shopping list", 22, 104)
     Header("Need", 128, 34, "CENTER")
     Header("Have", 164, 34, "CENTER")
     Header("Still to buy", 200, 86, "RIGHT")

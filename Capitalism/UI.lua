@@ -777,22 +777,28 @@ local function WritView()
     }
 end
 
+-- tabs with three or more sub tabs choose them from a dropdown; two or fewer stay buttons
+local function UsesDropdown(tab)
+    if tab.dropdown ~= nil then return tab.dropdown end
+    return #tab.subs >= 3
+end
+
 -- Top level tabs and their sub tabs
 FG.Tabs = {
-    { name = "Gathering", subs = {
+    { name = "Gathering", dropLabel = "Gathering", subs = {
         { label = "Skinning",   view = skinView },
         { label = "Herbalism",  view = herbView },
         { label = "Mining",     view = mineView },
     } },
-    { name = "Crafting", subs = {} },
-    { name = "Vendor Flips", subs = { { label = "All", view = VendorView(nil) } } },
-    { name = "Recipes", subs = { { label = "All", view = RecipesView(nil) } } },
+    { name = "Crafting", dropLabel = "Profession", subs = {} },
+    { name = "Vendor Flips", dropLabel = "Profession", subs = { { label = "All", view = VendorView(nil) } } },
+    { name = "Recipes", dropLabel = "Profession", subs = { { label = "All", view = RecipesView(nil) } } },
     { name = "Favor", subs = { { label = "Waylaid", view = CrateView(nil) } } },
-    { name = "Training", subs = {} },
-    { name = "Calculator", calc = true, subs = { { label = "All", view = FG.CalcView(nil) } } },
+    { name = "Training", dropLabel = "Profession", subs = {} },
+    { name = "Calculator", calc = true, dropLabel = "Profession", subs = { { label = "All", view = FG.CalcView(nil) } } },
     { name = "Settings", subs = { { label = "General", view = { key = "settings", settings = true } } } },
     -- side tab on the right edge of the window (not part of the bottom tab row)
-    { name = "Items", side = true, tip = "Every item with a saved Auction House price: description, price and sales per day.", subs = {
+    { name = "Items", side = true, dropLabel = "Show", tip = "Every item with a saved Auction House price: description, price and sales per day.", subs = {
         { label = "All",      view = { key = "items_all",     itemsView = true, filter = "all" } },
         { label = "Crafted",  view = { key = "items_crafted", itemsView = true, filter = "crafted" } },
         { label = "Recipes",  view = { key = "items_recipes", itemsView = true, filter = "recipes" } },
@@ -801,7 +807,7 @@ FG.Tabs = {
         { label = "Farming",  view = { key = "profit_farm",  profitView = true, mode = "farm" } },
         { label = "Crafting", view = { key = "profit_craft", profitView = true, mode = "craft" } },
     } },
-    { name = "Professions", side = true, dropdown = true, tip = "Leveling planner: the cheapest way to level every profession, with orange recipes preferred and yellow ones where needed, plus the craft queue.", subs = {} },
+    { name = "Professions", side = true, dropLabel = "Profession", tip = "Leveling planner: the cheapest way to level every profession, with orange recipes preferred and yellow ones where needed, plus the craft queue.", subs = {} },
 }
 for _, p in ipairs(D.levelingProfs or {}) do
     table.insert(FG.Tabs[#FG.Tabs].subs, { label = p[2], view = { key = "level_" .. p[1], levelView = true, prof = p[1] } })
@@ -812,7 +818,7 @@ for _, code in ipairs(FG.PROF_ORDER) do
     table.insert(FG.Tabs[4].subs, { label = code == "COOK" and "Cooking" or FG.PROF[code].name, view = RecipesView(code) })
     table.insert(FG.Tabs[7].subs, { label = FG.PROF[code].name, view = FG.CalcView(code) })
 end
-table.insert(FG.Tabs[7].subs, { label = "Queue", view = FG.CalcView(nil, true) })
+table.insert(FG.Tabs[7].subs, { label = "Queue", button = true, view = FG.CalcView(nil, true) })
 table.insert(FG.Tabs[5].subs, { label = "Writs", view = WritView() })
 for _, name in ipairs(D.trainingOrder) do
     table.insert(FG.Tabs[6].subs, { label = name, view = TrainingView(name) })
@@ -888,12 +894,14 @@ function FG:EnsureUI()
     dd:SetText("Choose...")
     dd:SetScript("OnClick", function(btn)
         local tab = FG.Tabs[FG.db.ui.tab]
-        if not (tab and tab.dropdown) then return end
+        if not (tab and UsesDropdown(tab)) then return end
         local items = {}
         for i, sub in ipairs(tab.subs) do
-            items[#items + 1] = { text = sub.label, func = function() FG:SelectSub(i) end }
+            if not sub.button then
+                items[#items + 1] = { text = sub.label, func = function() FG:SelectSub(i) end }
+            end
         end
-        FG:ShowMenu(btn, tab.dropTitle or "Choose a profession", items)
+        FG:ShowMenu(btn, tab.dropLabel or "Choose", items)
     end)
     dd:Hide()
     self.subDropdown = dd
@@ -1257,10 +1265,24 @@ function FG:SelectTab(i, skipRefresh)
     end
     end
     if self.subDropdown then
-        self.subDropdown:SetShown(tab.dropdown and true or false)
-        if tab.dropdown then
-            for _, b in ipairs(self.subButtons) do b:Hide() end
+        local useDrop = UsesDropdown(tab)
+        self.subDropdown:SetShown(useDrop and true or false)
+        if useDrop then
             self.subShift = 0
+            -- the dropdown replaces the buttons, except sub tabs flagged button (Calculator > Queue)
+            local x = LIST_LEFT + 238
+            for n, b in ipairs(self.subButtons) do
+                local s = subs[n]
+                if s and s.button then
+                    b:SetWidth(76)
+                    b:ClearAllPoints()
+                    b:SetPoint("TOPLEFT", self.frame, "TOPLEFT", x, -43)
+                    b:Show()
+                    x = x + 78
+                else
+                    b:Hide()
+                end
+            end
         end
     end
     local sub = self.db.ui.sub[self.db.ui.tab] or 1
@@ -1276,8 +1298,18 @@ function FG:SelectSub(n, skipRefresh)
     for i, b in ipairs(self.subButtons) do
         if i == self.db.ui.sub[self.db.ui.tab] then b:LockHighlight() else b:UnlockHighlight() end
     end
-    if self.subDropdown and tab.dropdown then
-        self.subDropdown:SetText((tab.dropLabel or "Profession") .. ": " .. sub.label .. "  v")
+    if self.subDropdown and UsesDropdown(tab) then
+        local idx = self.db.ui.sub[self.db.ui.tab]
+        self.dropChoice = self.dropChoice or {}
+        if not sub.button then self.dropChoice[self.db.ui.tab] = idx end
+        local ci = self.dropChoice[self.db.ui.tab]
+        if not (ci and tab.subs[ci]) then
+            ci = 1
+            for i, s2 in ipairs(tab.subs) do
+                if not s2.button then ci = i; break end
+            end
+        end
+        self.subDropdown:SetText((tab.dropLabel or "View") .. ": " .. tab.subs[ci].label .. "  v")
     end
     self.currentView = sub.view
     self:LayoutView()
