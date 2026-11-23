@@ -210,8 +210,17 @@ function FG:LevelUpdatePanel()
     end
     local function After(cost, back)
         local net = cost - back
-        if net > 0 then return "|cffff4040" .. Money(net) .. "|r" end
-        return "|cff40e040" .. Money(-net) .. "|r"
+        -- one colour for the whole amount: red with a minus when the path loses money, green with a plus when it gains
+        local function Plain(c)
+            c = math.floor(math.abs(c) + 0.5)
+            local gold, silver, copper = math.floor(c / 10000), math.floor(c / 100) % 100, c % 100
+            local out = ""
+            if gold > 0 then out = out .. gold .. "g " end
+            if gold > 0 or silver > 0 then out = out .. silver .. "s " end
+            return out .. copper .. "c"
+        end
+        if net > 0 then return "|cffff4040-" .. Plain(net) .. "|r" end
+        return "|cff40e040+" .. Plain(net) .. "|r"
     end
     local feeV = (st.whole and plan and plan.fees) or (step and step.fee) or 0
     if matCost then
