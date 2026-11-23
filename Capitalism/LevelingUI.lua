@@ -5,7 +5,7 @@ local D = FG.Data
 local GRAY = "|cff9a9a9a"
 local GOLD = "|cffffd100"
 local ROWS, ROW_H = 13, 22
-local MAT_ROWS = 7
+local MAT_ROWS = 5
 local PANEL_X, PANEL_W = 288, 354
 
 local COLOR_TEXT = { orange = "|cffff8a30", yellow = "|cffffe040", green = "|cff40e040", gray = "|cff9a9a9a" }
@@ -144,8 +144,8 @@ function FG:LevelUpdatePanel()
 
     -- headline numbers
     if plan then
-        local text = string.format("%s %d-%d  |  ~%d crafts  |  %s",
-            ProfName(st.key), plan.from, plan.to, plan.crafts, Money(plan.total))
+        local text = string.format("%s %d-%d  |  ~%d crafts (%s)  |  %s",
+            ProfName(st.key), plan.from, plan.to, plan.crafts, FG.FormatDuration(plan.seconds or 0), Money(plan.total))
         if #plan.gaps > 0 then text = text .. "  |cffff8040(" .. #plan.gaps .. " gaps)|r" end
         U.summary:SetText(text)
     end
@@ -155,6 +155,8 @@ function FG:LevelUpdatePanel()
         U.icon:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
         U.info:SetText(GRAY .. "Every material, skill " .. (plan and plan.from or 1) .. "-" .. (plan and plan.to or 300) .. "|r")
         U.chance:SetText("")
+        U.time:SetText(plan and ("Crafting time: about " .. FG.FormatDuration(plan.seconds or 0)) or "")
+        U.tools:SetText((plan and (plan.toolCost or 0) > 0) and ("Tools to buy: " .. Money(plan.toolCost)) or "")
     elseif step and not step.gap then
         local rec = step.rec
         U.title:SetText(rec.name)
@@ -169,11 +171,24 @@ function FG:LevelUpdatePanel()
             or string.format("%s%s %d%%|r > %s%s %d%%|r", COLOR_TEXT[step.color0], step.color0, c0, COLOR_TEXT[step.color1], step.color1, c1)
         local learn = (step.fee and step.fee > 0) and ("  |cffffd100Learn: " .. (step.feeEst and "~" or "") .. Money(step.fee) .. "|r") or ""
         U.chance:SetText(string.format("Skill %d-%d: |cffffffff%d crafts|r  (%s)%s", step.s0, step.s1, step.crafts, odds, learn))
+        U.time:SetText("Crafting time: about " .. FG.FormatDuration(step.seconds or 0))
+        local need = {}
+        for _, id in ipairs(rec.tools or {}) do
+            need[#need + 1] = FG:ItemName(id)
+        end
+        if #need == 0 then
+            U.tools:SetText("")
+        else
+            local missing = (step.tools and #step.tools > 0) and (" |cffff8040(to buy: " .. Money(step.toolCost or 0) .. ")|r") or " |cff40e040(you have it)|r"
+            U.tools:SetText("Needs: " .. table.concat(need, ", ") .. missing)
+        end
     else
         U.title:SetText("Nothing selected")
         U.icon:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
         U.info:SetText("")
         U.chance:SetText(GRAY .. "Pick a step on the left.|r")
+        U.time:SetText("")
+        U.tools:SetText("")
     end
 
     local lines = MatLines(self)
@@ -201,6 +216,12 @@ function FG:LevelUpdatePanel()
     end
     U.more:SetText(#lines > MAT_ROWS and (GRAY .. "scroll with the mouse wheel for more|r") or "")
     U.totals:SetText("Materials: " .. Money(totalBuy))
+    -- what the items already in the bags cover (at the market price): not part of "Materials" any more
+    local owned = 0
+    for _, l in ipairs(lines) do
+        if l.price then owned = owned + math.min(l.have, l.need) * l.price end
+    end
+    U.subt:SetText("Cost subtracted from items you already have: " .. Money(owned))
     -- what the crafted items sell for, and the cost once they are sold
     local vendorV, ahV, matCost
     if st.whole then
@@ -420,6 +441,12 @@ function FG:BuildLevelUI(f)
             GameTooltip:AddLine(step.rec.name, 1, 1, 1)
             GameTooltip:AddLine(string.format("Skill %d to %d, about %d crafts", step.s0, step.s1, step.crafts), 0.8, 0.8, 0.8)
             GameTooltip:AddDoubleLine("Expected cost:", Money(step.cost))
+            GameTooltip:AddDoubleLine("Crafting time:", "about " .. FG.FormatDuration(step.seconds or 0))
+            if step.rec.tools and #step.rec.tools > 0 then
+                local names = {}
+                for _, id in ipairs(step.rec.tools) do names[#names + 1] = FG:ItemName(id) end
+                GameTooltip:AddLine("Needs: " .. table.concat(names, ", "), 1, 0.82, 0)
+            end
             GameTooltip:AddLine(string.format("Chance of a skill-up: %d%% at the start, %d%% at the end",
                 math.floor(step.chance0 * 100 + 0.5), math.floor(step.chance1 * 100 + 0.5)), 0.7, 0.7, 0.7, true)
             if step.partial then
@@ -471,6 +498,19 @@ function FG:BuildLevelUI(f)
     U.chance:SetJustifyH("LEFT")
     U.chance:SetWordWrap(false)
 
+    -- one line of tips under the skill line: crafting time and the tools the recipe needs
+    U.time = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    U.time:SetPoint("TOPLEFT", c, "TOPLEFT", PANEL_X, -176)
+    U.time:SetWidth(PANEL_W)
+    U.time:SetJustifyH("LEFT")
+    U.time:SetWordWrap(false)
+
+    U.tools = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    U.tools:SetPoint("TOPLEFT", c, "TOPLEFT", PANEL_X, -190)
+    U.tools:SetWidth(PANEL_W)
+    U.tools:SetJustifyH("LEFT")
+    U.tools:SetWordWrap(false)
+
     U.modeBtn = CreateFrame("Button", nil, c, "UIPanelButtonTemplate")
     U.modeBtn:SetSize(130, 20)
     U.modeBtn:SetPoint("TOPLEFT", c, "TOPLEFT", PANEL_X + PANEL_W - 130, -158)
@@ -486,7 +526,7 @@ function FG:BuildLevelUI(f)
 
     local function Header(text, x, w, just)
         local fs = c:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        fs:SetPoint("TOPLEFT", c, "TOPLEFT", PANEL_X + x, -186)
+        fs:SetPoint("TOPLEFT", c, "TOPLEFT", PANEL_X + x, -212)
         fs:SetWidth(w)
         fs:SetJustifyH(just or "LEFT")
         fs:SetText(text)
@@ -500,7 +540,7 @@ function FG:BuildLevelUI(f)
     for i = 1, MAT_ROWS do
         local row = CreateFrame("Frame", nil, c)
         row:SetSize(PANEL_W, 22)
-        row:SetPoint("TOPLEFT", c, "TOPLEFT", PANEL_X, -202 - (i - 1) * 22)
+        row:SetPoint("TOPLEFT", c, "TOPLEFT", PANEL_X, -228 - (i - 1) * 22)
         row:EnableMouse(true)
         row:EnableMouseWheel(true)
         local stripe = row:CreateTexture(nil, "BACKGROUND")
@@ -560,9 +600,9 @@ function FG:BuildLevelUI(f)
         U.mats[i] = row
     end
     U.more = c:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    U.more:SetPoint("TOPLEFT", c, "TOPLEFT", PANEL_X, -202 - MAT_ROWS * 22 - 2)
+    U.more:SetPoint("TOPLEFT", c, "TOPLEFT", PANEL_X, -228 - MAT_ROWS * 22 - 2)
 
-    local sepY = -202 - MAT_ROWS * 22 - 16
+    local sepY = -228 - MAT_ROWS * 22 - 16
     local sep = c:CreateTexture(nil, "ARTWORK")
     sep:SetColorTexture(1, 0.82, 0, 0.4)
     sep:SetSize(PANEL_W, 1)
@@ -572,20 +612,26 @@ function FG:BuildLevelUI(f)
     U.totals:SetWidth(PANEL_W)
     U.totals:SetJustifyH("LEFT")
 
+    U.subt = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    U.subt:SetPoint("TOPLEFT", c, "TOPLEFT", PANEL_X, sepY - 22)
+    U.subt:SetWidth(PANEL_W)
+    U.subt:SetJustifyH("LEFT")
+    U.subt:SetWordWrap(false)
+
     U.sellV = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    U.sellV:SetPoint("TOPLEFT", c, "TOPLEFT", PANEL_X, sepY - 22)
+    U.sellV:SetPoint("TOPLEFT", c, "TOPLEFT", PANEL_X, sepY - 38)
     U.sellV:SetWidth(PANEL_W)
     U.sellV:SetJustifyH("LEFT")
     U.sellV:SetWordWrap(false)
     U.sellA = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    U.sellA:SetPoint("TOPLEFT", c, "TOPLEFT", PANEL_X, sepY - 38)
+    U.sellA:SetPoint("TOPLEFT", c, "TOPLEFT", PANEL_X, sepY - 54)
     U.sellA:SetWidth(PANEL_W)
     U.sellA:SetJustifyH("LEFT")
     U.sellA:SetWordWrap(false)
 
     U.addStep = CreateFrame("Button", nil, c, "UIPanelButtonTemplate")
     U.addStep:SetSize(150, 22)
-    U.addStep:SetPoint("TOPLEFT", c, "TOPLEFT", PANEL_X, sepY - 60)
+    U.addStep:SetPoint("TOPLEFT", c, "TOPLEFT", PANEL_X, sepY - 76)
     U.addStep:SetText("Add step to queue")
     U.addStep:SetScript("OnClick", function()
         local st = State()
@@ -598,7 +644,7 @@ function FG:BuildLevelUI(f)
     end)
     U.addAll = CreateFrame("Button", nil, c, "UIPanelButtonTemplate")
     U.addAll:SetSize(180, 22)
-    U.addAll:SetPoint("TOPLEFT", c, "TOPLEFT", PANEL_X + PANEL_W - 180, sepY - 60)
+    U.addAll:SetPoint("TOPLEFT", c, "TOPLEFT", PANEL_X + PANEL_W - 180, sepY - 76)
     U.addAll:SetText("Add whole path to queue")
     U.addAll:SetScript("OnClick", function()
         local plan = FG.levelPlan
