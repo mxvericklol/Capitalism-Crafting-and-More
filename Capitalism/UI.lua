@@ -897,7 +897,20 @@ function FG:EnsureUI()
     dd.arrow:SetTexture("Interface\\ChatFrame\\ChatFrameExpandArrow")      -- the submenu arrow of WoW's own menus
     dd.arrow:SetRotation(-math.pi / 2)                                       -- turned to point down
     dd.arrow:SetSize(14, 14)
-    dd.arrow:SetPoint("RIGHT", dd, "RIGHT", -9, 0)
+    dd.arrow:SetPoint("RIGHT", dd, "RIGHT", -9, -3)
+    -- a pressed WoW button moves its text 1 px right and down; the arrow does the same
+    dd:HookScript("OnMouseDown", function(btn)
+        if btn:IsEnabled() then
+            btn.arrow:ClearAllPoints()
+            btn.arrow:SetPoint("RIGHT", btn, "RIGHT", -8, -4)
+        end
+    end)
+    local function ArrowUp(btn)
+        btn.arrow:ClearAllPoints()
+        btn.arrow:SetPoint("RIGHT", btn, "RIGHT", -9, -3)
+    end
+    dd:HookScript("OnMouseUp", ArrowUp)
+    dd:HookScript("OnHide", ArrowUp)
     local fs = dd:GetFontString()
     if fs then
         fs:ClearAllPoints()
