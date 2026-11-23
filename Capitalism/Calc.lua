@@ -3,7 +3,7 @@ local ADDON, FG = ...
 local D = FG.Data
 
 local LIST_ROWS, LIST_ROW_H = 16, 22
-local MAT_ROWS, MAT_ROW_H = 8, 22
+local MAT_ROWS, MAT_ROW_H = 8, 21
 local PANEL_X, PANEL_W = 288, 354
 local GRAY = "|cff888888"
 
@@ -657,8 +657,8 @@ function FG:BuildCalcUI(f)
     P.crafts:SetJustifyH("LEFT")
     P.crafts:SetWordWrap(false)
     local addQ = CreateFrame("Button", nil, d, "UIPanelButtonTemplate")
-    addQ:SetSize(120, 20)
-    addQ:SetPoint("TOPLEFT", d, "TOPLEFT", PANEL_X + PANEL_W - 120, -141)
+    addQ:SetSize(120, 18)
+    addQ:SetPoint("TOPLEFT", d, "TOPLEFT", PANEL_X + PANEL_W - 120, -144)
     addQ:SetText("Add to queue")
     addQ:SetScript("OnClick", function()
         local r = FG:CalcSelected()
@@ -675,7 +675,7 @@ function FG:BuildCalcUI(f)
     -- column headers of the shopping list
     local function Header(text, x, w, just)
         local fs = d:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-        fs:SetPoint("TOPLEFT", d, "TOPLEFT", PANEL_X + x, -162)
+        fs:SetPoint("TOPLEFT", d, "TOPLEFT", PANEL_X + x, -170)
         fs:SetWidth(w)
         fs:SetJustifyH(just or "LEFT")
         fs:SetText(text)
@@ -689,7 +689,7 @@ function FG:BuildCalcUI(f)
     for i = 1, MAT_ROWS do
         local row = CreateFrame("Frame", nil, d)
         row:SetSize(PANEL_W, MAT_ROW_H)
-        row:SetPoint("TOPLEFT", d, "TOPLEFT", PANEL_X, -178 - (i - 1) * MAT_ROW_H)
+        row:SetPoint("TOPLEFT", d, "TOPLEFT", PANEL_X, -186 - (i - 1) * MAT_ROW_H)
         row:EnableMouse(true)
         local stripe = row:CreateTexture(nil, "BACKGROUND")
         stripe:SetAllPoints()
@@ -761,7 +761,7 @@ function FG:BuildCalcUI(f)
     end
 
     -- totals
-    local sepY = -178 - MAT_ROWS * MAT_ROW_H - 6
+    local sepY = -186 - MAT_ROWS * MAT_ROW_H - 6
     local sep = d:CreateTexture(nil, "ARTWORK")
     sep:SetColorTexture(1, 0.82, 0, 0.4)
     sep:SetSize(PANEL_W, 1)
