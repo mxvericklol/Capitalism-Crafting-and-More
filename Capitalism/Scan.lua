@@ -27,6 +27,50 @@ function FG:ScanBusy() return self.scan ~= nil end
 ---------------------------------------------------------------------------
 -- Collecting results
 ---------------------------------------------------------------------------
+-- Price ladders: for the materials of the leveling recipes the scan also keeps the listings (cheapest first, grouped into
+-- at most 8 price steps) so the planner can price a big purchase by walking up the listings instead of assuming every unit
+-- costs the lowest price.
+local MAX_STEPS, STEP_BAND = 8, 1.10
+local ladderItems
+local function LadderWanted(id)
+    if not ladderItems then
+        ladderItems = {}
+        for _, rows in pairs(D.leveling or {}) do
+            for _, r in ipairs(rows) do
+                for _, g in ipairs(r[11]) do ladderItems[g[1]] = true end
+                if r[8] and r[8] > 0 then ladderItems[r[8]] = true end
+            end
+        end
+    end
+    return ladderItems[id]
+end
+
+local function PackLadder(raw)          -- raw = { unit1, qty1, unit2, qty2, ... } in any order  ->  { p1, q1, p2, q2, ... }
+    local idx = {}
+    for i = 1, #raw, 2 do idx[#idx + 1] = i end
+    table.sort(idx, function(a, b) return raw[a] < raw[b] end)
+    local out, steps = {}, 0
+    local startP, sumP, sumQ
+    local function Close()
+        if sumQ and sumQ > 0 then
+            out[#out + 1] = floor(sumP / sumQ + 0.5)
+            out[#out + 1] = sumQ
+        end
+    end
+    for _, i in ipairs(idx) do
+        local unit, qty = raw[i], raw[i + 1]
+        if not startP or (unit > startP * STEP_BAND and steps < MAX_STEPS) then
+            if startP then Close() end
+            steps = steps + 1
+            startP, sumP, sumQ = unit, 0, 0
+        end
+        sumP = sumP + unit * qty
+        sumQ = sumQ + qty
+    end
+    Close()
+    return out
+end
+
 -- band: 1 short (<30 min), 2 medium (<2 h), 3 long (<12 h), 4 very long (up to 48 h); nil when unknown
 local function AddResult(result, itemId, unit, qty, band)
     local e = result[itemId]
@@ -39,6 +83,12 @@ local function AddResult(result, itemId, unit, qty, band)
     end
     band = band or 3
     e.b[band] = e.b[band] + qty
+    if LadderWanted(itemId) then
+        local l = e.l
+        if not l then l = {}; e.l = l end
+        l[#l + 1] = unit
+        l[#l + 1] = qty
+    end
 end
 
 -- modern full scan: one replicate entry (0-based index)
@@ -72,7 +122,7 @@ local function Finish(self, ok, msg)
         local n = 0
         if s.kind == "full" then
             local fresh = {}
-            for id, e in pairs(s.result) do fresh[id] = { p = floor(e.p + 0.5), q = e.q }; n = n + 1 end
+            for id, e in pairs(s.result) do fresh[id] = { p = floor(e.p + 0.5), q = e.q, l = e.l and PackLadder(e.l) or nil }; n = n + 1 end
             self.db.prices = fresh
             if self.RecordScanHistory then self:RecordScanHistory(s.result, time()) end
         else

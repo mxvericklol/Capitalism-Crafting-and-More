@@ -21,6 +21,7 @@ local recsByProf = {}
 local SWITCH_COST = 100      -- copper: starting a different recipe costs this (plus SWITCH_SCALE of one point's cost)
 local SWITCH_SCALE = 0.5
 local MIN_CHANCE = 0.35      -- skill-up chance below which a recipe is a last resort
+local INTERMEDIATE_SAVING = 5   -- copper per unit: an intermediate is only crafted when that saves at least this
 local CRAFT_EFFORT = 15      -- copper of "effort" per craft, so a nearly free recipe is not spammed
 local LINES = { alchemy = 171, blacksmithing = 164, cooking = 185, enchanting = 333, engineering = 202,
                 ["first-aid"] = 129, leatherworking = 165, mining = 186, tailoring = 197 }
@@ -42,7 +43,7 @@ local function Prepare(key)
         if Z > Y then
             local rec = {
                 sid = r[1], name = r[2], L = L, Y = Y, G = G, Z = Z, product = r[8], yield = r[9] or 1,
-                src = r[10], reagents = r[11], key = key,
+                src = r[10], reagents = r[11], key = key, fee = r[12] or 0, cd = (r[13] == 1), feeEst = (r[14] == 1),
             }
             out[#out + 1] = rec
             FG.levelIndex[rec.sid] = rec
@@ -69,15 +70,86 @@ function FG.LevelColor(rec, s)
     return "gray"
 end
 
+-- price of one unit of a material: the cheaper of vendor and AH, where the AH price can be the average price for the whole
+-- quantity the route needs (set by LevelPlan from the auction listings, see self.levelAvg)
+function FG:LevelUnitPrice(id)
+    local p, tag = self:ReagentPrice(id)
+    local avg = self.levelAvg and self.levelAvg[id]
+    if p and avg and tag ~= "vendor" and avg > p then return avg, tag end
+    return p, tag
+end
+
+-- recipes of one profession that make an item (only ones anybody can learn from a trainer or that are known from the start;
+-- no cooldowns) - used to craft intermediate materials (Bolt of Linen Cloth, Cured Light Hide...) instead of buying them
+local producersByProf = {}
+local function Producers(key)
+    local pr = producersByProf[key]
+    if pr then return pr end
+    pr = {}
+    for _, rec in ipairs(Prepare(key)) do
+        if rec.src == 1 and not rec.cd and rec.product and rec.product > 0 then
+            pr[rec.product] = pr[rec.product] or {}
+            table.insert(pr[rec.product], rec)
+        end
+    end
+    producersByProf[key] = pr
+    return pr
+end
+
+-- cheapest way to get one unit of a material: buy it, or craft it from its own materials (two levels deep at most)
+function FG:LevelUnitCost(key, id, depth, rec)
+    local buy = self:LevelUnitPrice(id)
+    local list = depth <= 2 and Producers(key)[id] or nil
+    local craft, made
+    if list then
+        for _, pr in ipairs(list) do
+            if pr ~= rec and pr.L <= rec.Y then
+                local c, ok = 0, true
+                for _, g in ipairs(pr.reagents) do
+                    local u = self:LevelUnitCost(key, g[1], depth + 1, pr)
+                    if not u then ok = false break end
+                    c = c + u * g[2]
+                end
+                if ok then
+                    c = (c + CRAFT_EFFORT) / pr.yield
+                    if not craft or c < craft then craft, made = c, pr end
+                end
+            end
+        end
+    end
+    if craft and (not buy or craft < buy - INTERMEDIATE_SAVING) then return craft, made end
+    return buy
+end
+
+-- adds the raw materials for `qty` units of an item to out (crafted intermediates are broken down)
+local function Expand(self, key, id, qty, depth, rec, out)
+    local _, made = self:LevelUnitCost(key, id, depth, rec)
+    if made then
+        for _, g in ipairs(made.reagents) do
+            Expand(self, key, g[1], qty * g[2] / made.yield, depth + 1, made, out)
+        end
+    else
+        out[id] = (out[id] or 0) + qty
+    end
+end
+
 -- cost of one craft (copper) from the materials that have a price, and the same net of what a vendor pays for the
 -- product. rec.partial is true when some material has no price at all (then the cost is only a lower bound).
+-- rec.matList = the raw materials of one craft (intermediates that are cheaper to make than to buy are broken down).
 function FG:LevelCraftCost(rec)
     if rec.costStamp == self.priceStamp then return rec.cost, rec.net end
     local cost, unknown = 0, false
+    local raw, order = {}, {}
     for _, g in ipairs(rec.reagents) do
-        local p = self:ReagentPrice(g[1])
-        if p then cost = cost + p * g[2] else unknown = true end
+        local u = self:LevelUnitCost(rec.key, g[1], 1, rec)
+        if u then cost = cost + u * g[2] else unknown = true end
+        if raw[g[1]] == nil then order[#order + 1] = g[1] end
+        Expand(self, rec.key, g[1], g[2], 1, rec, raw)
     end
+    local list = {}
+    for id, q in pairs(raw) do list[#list + 1] = { id, q } end
+    table.sort(list, function(x, y) return x[1] < y[1] end)
+    rec.matList = list
     local salvage = 0
     if rec.product and rec.product > 0 then
         salvage = (self:VendorSellPrice(rec.product, nil) or 0) * rec.yield
@@ -86,19 +158,28 @@ function FG:LevelCraftCost(rec)
     return rec.cost, rec.net
 end
 
+-- is the recipe already known to the player?
+local function KnownRecipe(rec)
+    local ok, known = pcall(function()
+        return (IsPlayerSpell and IsPlayerSpell(rec.sid)) or (IsSpellKnown and IsSpellKnown(rec.sid))
+    end)
+    return ok and known and true or false
+end
+
 -- the best recipe for each skill point from..to-1, then grouped into steps
-function FG:LevelPlan(key, from, to, opts)
+function FG:LevelSolve(key, from, to, opts)
     opts = opts or {}
     from = math.max(1, math.floor(from or 1))
     to = math.min(300, math.floor(to or 300))
     local recs = Prepare(key)
     -- prices are re-read at most once a minute, and whenever the scan or the price source changes
-    self.priceStamp = tostring(self.db.scanTime or 0) .. "|" .. (self.db.source or "") .. "|" .. math.floor(GetTime() / 60)
+    self.priceStamp = tostring(self.db.scanTime or 0) .. "|" .. (self.db.source or "") .. "|" .. math.floor(GetTime() / 60) .. "|" .. (self.levelRound or 0)
     local usable, partial = {}, {}
     for _, rec in ipairs(recs) do
         local ok = rec.src == 1 or (rec.src == 2 and opts.vendor) or (rec.src == 3 and opts.drops)
         if ok then
             self:LevelCraftCost(rec)
+            rec.learnFee = (rec.fee > 0 and not KnownRecipe(rec)) and rec.fee or 0
             if rec.partial then partial[#partial + 1] = rec else usable[#usable + 1] = rec end
         end
     end
@@ -133,7 +214,7 @@ function FG:LevelPlan(key, from, to, opts)
             local found = {}
             for _, rec in ipairs(list) do
                 local ch = FG.LevelChance(rec, s)
-                if ch >= floor and ch > 0 then
+                if ch >= floor and ch > 0 and not (rec.cd and ch < 1) then
                     local key2 = (rec.net + CRAFT_EFFORT) / ch
                     if ch < 1 then key2 = key2 * YELLOW_PENALTY end
                     key2 = key2 + (1 - ch) * 0.001           -- ties: prefer the surer recipe
@@ -149,21 +230,29 @@ function FG:LevelPlan(key, from, to, opts)
             local minKey = INF
             for _, c in ipairs(cands) do minKey = math.min(minKey, c.key) end
             local toll = SWITCH_COST + SWITCH_SCALE * minKey
-            local bestPrev, bestRec = INF, nil
+            local bestPrev, bestRec, bestPrev2, bestRec2 = INF, nil, INF, nil
             for _, e in ipairs(prevList) do
-                if e.cost < bestPrev then bestPrev, bestRec = e.cost, e.rec end
+                if e.cost < bestPrev then
+                    bestPrev2, bestRec2 = bestPrev, bestRec
+                    bestPrev, bestRec = e.cost, e.rec
+                elseif e.cost < bestPrev2 then
+                    bestPrev2, bestRec2 = e.cost, e.rec
+                end
             end
             local starting = (#prevList == 0)
             local nextList, nextCost, back = {}, {}, {}
             for _, c in ipairs(cands) do
-                local stay = prevCost[c.rec]
+                local stay = (not c.rec.cd) and prevCost[c.rec] or nil    -- a cooldown recipe is used for one point only
+                local fee = c.rec.learnFee or 0                            -- learning a recipe is paid when it is first used
+                local base, baseRec = bestPrev, bestRec
+                if baseRec == c.rec and bestPrev2 < INF then base, baseRec = bestPrev2, bestRec2 end
                 local cost, from2
                 if starting then
-                    cost, from2 = c.key, false
-                elseif stay and stay <= bestPrev + toll then
+                    cost, from2 = c.key + fee, false
+                elseif stay and stay <= base + toll + fee then
                     cost, from2 = stay + c.key, c.rec
                 else
-                    cost, from2 = bestPrev + toll + c.key, bestRec
+                    cost, from2 = base + toll + fee + c.key, baseRec
                 end
                 nextList[#nextList + 1] = { rec = c.rec, cost = cost }
                 nextCost[c.rec] = cost
@@ -180,6 +269,7 @@ function FG:LevelPlan(key, from, to, opts)
     -- 2. Group the chosen recipes into steps (one step per stretch of the same recipe)
     local steps, gaps = {}, {}
     local cur
+    local paid = {}
     for s = from, to - 1 do
         local best = choice[s]
         local bestChance = best and chanceAt[s][best]
@@ -191,7 +281,8 @@ function FG:LevelPlan(key, from, to, opts)
                 cur.chance1 = bestChance
             else
                 cur = { rec = best, s0 = s, s1 = s + 1, expected = 1 / bestChance, cost = best.cost / bestChance,
-                        chance0 = bestChance, chance1 = bestChance }
+                        chance0 = bestChance, chance1 = bestChance, fee = paid[best] and 0 or (best.learnFee or 0), feeEst = best.feeEst }
+                paid[best] = true
                 steps[#steps + 1] = cur
             end
         else
@@ -205,14 +296,15 @@ function FG:LevelPlan(key, from, to, opts)
         end
     end
 
-    local total, crafts, vendorTotal, ahTotal = 0, 0, 0, 0
+    local total, crafts, vendorTotal, ahTotal, feeTotal = 0, 0, 0, 0, 0
     for _, st in ipairs(steps) do
         if not st.gap then
             st.crafts = math.ceil(st.expected - 1e-9)
             st.partial = st.rec.partial
             st.color0 = FG.LevelColor(st.rec, st.s0)
             st.color1 = FG.LevelColor(st.rec, st.s1 - 1)
-            total = total + st.cost
+            total = total + st.cost + (st.fee or 0)
+            feeTotal = feeTotal + (st.fee or 0)
             crafts = crafts + st.crafts
             -- what the finished items sell for: to a vendor, or on the Auction House after the cut
             -- (items without an Auction House price are counted at their vendor price)
@@ -232,7 +324,7 @@ function FG:LevelPlan(key, from, to, opts)
         end
     end
     return { steps = steps, gaps = gaps, total = total, crafts = crafts, from = from, to = to,
-             vendorValue = vendorTotal, ahValue = ahTotal }
+             vendorValue = vendorTotal, ahValue = ahTotal, fees = feeTotal }
 end
 
 -- materials of one step (or of the whole plan when step is nil): { {id, qty}, ... }
@@ -240,9 +332,9 @@ function FG:LevelMaterials(plan, step)
     local need, order = {}, {}
     local function add(st)
         if st.gap then return end
-        for _, g in ipairs(st.rec.reagents) do
+        for _, g in ipairs(st.rec.matList or st.rec.reagents) do
             if not need[g[1]] then need[g[1]] = 0; order[#order + 1] = g[1] end
-            need[g[1]] = need[g[1]] + g[2] * st.crafts
+            need[g[1]] = need[g[1]] + math.ceil(g[2] * st.crafts - 1e-9)
         end
     end
     if step then add(step) else for _, st in ipairs(plan.steps) do add(st) end end
@@ -262,4 +354,23 @@ function FG:LevelAddToQueue(plan, step)
     end
     if step then add(step) else for _, st in ipairs(plan.steps) do add(st) end end
     return added
+end
+
+-- Auction listings: buying a lot of one material pushes the price up (the cheapest listing is only the first few units).
+-- The first pass plans with the lowest price of every material, then the route's total need of each material is priced
+-- by walking the listings (cheapest first) and the plan is made again with that average price - twice at most.
+function FG:LevelPlan(key, from, to, opts)
+    self.levelAvg, self.levelRound = nil, 0
+    local plan = self:LevelSolve(key, from, to, opts)
+    for round = 1, 2 do
+        local avg, any = {}, false
+        for _, m in ipairs(self:LevelMaterials(plan, nil)) do
+            local a = self.LadderAverage and self:LadderAverage(m.id, m.qty)
+            if a then avg[m.id], any = a, true end
+        end
+        if not any then break end
+        self.levelAvg, self.levelRound = avg, round
+        plan = self:LevelSolve(key, from, to, opts)
+    end
+    return plan
 end

@@ -268,6 +268,25 @@ function FG:ReagentPrice(id)
     return ah, tag
 end
 
+-- Average price per unit for buying `qty` units by walking the listings of the last full scan, cheapest first (nil when the
+-- scan has no listings for the item, when prices come from Auctionator, or when a vendor sells it without limit).
+-- What is beyond the listed supply is priced at the dearest listing plus 25%.
+function FG:LadderAverage(id, qty)
+    if not qty or qty <= 0 or self.db.source == "auctionator" or D.vendorBuy[id] then return nil end
+    local e = self.db.prices[id]
+    local l = e and e.l
+    if not l or #l < 2 then return nil end
+    local cost, need = 0, qty
+    for i = 1, #l, 2 do
+        local take = math.min(need, l[i + 1])
+        cost = cost + take * l[i]
+        need = need - take
+        if need <= 0 then break end
+    end
+    if need > 0 then cost = cost + need * l[#l - 1] * 1.25 end
+    return cost / qty
+end
+
 function FG:ListedQuantity(id)
     local _, q = self:OwnPrice(id)
     return q

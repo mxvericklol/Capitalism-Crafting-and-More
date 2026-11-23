@@ -167,7 +167,8 @@ function FG:LevelUpdatePanel()
         local odds = (step.color0 == step.color1 and c0 == c1)
             and string.format("%s%s %d%%|r", COLOR_TEXT[step.color0], step.color0, c0)
             or string.format("%s%s %d%%|r > %s%s %d%%|r", COLOR_TEXT[step.color0], step.color0, c0, COLOR_TEXT[step.color1], step.color1, c1)
-        U.chance:SetText(string.format("Skill %d-%d: |cffffffff%d crafts|r  (%s)", step.s0, step.s1, step.crafts, odds))
+        local learn = (step.fee and step.fee > 0) and ("  |cffffd100Learn: " .. (step.feeEst and "~" or "") .. Money(step.fee) .. "|r") or ""
+        U.chance:SetText(string.format("Skill %d-%d: |cffffffff%d crafts|r  (%s)%s", step.s0, step.s1, step.crafts, odds, learn))
     else
         U.title:SetText("Nothing selected")
         U.icon:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
@@ -212,9 +213,10 @@ function FG:LevelUpdatePanel()
         if net > 0 then return "|cffff4040" .. Money(net) .. "|r" end
         return "|cff40e040" .. Money(-net) .. "|r"
     end
+    local feeV = (st.whole and plan and plan.fees) or (step and step.fee) or 0
     if matCost then
-        U.sellV:SetText("Total Cost to Vendor: " .. After(totalBuy, vendorV))
-        U.sellA:SetText("Total Cost to AH: " .. After(totalBuy, ahV))
+        U.sellV:SetText("Total Cost to Vendor: " .. After(totalBuy + feeV, vendorV))
+        U.sellA:SetText("Total Cost to AH: " .. After(totalBuy + feeV, ahV))
     else
         U.sellV:SetText("")
         U.sellA:SetText("")
