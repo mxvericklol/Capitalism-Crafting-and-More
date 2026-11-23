@@ -103,6 +103,7 @@ function FG:ShowNPC(npcId, name)
     if not s then return false end
     local ok = self:SetWaypoint(s.mapID, s.x, s.y, name)
     self:OpenMap(s.mapID)
+    if self.NavSet then self:NavSet({ map = s.mapID, x = s.x, y = s.y, name = name or "NPC", zone = s.zone }) end    -- the GPS arrow follows it
     if ok then
         self:Print(("Waypoint set: %s in %s (%.1f, %.1f)."):format(name or "NPC", s.zone or "?", s.x, s.y))
     else

@@ -350,9 +350,11 @@ local function Build()
     f:Hide()
 
     -- the GPS arrow panel, above the banner
-    local n = CreateFrame("Frame", nil, f, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    n:SetSize(300, 44)
-    n:SetPoint("BOTTOM", f, "TOP", 0, 6)
+    -- (its own frame: it also shows when you only look for an NPC with "Show Location", with no route running)
+    local n = CreateFrame("Frame", "CapitalismNavPanel", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    n:SetSize(320, 44)
+    n:SetFrameStrata("MEDIUM")
+    n:SetPoint("TOP", UIParent, "TOP", 0, -110)
     n:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
     n:SetBackdropColor(0.035, 0.04, 0.07, 0.93)
     n:SetBackdropBorderColor(0.45, 0.37, 0.12, 0.9)
@@ -520,10 +522,16 @@ end
 
 -- the arrow panel is shown while there is a destination (and the option is on)
 function FG:NavChanged()
-    local f = assistant
+    local want = Opt("arrow") and self.Nav.dest ~= nil
+    local f = want and Build() or assistant
     if not f then return end
-    f.nav:SetShown(Opt("arrow") and self.Nav.dest ~= nil and f:IsShown())
-    if f.nav:IsShown() then self:NavUpdate() end
+    local n = f.nav
+    if want then
+        n:ClearAllPoints()
+        if f:IsShown() then n:SetPoint("BOTTOM", f, "TOP", 0, 6) else n:SetPoint("TOP", UIParent, "TOP", 0, -110) end
+    end
+    n:SetShown(want)
+    if want then self:NavUpdate() end
 end
 
 local pending
