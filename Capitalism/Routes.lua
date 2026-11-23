@@ -1,0 +1,221 @@
+-- Capitalism!: travel legs. How to get from where you are to a destination: walk, take a ship, zeppelin or ferry between docks, or fly
+-- between flight points you have discovered - whichever is quickest. The planner is a shortest-path search over a small graph: you,
+-- the destination, the docks and towers (Data_Transport.lua) and your discovered flight points, with walking links between any two
+-- points on the same continent. The plan is made again every second from where you are, so it follows you onto a ship or a
+-- flight without any bookkeeping.
+--
+-- Times are estimates: walking at a normal pace (faster once you can ride), 5 minutes for a ship or zeppelin (waiting and sailing),
+-- and a flight at about 28 yards per second. Which flight points connect directly is not known to the addon, so flight points you
+-- have discovered on the same continent are treated as connected: the flight map of the game is the final word.
+local ADDON, FG = ...
+local D = FG.Data
+
+local WALK_SPEED, RIDE_SPEED, FLY_SPEED = 7, 11, 28
+local HOP_SECONDS = { ship = 330, zeppelin = 300, ferry = 150 }
+local FLY_OVERHEAD = 40
+local DOCK_NAMES = { ship = "boat", zeppelin = "zeppelin", ferry = "ferry" }
+
+---------------------------------------------------------------------------
+-- Discovered flight points (the game only lists them when the flight map is open, so they are remembered)
+---------------------------------------------------------------------------
+local function CharKey() return (UnitGUID and UnitGUID("player")) or "player" end
+
+local function Norm(name)
+    name = (name or ""):lower():gsub(",.*$", ""):gsub(" city$", ""):gsub("^%s+", ""):gsub("%s+$", "")
+    return name
+end
+
+local function KnownFlights(create)
+    local db = FG.db
+    if not db then return nil end
+    if create then db.flightKnown = db.flightKnown or {} end
+    local t = db.flightKnown and db.flightKnown[CharKey()]
+    if not t and create then
+        t = {}
+        db.flightKnown[CharKey()] = t
+    end
+    return t
+end
+
+local function ScanTaxi()
+    local known = KnownFlights(true)
+    if not known then return end
+    local n = 0
+    local maps = { 1414, 1415 }                               -- Kalimdor and the Eastern Kingdoms; other ids are tried too
+    if C_Map and C_Map.GetBestMapForUnit then
+        local ok, id = pcall(C_Map.GetBestMapForUnit, "player")
+        if ok and id then maps[#maps + 1] = id end
+    end
+    if C_TaxiMap and C_TaxiMap.GetAllTaxiNodes then
+        for _, map in ipairs(maps) do
+            local ok, nodes = pcall(C_TaxiMap.GetAllTaxiNodes, map)
+            if ok and type(nodes) == "table" then
+                for _, node in ipairs(nodes) do
+                    local state = node.state
+                    -- Enum.FlightPathState: 0 current, 1 reachable, 2 unreachable (not discovered)
+                    if node.name and (state == 0 or state == 1) then known[Norm(node.name)] = true; n = n + 1 end
+                end
+            end
+        end
+    end
+    if n == 0 and NumTaxiNodes and TaxiNodeName and TaxiNodeGetType then       -- the older flight map interface
+        for i = 1, NumTaxiNodes() do
+            local kind = TaxiNodeGetType(i)
+            if kind == "CURRENT" or kind == "REACHABLE" then known[Norm(TaxiNodeName(i))] = true end
+        end
+    end
+    FG.routeNodes = nil
+end
+
+local ev = CreateFrame("Frame")
+for _, name in ipairs({ "TAXIMAP_OPENED" }) do pcall(ev.RegisterEvent, ev, name) end
+ev:SetScript("OnEvent", function() C_Timer.After(0.2, ScanTaxi) end)
+
+function FG:KnownFlightCount()
+    local k = KnownFlights(false)
+    local n = 0
+    for _ in pairs(k or {}) do n = n + 1 end
+    return n
+end
+
+---------------------------------------------------------------------------
+-- The graph
+---------------------------------------------------------------------------
+local function Faction() return UnitFactionGroup and UnitFactionGroup("player") end
+
+local function Allowed(who)
+    local f = Faction()
+    return who == "B" or (who == "A" and f == "Alliance") or (who == "H" and f == "Horde") or f == nil
+end
+
+-- nodes with their position on their continent's map, in yards (built once, rebuilt when the flight points or faction change)
+local function BuildNodes()
+    if FG.routeNodes then return FG.routeNodes end
+    local nodes = {}
+    local function Add(n)
+        local map = FG:MapIDForName(n.mapName)
+        if not map then return end
+        local cont, ex, sy = FG:NavPoint(map, n.x / 100, n.y / 100)
+        if not cont then return end
+        n.map, n.cont, n.ex, n.sy = map, cont, ex, sy
+        n.index = #nodes + 1
+        nodes[#nodes + 1] = n
+    end
+    local byId = {}
+    for _, d in ipairs(D.docks or {}) do
+        if Allowed(d[8]) then
+            local n = { kind = d[7], id = d[1], from = d[2], to = d[3], mapName = d[4], x = d[5], y = d[6], label = d[2] }
+            Add(n)
+            if n.index then byId[d[1]] = n end
+        end
+    end
+    -- the dock a ship arrives at: the reverse route's dock, else any dock of that place
+    for _, n in pairs(byId) do
+        local arrive
+        for _, m in pairs(byId) do
+            if m.from == n.to and m.to == n.from then arrive = m break end
+        end
+        if not arrive then
+            for _, m in pairs(byId) do
+                if m.from == n.to then arrive = m break end
+            end
+        end
+        n.arrive = arrive
+    end
+    local known = KnownFlights(false)
+    if known and next(known) then
+        for _, f in ipairs(D.flights or {}) do
+            if Allowed(f[6]) and known[Norm(f[2])] then
+                Add({ kind = "flight", master = f[1], label = f[2], mapName = f[3], x = f[4], y = f[5] })
+            end
+        end
+    end
+    FG.routeNodes = nodes
+    return nodes
+end
+
+function FG:RouteGraphReset() self.routeNodes = nil end
+
+local function Dist(a, b) return math.sqrt((a.ex - b.ex) ^ 2 + (a.sy - b.sy) ^ 2) end
+
+-- legs from `from` ({ map, x01, y01 } position of the player) to `dest` ({ map, x, y percent, name }), or nil
+-- each leg: { kind = "walk"|"ship"|"zeppelin"|"ferry"|"fly", node (where the leg starts or goes), text, secs }
+function FG:PlanTravel(dest)
+    if not (dest and dest.map and C_Map and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition) then return nil end
+    local pmap = C_Map.GetBestMapForUnit("player")
+    local ppos = pmap and C_Map.GetPlayerMapPosition(pmap, "player")
+    if not ppos then return nil end
+    local px, py = ppos:GetXY()
+    local pc, pex, psy = self:NavPoint(pmap, px, py)
+    local tc, tex, tsy = self:NavPoint(dest.map, dest.x / 100, dest.y / 100)
+    if not (pc and tc) then return nil end
+    local S = { kind = "start", cont = pc, ex = pex, sy = psy, label = "you" }
+    local T = { kind = "dest", cont = tc, ex = tex, sy = tsy, label = dest.name or "the destination", map = dest.map, x = dest.x, y = dest.y }
+    local nodes = BuildNodes()
+    local all = { S, T }
+    for _, n in ipairs(nodes) do all[#all + 1] = n end
+    local N = #all
+    local speed = (IsMounted and IsMounted()) and RIDE_SPEED or ((UnitLevel and UnitLevel("player") or 1) >= 40 and RIDE_SPEED or WALK_SPEED)
+
+    -- the cost of going from node a to node b, and how (nil if there is no link)
+    local function Edge(a, b)
+        if a.kind == "start" or a.kind == "dest" or a.kind == "flight" or a.kind == "ship" or a.kind == "zeppelin" or a.kind == "ferry" then
+            -- riding a ship or zeppelin (a dock to its arrival dock)
+            if HOP_SECONDS[a.kind] and a.arrive == b then return HOP_SECONDS[a.kind], a.kind end
+            if a.kind == "flight" and b.kind == "flight" and a.cont == b.cont and a ~= b then
+                return Dist(a, b) / FLY_SPEED + FLY_OVERHEAD, "fly"
+            end
+        end
+        if a.cont == b.cont and a ~= b then return Dist(a, b) / speed, "walk" end
+        return nil
+    end
+
+    -- Dijkstra (the graph is small)
+    local dist, prev, via, done = {}, {}, {}, {}
+    for i = 1, N do dist[i] = math.huge end
+    dist[1] = 0
+    for _ = 1, N do
+        local u, best = nil, math.huge
+        for i = 1, N do
+            if not done[i] and dist[i] < best then u, best = i, dist[i] end
+        end
+        if not u then break end
+        done[u] = true
+        if u == 2 then break end
+        for v = 1, N do
+            if not done[v] then
+                local cost, how = Edge(all[u], all[v])
+                if cost and dist[u] + cost < dist[v] then
+                    dist[v], prev[v], via[v] = dist[u] + cost, u, how
+                end
+            end
+        end
+    end
+    if dist[2] == math.huge then return nil end
+
+    local path = {}
+    local v = 2
+    while v and v ~= 1 do
+        table.insert(path, 1, { node = all[v], how = via[v], from = all[prev[v]], secs = dist[v] - dist[prev[v]] })
+        v = prev[v]
+    end
+    local legs = {}
+    for _, p in ipairs(path) do
+        local n, from = p.node, p.from
+        if p.how == "walk" then
+            local text
+            if n.kind == "dest" then text = "Walk to " .. n.label
+            elseif HOP_SECONDS[n.kind] then text = ("Walk to the %s (%s) for the %s to %s"):format(n.kind == "zeppelin" and "tower" or "dock", n.label, DOCK_NAMES[n.kind], n.to)
+            elseif n.kind == "flight" then text = ("Walk to the flight master %s in %s"):format(n.master or "?", n.label)
+            else text = "Walk" end
+            legs[#legs + 1] = { kind = "walk", target = n, text = text, secs = p.secs }
+        elseif HOP_SECONDS[p.how] then
+            legs[#legs + 1] = { kind = p.how, target = from, text = ("Take the %s to %s"):format(DOCK_NAMES[p.how], from.to or "?"), secs = p.secs }
+        elseif p.how == "fly" then
+            legs[#legs + 1] = { kind = "fly", target = from, text = ("Fly to %s"):format(n.label), secs = p.secs }
+        end
+    end
+    local total = dist[2]
+    -- walking straight there is not worth a "route": report it as a plain walk
+    return legs, total
+end

@@ -19,6 +19,7 @@ Data_Leveling.lua
 Data_Training.lua
 Data_Tools.lua
 Data_NPCs.lua
+Data_Transport.lua
 Core.lua
 Sales.lua
 Scan.lua
@@ -35,6 +36,7 @@ LevelingUI.lua
 Map.lua
 Waypoints.lua
 Navigation.lua
+Routes.lua
 Banner.lua
 Source.lua
 UI.lua

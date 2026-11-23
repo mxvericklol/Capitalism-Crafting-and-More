@@ -352,7 +352,7 @@ local function Build()
     -- the GPS arrow panel, above the banner
     -- (its own frame: it also shows when you only look for an NPC with "Show Location", with no route running)
     local n = CreateFrame("Frame", "CapitalismNavPanel", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    n:SetSize(320, 44)
+    n:SetSize(360, 60)
     n:SetFrameStrata("MEDIUM")
     n:SetPoint("TOP", UIParent, "TOP", 0, -110)
     n:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
@@ -372,6 +372,11 @@ local function Build()
     n.info:SetPoint("RIGHT", n, "RIGHT", -8, 0)
     n.info:SetJustifyH("LEFT")
     n.info:SetWordWrap(false)
+    n.then_ = n:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    n.then_:SetPoint("TOPLEFT", n.info, "BOTTOMLEFT", 0, -2)
+    n.then_:SetPoint("RIGHT", n, "RIGHT", -8, 0)
+    n.then_:SetJustifyH("LEFT")
+    n.then_:SetWordWrap(false)
     n.stop = CreateFrame("Button", nil, n, "UIPanelCloseButton")
     n.stop:SetSize(20, 20)
     n.stop:SetPoint("TOPRIGHT", n, "TOPRIGHT", 3, 3)
@@ -480,43 +485,88 @@ function FG:AssistantGo()
     end
 end
 
--- the GPS panel: arrow, name and distance (called while there is a destination)
+-- the GPS panel: arrow, instruction, distance and time. The travel plan (Routes.lua) is made again every second from where you
+-- are: walk, a boat or zeppelin between docks, or a flight; the arrow points at the start of the current leg.
+local KIND_TEXT_COLOR = { walk = "|cffffffff", ship = "|cff66ccff", zeppelin = "|cff66ccff", ferry = "|cff66ccff", fly = "|cff66ccff" }
+
 function FG:NavUpdate()
     local f = assistant
     if not (f and f.nav:IsShown()) then return end
     local n = f.nav
-    local dest = self.Nav.dest
+    local nav = self.Nav
+    local dest = nav.dest
     if not dest then return end
-    local east, south = self:NavRelative(dest)
-    if not east then
-        local why = south
-        n.arrow:SetVertexColor(0.6, 0.6, 0.6)
-        n.arrow:SetRotation(0)
-        n.name:SetText(dest.name .. (dest.zone and ("  |cff9a9a9a" .. dest.zone .. "|r") or ""))
-        if why == "continent" then
-            local cont, route = self:NavTravelHint(dest.map)
-            n.info:SetText("|cffffd100Travel to " .. (cont or "that continent") .. " first.|r " .. (route or ""))
-        elseif why == "here" then
-            n.info:SetText("No position here (an instance?)")
-        else
-            n.info:SetText("The map position is not available.")
+    local now = GetTime()
+    if nav.planDest ~= dest or not nav.planAt or now - nav.planAt > 1 then
+        nav.planDest, nav.planAt = dest, now
+        local ok, legs, total = pcall(self.PlanTravel, self, dest)
+        nav.legs, nav.total = (ok and legs) or nil, (ok and total) or nil
+    end
+    local leg = nav.legs and nav.legs[1]
+    local zone = dest.zone and ("  |cff9a9a9a" .. dest.zone .. "|r") or ""
+    if not leg then
+        -- no plan (a missing map in this client, or no way across): point straight at the destination, or say which way to travel
+        local east, south = self:NavRelative(dest)
+        n.then_:SetText("")
+        if not east then
+            n.arrow:SetVertexColor(0.6, 0.6, 0.6)
+            n.arrow:SetRotation(0)
+            n.name:SetText(dest.name .. zone)
+            if south == "continent" then
+                local cont, route = self:NavTravelHint(dest.map)
+                n.info:SetText("|cffffd100Travel to " .. (cont or "that continent") .. " first.|r " .. (route or ""))
+            elseif south == "here" then
+                n.info:SetText("No position here (an instance?)")
+            else
+                n.info:SetText("The map position is not available.")
+            end
+            return
         end
-        return
+        leg = { kind = "walk", target = { kind = "dest", label = dest.name }, text = "Walk to " .. dest.name, direct = { east, south } }
     end
-    local yards = math.sqrt(east * east + south * south)
-    if yards < 10 then
-        n.arrow:SetVertexColor(0.35, 1, 0.35)
-        n.name:SetText(dest.name)
-        n.info:SetText("|cff40e040You have arrived.|r")
-        return
+    -- where the current leg starts, relative to you
+    local east, south
+    if leg.direct then
+        east, south = leg.direct[1], leg.direct[2]
+    else
+        local pmap = C_Map.GetBestMapForUnit("player")
+        local ppos = pmap and C_Map.GetPlayerMapPosition(pmap, "player")
+        if ppos then
+            local px, py = ppos:GetXY()
+            local pc, pex, psy = self:NavPoint(pmap, px, py)
+            if pc == leg.target.cont then east, south = leg.target.ex - pex, leg.target.sy - psy end
+        end
     end
+    local color = KIND_TEXT_COLOR[leg.kind] or "|cffffffff"
+    n.name:SetText(color .. leg.text .. "|r")
+    local yards = east and math.sqrt(east * east + south * south)
+    local total = nav.total and (" |cff9a9a9a(total about " .. self.NavDuration(nav.total) .. ")|r") or ""
+    if leg.kind == "walk" then
+        if leg.target.kind == "dest" and yards and yards < 10 then
+            n.arrow:SetVertexColor(0.35, 1, 0.35)
+            n.info:SetText("|cff40e040You have arrived.|r")
+            n.then_:SetText("")
+            return
+        end
+        n.info:SetText(yards and ("%d yards  -  about %s%s"):format(math.floor(yards + 0.5), self.NavDuration(self.NavSeconds(yards)), total) or "")
+    elseif leg.kind == "fly" then
+        n.info:SetText(("Talk to the flight master  -  about %s%s"):format(self.NavDuration(leg.secs), total))
+    else
+        n.info:SetText(("Wait for it at the %s  -  about %s%s"):format(leg.kind == "zeppelin" and "tower" or "dock", self.NavDuration(leg.secs), total))
+    end
+    local nextLeg = nav.legs and nav.legs[2]
+    n.then_:SetText(nextLeg and ("|cff8a8a8aThen: " .. nextLeg.text .. "|r") or "")
+    -- the arrow, and the game's waypoint on the start of this leg
     local facing = GetPlayerFacing and GetPlayerFacing()
-    n.name:SetText(dest.name .. (dest.zone and ("  |cff9a9a9a" .. dest.zone .. "|r") or ""))
-    n.info:SetText(("%d yards  -  about %s"):format(math.floor(yards + 0.5), self.NavDuration(self.NavSeconds(yards))))
-    if facing then
+    if east and facing and (not yards or yards >= 10) then
         local turn = self.NavTurn(east, south, facing)
         n.arrow:SetRotation(-turn)
         n.arrow:SetVertexColor(self.NavColor(turn))
+    end
+    local t = leg.target
+    if t and t.map and t.x and nav.wpKey ~= (t.map .. ":" .. t.x .. ":" .. t.y) then
+        nav.wpKey = t.map .. ":" .. t.x .. ":" .. t.y
+        self:SetWaypoint(t.map, t.x, t.y, leg.text)
     end
 end
 

@@ -54,6 +54,20 @@ local function DestOnContinent(dest, cont)
     return x, y
 end
 
+-- a point on a map (position 0 to 1) on the map of its continent, in yards from the top left corner: continent, east, south
+function FG:NavPoint(map, x01, y01)
+    local cont = Continent(map)
+    if not (cont and C_Map and C_Map.GetWorldPosFromMapPos and C_Map.GetMapPosFromWorldPos and CreateVector2D) then return nil end
+    local ok, instance, world = pcall(C_Map.GetWorldPosFromMapPos, map, CreateVector2D(x01, y01))
+    if not (ok and world) then return nil end
+    local ok2, _, pos = pcall(C_Map.GetMapPosFromWorldPos, instance, world, cont)
+    if not (ok2 and pos) then return nil end
+    local w, h = MapYards(cont)
+    if not w then return nil end
+    local x, y = pos:GetXY()
+    return cont, x * w, y * h
+end
+
 -- yards east and south from you to the destination, or nil and why: "continent" (it is on another continent), "here" (no position
 -- for you: an instance, for example), "unknown"
 function FG:NavRelative(dest)

@@ -31,6 +31,12 @@ local function BuildMapIndex()
     return mapIndex
 end
 
+-- the map of a zone or city by its name (as the game names it), or nil
+function FG:MapIDForName(name)
+    local e = name and BuildMapIndex()[name:lower()]
+    return e and e.id or nil
+end
+
 function FG:MapIDForZone(zoneId)
     local name = self:ZoneName(zoneId)
     if not name or name:find("^Forever zone #") then return nil, name end

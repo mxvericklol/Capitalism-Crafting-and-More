@@ -47,7 +47,10 @@ function FG:SetWaypoint(mapID, x, y, title)
         end
     end
     if TomTom and TomTom.AddWaypoint then
-        pcall(function() TomTom:AddWaypoint(mapID, x / 100, y / 100, { title = title or "Capitalism!", persistent = false, minimap = true, world = true }) end)
+        pcall(function()
+            if FG.tomtomUid and TomTom.RemoveWaypoint then TomTom:RemoveWaypoint(FG.tomtomUid) end
+            FG.tomtomUid = TomTom:AddWaypoint(mapID, x / 100, y / 100, { title = title or "Capitalism!", persistent = false, minimap = true, world = true })
+        end)
         done = true
     end
     return done
