@@ -483,6 +483,16 @@ SlashCmdList["CAPITALISM"] = function(msg)
     msg = (msg or ""):lower():match("^%s*(.-)%s*$")
     if msg == "scan" then
         if FG.StartFullScan then FG:StartFullScan() end
+    elseif msg:find("^spell") then
+        -- /cap spell <spell id>: what the game's tooltip says about a recipe (tools, cast time) - for checking the data
+        local sid = tonumber(msg:match("(%d+)"))
+        if not sid then FG:Print("Use /cap spell <spell id>, for example /cap spell 3501"); return end
+        local lines = FG.SpellLines and FG.SpellLines(sid) or {}
+        if #lines == 0 then FG:Print("No tooltip for spell " .. sid .. " (it may not be loaded yet: try again).") return end
+        FG:Print("Spell " .. sid .. ":")
+        for _, l in ipairs(lines) do print("  " .. tostring(l)) end
+        local tools = FG.ParseTools and FG.ParseTools(lines) or {}
+        FG:Print("Tools read: " .. (#tools > 0 and table.concat(tools, ", ") or "none"))
     elseif msg:find("^model") then
         local nums = {}
         for n in msg:gmatch("%-?[%d%.]+") do nums[#nums + 1] = tonumber(n) end

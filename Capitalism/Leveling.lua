@@ -32,6 +32,13 @@ function FG:LevelProfessionRank(key)
     return line and self:SkillRank(line) or nil
 end
 
+-- the tools of a recipe as { { id, name }, ... }
+function FG.ToolListFromIds(ids)
+    local out = {}
+    for _, id in ipairs(ids or {}) do out[#out + 1] = { id = id, name = D.names and D.names[id] } end
+    return out
+end
+
 local function Prepare(key)
     if recsByProf[key] then return recsByProf[key] end
     local out = {}
@@ -45,7 +52,8 @@ local function Prepare(key)
             local rec = {
                 sid = r[1], name = r[2], L = L, Y = Y, G = G, Z = Z, product = r[8], yield = r[9] or 1,
                 src = r[10], reagents = r[11], key = key, fee = r[12] or 0, cd = (r[13] == 1), feeEst = (r[14] == 1),
-                tools = D.recipeTools and D.recipeTools[r[1]] or nil, cast = D.castTime and D.castTime[r[1]] or nil,
+                toolList = FG.ToolListFromIds(D.recipeTools and D.recipeTools[r[1]]), cast = D.castTime and D.castTime[r[1]] or nil,
+                checked = D.toolChecked and D.toolChecked[r[1]] == 1 or false,
             }
             out[#out + 1] = rec
             FG.levelIndex[rec.sid] = rec
@@ -221,19 +229,116 @@ local function OwnValue(self, id)
     return v * 0.85
 end
 
--- tools a recipe needs (item ids) that the player does not carry: { { id, price }, ... }
+-- tools a recipe needs that the player does not carry: { { id, name, price }, ... } (price is nil for a tool we cannot price)
 function FG:LevelMissingTools(rec)
     local out = {}
-    for _, id in ipairs(rec.tools or {}) do
-        local have = OwnedCount(id) > 0
-        for _, alt in ipairs(not have and D.toolAlt and D.toolAlt[id] or {}) do      -- a better tool does the same job
+    for _, t in ipairs(rec.toolList or {}) do
+        local have = OwnedCount(t.id or t.name) > 0
+        for _, alt in ipairs((not have and t.id and D.toolAlt and D.toolAlt[t.id]) or {}) do   -- a better tool does the same job
             if OwnedCount(alt) > 0 then have = true break end
         end
         if not have then
-            out[#out + 1] = { id = id, price = self:ReagentPrice(id) }
+            out[#out + 1] = { id = t.id, name = t.name, price = t.id and self:ReagentPrice(t.id) or nil }
         end
     end
     return out
+end
+
+-- Reading a recipe's tools and cast time from the game itself. The shipped data covers most recipes; for the rest (and as a
+-- check on the ones that were inferred) the tooltip of the recipe's spell is read the first time a plan uses it and kept in
+-- the saved variables (CapitalismDB.spellInfo).
+local scanTip
+local function SpellLines(sid)
+    local out = {}
+    if C_TooltipInfo and C_TooltipInfo.GetSpellByID then
+        local ok, data = pcall(C_TooltipInfo.GetSpellByID, sid)
+        if ok and type(data) == "table" and data.lines then
+            for _, l in ipairs(data.lines) do out[#out + 1] = tostring(l.leftText or "") end
+            if #out > 0 then return out end
+        end
+    end
+    if not scanTip then
+        scanTip = CreateFrame("GameTooltip", "CapitalismSpellScanTip", nil, "GameTooltipTemplate")
+        scanTip:SetOwner(UIParent, "ANCHOR_NONE")
+    end
+    scanTip:ClearLines()
+    scanTip:SetOwner(UIParent, "ANCHOR_NONE")
+    if pcall(scanTip.SetSpellByID, scanTip, sid) then
+        for i = 1, scanTip:NumLines() do
+            local fs = _G["CapitalismSpellScanTipTextLeft" .. i]
+            out[#out + 1] = fs and fs:GetText() or ""
+        end
+    end
+    return out
+end
+FG.SpellLines = SpellLines
+
+local function Clean(text)
+    return (tostring(text):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", ""):gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+-- "Tools: Blacksmith Hammer" (one line) or "Tools:" followed by the names (one or more lines, up to "Reagents:")
+local function ParseTools(lines)
+    local names, collecting = {}, false
+    for _, raw in ipairs(lines) do
+        local line = Clean(raw)
+        local rest = line:match("^[^:]*[Tt]ools?:%s*(.*)$")
+        if rest then
+            collecting = true
+            line = rest
+        elseif collecting and (line == "" or line:find("^[^:]+:$") or line:find("^[^:]+:%s")) then
+            collecting = false
+        end
+        if collecting and line ~= "" then
+            for name in line:gmatch("[^,]+") do
+                name = Clean(name)
+                if name ~= "" then names[#names + 1] = name end
+            end
+        end
+    end
+    return names
+end
+FG.ParseTools = ParseTools
+
+local function ApplyInfo(rec, info)
+    local list = {}
+    for _, name in ipairs(info.t or {}) do
+        local id = D.toolIds and D.toolIds[name:lower()] or nil
+        list[#list + 1] = { id = id, name = name }
+    end
+    rec.toolList = list
+    if info.c and info.c > 0 then rec.cast, rec.secs = info.c, nil end
+    rec.checked = true
+end
+
+-- applies what was read earlier, or reads the tooltip now; true when it changed what the plan shows
+function FG:LevelReadSpell(rec)
+    if rec.checked then return false end
+    self.db.spellInfo = self.db.spellInfo or {}
+    local info = self.db.spellInfo[rec.sid]
+    if not info then
+        rec.reads = (rec.reads or 0) + 1
+        if rec.reads > 3 then rec.checked = true return false end
+        if C_Spell and C_Spell.RequestLoadSpellData then pcall(C_Spell.RequestLoadSpellData, rec.sid) end
+        local lines = SpellLines(rec.sid)
+        if #lines == 0 then return false end
+        local name = Clean(lines[1])
+        if name == "" or name == "Retrieving item information" then return false end
+        local cast
+        local text = table.concat(lines, "\n")
+        local n, unit = text:match("([%d%.]+) (%a+) cast")
+        if n then cast = tonumber(n) * ((unit and unit:lower():find("^min")) and 60 or 1) end
+        info = { t = ParseTools(lines), c = cast }
+        self.db.spellInfo[rec.sid] = info
+    end
+    local before = #(rec.toolList or {})
+    local old = {}
+    for _, t in ipairs(rec.toolList or {}) do old[#old + 1] = t.name or tostring(t.id) end
+    ApplyInfo(rec, info)
+    local new = {}
+    for _, t in ipairs(rec.toolList) do new[#new + 1] = t.name or tostring(t.id) end
+    table.sort(old); table.sort(new)
+    return table.concat(old, ",") ~= table.concat(new, ",") or before ~= #rec.toolList
 end
 
 -- is the recipe already known to the player?
@@ -373,8 +478,9 @@ function FG:LevelSolve(key, from, to, opts)
                         chance0 = bestChance, chance1 = bestChance, fee = paid[best] and 0 or learn, feeEst = best.feeEst,
                         tools = {}, toolCost = 0 }
                 for _, t in ipairs(self:LevelMissingTools(best)) do
-                    if not toolSeen[t.id] then
-                        toolSeen[t.id] = true
+                    local tkey = t.id or t.name
+                    if not toolSeen[tkey] then
+                        toolSeen[tkey] = true
                         cur.tools[#cur.tools + 1] = t
                         cur.toolCost = cur.toolCost + (t.price or 0)
                     end
@@ -393,6 +499,20 @@ function FG:LevelSolve(key, from, to, opts)
         end
     end
 
+    -- recipes of this plan that were not read from Wowhead: read their tooltips in the game; if that changes a recipe's tools,
+    -- the plan is made again once (the tool cost is part of it)
+    if not self.levelReading then
+        local changed = false
+        for _, st in ipairs(steps) do
+            if not st.gap and self:LevelReadSpell(st.rec) then changed = true end
+        end
+        if changed then
+            self.levelReading = true
+            local again = self:LevelSolve(key, from, to, opts)
+            self.levelReading = false
+            return again
+        end
+    end
     local total, crafts, vendorTotal, ahTotal, feeTotal, secsTotal, toolTotal = 0, 0, 0, 0, 0, 0, 0
     for _, st in ipairs(steps) do
         if not st.gap then
@@ -433,7 +553,7 @@ function FG:LevelMaterials(plan, step)
     local function add(st)
         if st.gap then return end
         for _, t in ipairs(st.tools or {}) do               -- a missing tool is one more thing to buy
-            if not need[t.id] then need[t.id] = 1; order[#order + 1] = t.id end
+            if t.id and not need[t.id] then need[t.id] = 1; order[#order + 1] = t.id end
         end
         for _, g in ipairs(st.rec.matList or st.rec.reagents) do
             if not need[g[1]] then need[g[1]] = 0; order[#order + 1] = g[1] end

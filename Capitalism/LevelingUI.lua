@@ -173,8 +173,8 @@ function FG:LevelUpdatePanel()
         U.chance:SetText(string.format("Skill %d-%d: |cffffffff%d crafts|r  (%s)%s", step.s0, step.s1, step.crafts, odds, learn))
         U.time:SetText("Crafting time: about " .. FG.FormatDuration(step.seconds or 0))
         local need = {}
-        for _, id in ipairs(rec.tools or {}) do
-            need[#need + 1] = FG:ItemName(id)
+        for _, t in ipairs(rec.toolList or {}) do
+            need[#need + 1] = (t.id and FG:ItemName(t.id)) or t.name or "?"
         end
         if #need == 0 then
             U.tools:SetText("")
@@ -442,9 +442,9 @@ function FG:BuildLevelUI(f)
             GameTooltip:AddLine(string.format("Skill %d to %d, about %d crafts", step.s0, step.s1, step.crafts), 0.8, 0.8, 0.8)
             GameTooltip:AddDoubleLine("Expected cost:", Money(step.cost))
             GameTooltip:AddDoubleLine("Crafting time:", "about " .. FG.FormatDuration(step.seconds or 0))
-            if step.rec.tools and #step.rec.tools > 0 then
+            if step.rec.toolList and #step.rec.toolList > 0 then
                 local names = {}
-                for _, id in ipairs(step.rec.tools) do names[#names + 1] = FG:ItemName(id) end
+                for _, t in ipairs(step.rec.toolList) do names[#names + 1] = (t.id and FG:ItemName(t.id)) or t.name or "?" end
                 GameTooltip:AddLine("Needs: " .. table.concat(names, ", "), 1, 0.82, 0)
             end
             GameTooltip:AddLine(string.format("Chance of a skill-up: %d%% at the start, %d%% at the end",
