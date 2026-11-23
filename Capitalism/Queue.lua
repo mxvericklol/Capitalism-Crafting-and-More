@@ -73,16 +73,55 @@ function FG:QueueAdd(r, qty)
     self:CalcQueueUpdate()
 end
 
+-- recipes from the leveling planner are queued by spell id
+function FG:QueueAddLevel(sid, qty)
+    qty = math.max(1, math.floor(tonumber(qty) or 1))
+    self:LevelEnsureIndex()
+    local rec = self.levelIndex[sid]
+    local q = self:QueueList()
+    for _, e in ipairs(q) do
+        if e.sid == sid then
+            e.qty = e.qty + qty
+            self:CalcQueueUpdate()
+            return
+        end
+    end
+    q[#q + 1] = { sid = sid, qty = qty }
+    self:CalcQueueUpdate()
+end
+
+function FG:LevelEnsureIndex()
+    if self.levelIndexReady then return end
+    for _, p in ipairs(D.levelingProfs or {}) do self:LevelRecipes(p[1]) end
+    self.levelIndexReady = true
+end
+
 function FG:QueueCompute()
     local index = RecipeIndex()
+    self:LevelEnsureIndex()
     local out = { entries = {}, mats = {}, cost = 0, buyCost = 0, sell = 0, missing = 0, snap = false }
     local need, order = {}, {}
     for _, e in ipairs(self:QueueList()) do
         local r = index[e.rid]
+        local lvl = e.sid and self.levelIndex[e.sid]
+        if lvl then
+            -- same shape as a D.recipes row: [4] product, [5] yield, [10] quality, [11] reagents
+            r = { lvl.sid, lvl.key, lvl.L, lvl.product, lvl.yield, 0, 0, 0, 0, 1, lvl.reagents, levelName = lvl.name }
+        end
         if r then
             local yield = (r[5] and r[5] > 0) and r[5] or 1
             local crafts = math.ceil(e.qty / yield)
             local row = { e = e, r = r, crafts = crafts, made = crafts * yield }
+            if r.levelName then
+                if r[4] and r[4] > 0 then
+                    row.nameText, row.icon = self:ColoredItemName(r[4], 1), self:ItemIcon(r[4])
+                else
+                    row.nameText = "|cffffffff" .. r.levelName .. "|r"
+                    row.icon = self:ItemIcon(r[11][1] and r[11][1][1] or 0)
+                end
+            else
+                row.nameText, row.icon = self:ColoredItemName(r[4], r[10]), self:ItemIcon(r[4])
+            end
             for _, g in ipairs(r[11]) do
                 if not need[g[1]] then need[g[1]] = 0; order[#order + 1] = g[1] end
                 need[g[1]] = need[g[1]] + g[2] * crafts
@@ -133,8 +172,8 @@ function FG:CalcQueueUpdate()
         local e = c.entries[qOff + i]
         if e then
             row.entry = e
-            row.icon:SetTexture(self:ItemIcon(e.r[4]))
-            row.name:SetText(self:ColoredItemName(e.r[4], e.r[10]))
+            row.icon:SetTexture(e.icon)
+            row.name:SetText(e.nameText)
             row.qty:SetText("x" .. e.e.qty)
             row:Show()
         else
@@ -241,7 +280,12 @@ function FG:BuildCalcQueueUI(calc, P)
         end)
         row:SetScript("OnEnter", function(s)
             if s.entry then
-                ItemTooltip(s, s.entry.r[4])
+                if s.entry.r[4] and s.entry.r[4] > 0 then
+                    ItemTooltip(s, s.entry.r[4])
+                else
+                    GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
+                    GameTooltip:AddLine(s.entry.r.levelName or "Craft", 1, 1, 1)
+                end
                 GameTooltip:Show()
             end
         end)

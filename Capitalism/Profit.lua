@@ -95,6 +95,14 @@ function FG:ProfitStop()
     if self.ProfitUpdate then self:ProfitUpdate() end
 end
 
+-- wipes every profit statistic: running session, lifetime totals, daily history, crafted-item ledger
+function FG:ProfitClearAll()
+    self.db.profit = nil
+    self:ProfitDB()
+    self:Print("All profit tracking data was cleared.")
+    if self.ProfitUpdate then self:ProfitUpdate() end
+end
+
 function FG:ProfitResetSession()
     local p = self:ProfitDB()
     if p.live then p.live = { t0 = time(), gold = 0, items = 0, recent = {} } end

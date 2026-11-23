@@ -236,7 +236,9 @@ function FG:BuildProfitUI(f)
     U.status = F:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     U.status:SetPoint("TOPLEFT", F, "TOPLEFT", 26, -102)
     U.clock = F:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
-    U.clock:SetTextHeight(28)
+    -- a real 28 pt font: scaling a small font with SetTextHeight looks grainy
+    U.clock:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 28, "")
+    U.clock:SetTextColor(1, 1, 1)
     U.clock:SetPoint("TOPLEFT", F, "TOPLEFT", 26, -122)
     U.gold = F:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
     U.gold:SetPoint("TOPLEFT", F, "TOPLEFT", 26, -156)
@@ -360,7 +362,31 @@ function FG:BuildProfitUI(f)
     U.right = R
     U.rightTitle = R:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
     U.rightTitle:SetPoint("TOPLEFT", R, "TOPLEFT", PANEL_X, -78)
-    local tw, th = (PANEL_W - 8) / 2, 52
+    StaticPopupDialogs["CAPITALISM_CLEAR_PROFIT"] = {
+        text = "Clear ALL Capitalism! profit tracking data?" .. string.char(10, 10) .. "This removes the running session, lifetime totals, the daily charts and the crafted-item ledger. It cannot be undone.",
+        button1 = "Clear everything",
+        button2 = "Cancel",
+        OnAccept = function() FG:ProfitClearAll() end,
+        timeout = 0,
+        whileDead = true,
+        hideOnEscape = true,
+        preferredIndex = 3,
+    }
+    local clearBtn = CreateFrame("Button", nil, R, "UIPanelButtonTemplate")
+    clearBtn:SetSize(112, 20)
+    clearBtn:SetPoint("TOPLEFT", R, "TOPLEFT", PANEL_X + PANEL_W - 112, -76)
+    clearBtn:SetText("Clear all data")
+    clearBtn:SetScript("OnClick", function() StaticPopup_Show("CAPITALISM_CLEAR_PROFIT") end)
+    clearBtn:SetScript("OnEnter", function(s)
+        GameTooltip:SetOwner(s, "ANCHOR_TOP")
+        GameTooltip:AddLine("Clear all profit tracking data", 1, 0.82, 0)
+        GameTooltip:AddLine("Farming and crafting stats, charts and the crafted-item ledger. You are asked to confirm.", 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    clearBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    U.clearBtn = clearBtn
+
+    local tw, th = (PANEL_W - 8) / 2, 48
     U.tiles = {
         MakeTile(R, PANEL_X, -102, tw, th),
         MakeTile(R, PANEL_X + tw + 8, -102, tw, th),
@@ -368,13 +394,13 @@ function FG:BuildProfitUI(f)
         MakeTile(R, PANEL_X + tw + 8, -102 - th - 6, tw, th),
     }
     U.chartTitle = R:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    U.chartTitle:SetPoint("TOPLEFT", R, "TOPLEFT", PANEL_X, -226)
-    U.chart = MakeChart(R, PANEL_X, -242, PANEL_W, 92, CHART_DAYS)
+    U.chartTitle:SetPoint("TOPLEFT", R, "TOPLEFT", PANEL_X, -212)
+    U.chart = MakeChart(R, PANEL_X, -228, PANEL_W, 84, CHART_DAYS)
     U.topTitle = R:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    U.topTitle:SetPoint("TOPLEFT", R, "TOPLEFT", PANEL_X, -352)
-    U.top = MakeTop(R, PANEL_X, -368, PANEL_W, 4)
+    U.topTitle:SetPoint("TOPLEFT", R, "TOPLEFT", PANEL_X, -334)
+    U.top = MakeTop(R, PANEL_X, -350, PANEL_W, 4)
     U.note = R:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    U.note:SetPoint("TOPLEFT", R, "TOPLEFT", PANEL_X, -458)
+    U.note:SetPoint("TOPLEFT", R, "TOPLEFT", PANEL_X, -440)
     U.note:SetWidth(PANEL_W)
     U.note:SetJustifyH("LEFT")
 
@@ -444,7 +470,7 @@ function FG:ProfitUpdate()
         U.chart:Set(DaySeries("farm"))
         U.topTitle:SetText("Best earners (total value looted)")
         U.top:Set(TopFarm(4))
-        U.note:SetText("Looted items count at their Auction House value after the 5% cut; coin counts as it is.")
+        U.note:SetText("Loot counts at its AH value after the 5% cut; coin as it is.")
     else
         local c = p.craft
         local roi = c.cost > 0 and (c.profit / c.cost * 100) or 0
@@ -458,7 +484,7 @@ function FG:ProfitUpdate()
         U.chart:Set(DaySeries("craft"))
         U.topTitle:SetText("Most profitable crafts")
         U.top:Set(TopCraft(4))
-        U.note:SetText("Sales are counted when you collect an \"Auction successful\" mail. Profit = money - the materials it cost to craft.")
+        U.note:SetText("Counted when you collect an \"Auction successful\" mail. Profit = money - materials.")
 
         -- left list: crafted items, biggest profit (or most crafted) first
         local list = {}

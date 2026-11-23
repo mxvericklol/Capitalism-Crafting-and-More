@@ -451,13 +451,24 @@ end
 -- ---- Waylaid crates: buy the crate, fill it with the cheapest bundle, hand it in for Merchant's Favor ----
 local TIER_NAMES = { "Apprentice", "Journeyman", "Expert", "Artisan" }
 
+-- independent tier filters: tick any combination; with nothing ticked every tier shows
+local function TierWanted(ui, prefix, tier)
+    local names = { "Apprentice", "Journeyman", "Expert", "Artisan" }
+    local any = false
+    for _, n in ipairs(names) do
+        if ui[prefix .. n] then any = true end
+    end
+    if not any then return true end
+    return ui[prefix .. names[tier]] and true or false
+end
+
 local function CrateBuild(tier)
     return function(ui, ctx)
         local out = {}
         local myLevel = UnitLevel and UnitLevel("player") or 60
         for _, c in ipairs(D.crates or {}) do
             local id, name, ctier, quality, lvl, favor, sure, bundles = c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8]
-            if (tier == nil or ctier == tier) and not (ui.onlyLevel and lvl > myLevel) then
+            if TierWanted(ui, "waylaid", ctier) and not (ui.onlyLevel and lvl > myLevel) then
                 local crate, tag = FG:GetPrice(id)
                 if crate then
                     local best, list = nil, {}
@@ -512,10 +523,16 @@ end
 
 local function CrateView(tier)
     local v = {
-        key = "crates_" .. (tier or "ALL"),
+        key = "favor_waylaid",
         icons = true,
         search = "Search crate...",
-        checks = { { key = "onlyLevel", label = "Only crates I can use" } },
+        checks = {
+            { key = "waylaidApprentice", label = "Apprentice" },
+            { key = "waylaidJourneyman", label = "Journeyman" },
+            { key = "waylaidExpert",     label = "Expert" },
+            { key = "waylaidArtisan",    label = "Artisan" },
+            { key = "onlyLevel",         label = "Only usable" },
+        },
         cols = {
             { label = "Crate", w = 142, sort = function(e) return e.name:lower() end, asc = true,
               text = function(e) return FG:ColoredItemName(e.crateId, e.quality) .. "" end },
@@ -693,7 +710,7 @@ local function WritBuild(ui, ctx)
     for _, w in ipairs(D.writs or {}) do
         local id, name, prof, tier, craftId, npc, zone, pouch, rep = w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9]
         local price, tag = FG:GetPrice(id)
-        if price then
+        if price and TierWanted(ui, "writ", tier + 1) then
             local cost = WritCraftCost(craftId)
             out[#out + 1] = {
                 name = "Writ: " .. name, itemId = id, id = id, prof = prof, tier = tier, price = price, pouch = pouch,
@@ -732,7 +749,11 @@ local function WritView()
         key = "favor_writs",
         icons = true,
         search = "Search writ...",
-        checks = {},
+        checks = {
+            { key = "writJourneyman", label = "Journeyman" },
+            { key = "writExpert",     label = "Expert" },
+            { key = "writArtisan",    label = "Artisan" },
+        },
         cols = {
             { label = "Writ", w = 168, sort = function(e) return e.name:lower() end, asc = true,
               text = function(e) return "|cff0070dd" .. e.name:gsub("^Writ: ", "") .. "|r" end },
@@ -768,7 +789,7 @@ FG.Tabs = {
     { name = "Crafting", subs = {} },
     { name = "Vendor Flips", subs = { { label = "All", view = VendorView(nil) } } },
     { name = "Recipes", subs = { { label = "All", view = RecipesView(nil) } } },
-    { name = "Favor", subs = { { label = "All", view = CrateView(nil) } } },
+    { name = "Favor", subs = { { label = "Waylaid", view = CrateView(nil) } } },
     { name = "Training", subs = {} },
     { name = "Calculator", calc = true, subs = { { label = "All", view = FG.CalcView(nil) } } },
     { name = "Settings", subs = { { label = "General", view = { key = "settings", settings = true } } } },
@@ -783,7 +804,11 @@ FG.Tabs = {
         { label = "Farming",  view = { key = "profit_farm",  profitView = true, mode = "farm" } },
         { label = "Crafting", view = { key = "profit_craft", profitView = true, mode = "craft" } },
     } },
+    { name = "Professions", side = true, tip = "Leveling planner: the cheapest way to level every profession, with orange recipes preferred and yellow ones where needed, plus the craft queue.", subs = {} },
 }
+for _, p in ipairs(D.levelingProfs or {}) do
+    table.insert(FG.Tabs[#FG.Tabs].subs, { label = p[2], view = { key = "level_" .. p[1], levelView = true, prof = p[1] } })
+end
 for _, code in ipairs(FG.PROF_ORDER) do
     table.insert(FG.Tabs[2].subs, { label = FG.PROF[code].name, view = CraftView(code) })
     table.insert(FG.Tabs[3].subs, { label = code == "COOK" and "Cooking" or FG.PROF[code].name, view = VendorView(code) })
@@ -791,9 +816,6 @@ for _, code in ipairs(FG.PROF_ORDER) do
     table.insert(FG.Tabs[7].subs, { label = FG.PROF[code].name, view = FG.CalcView(code) })
 end
 table.insert(FG.Tabs[7].subs, { label = "Queue", view = FG.CalcView(nil, true) })
-for i, name in ipairs(TIER_NAMES) do
-    table.insert(FG.Tabs[5].subs, { label = name, view = CrateView(i) })
-end
 table.insert(FG.Tabs[5].subs, { label = "Writs", view = WritView() })
 for _, name in ipairs(D.trainingOrder) do
     table.insert(FG.Tabs[6].subs, { label = name, view = TrainingView(name) })
@@ -886,7 +908,7 @@ function FG:EnsureUI()
 
     -- check boxes (up to 3, labelled per view)
     self.checks = {}
-    for i = 1, 3 do
+    for i = 1, 5 do
         local cb = MakeCheck("CapitalismCheck" .. i, f, "", function(checked)
             local c = FG.currentView.checks[i]
             FG.db.ui[c.key] = checked
@@ -1108,6 +1130,7 @@ function FG:EnsureUI()
     self:BuildSettingsUI(f)
     self:BuildItemsUI(f)
     self:BuildProfitUI(f)
+    self:BuildLevelUI(f)
     self:CreateAuctionHouseButton()
     self:ApplyPosition()
 
@@ -1245,9 +1268,22 @@ function FG:LayoutView()
     local v = self.currentView
     local f = self.frame
 
-    if self.listPanel then self.listPanel:SetShown(not (v.calc or v.settings or v.itemsView or v.profitView)) end
+    if self.listPanel then self.listPanel:SetShown(not (v.calc or v.settings or v.itemsView or v.profitView or v.levelView)) end
     self:ItemsHide()
     self:ProfitHide()
+    self:LevelHide()
+    if v.levelView then
+        self.search:Hide()
+        self.scroll:Hide()
+        for _, cb in ipairs(self.checks) do cb:Hide() end
+        for _, h in ipairs(self.headers) do h:Hide() end
+        for _, row in ipairs(self.rows) do row:Hide() end
+        if self.emptyText then self.emptyText:Hide() end
+        self:CalcHide()
+        self:SettingsHide()
+        self:LevelShow(v)
+        return
+    end
     if v.profitView then
         self.search:Hide()
         self.scroll:Hide()
@@ -1395,6 +1431,12 @@ end
 function FG:RefreshUI()
     if not self.frame or not self.frame:IsShown() or not self.currentView then return end
     self:RefreshSkills()
+    if self.currentView.levelView then
+        self:LevelUpdate()
+        self:UpdateStatus()
+        self.sourceBtn:SetText("Prices: " .. self:SourceLabel())
+        return
+    end
     if self.currentView.profitView then
         self:ProfitUpdate()
         self:UpdateStatus()
@@ -1468,6 +1510,7 @@ function FG:UpdateList()
     local v = self.currentView
     if not v then return end
     if v.settings then return end
+    if v.levelView then self:LevelUpdate(); return end
     if v.profitView then self:ProfitUpdate(); return end
     if v.itemsView then self:ItemsUpdate(); return end
     if v.calc then self:CalcUpdate(); return end
@@ -1514,6 +1557,9 @@ function FG:UpdateStatus()
         if self.currentView and self.currentView.settings then text = "Settings   |   Prices: " .. self:SourceDescription() end
         if self.currentView and self.currentView.profitView then
             text = "Profit tracker   |   Prices: " .. self:SourceDescription()
+        end
+        if self.currentView and self.currentView.levelView then
+            text = "Leveling planner   |   Prices: " .. self:SourceDescription()
         end
         if self.currentView and self.currentView.itemsView then
             text = string.format("%d items   |   Prices: %s", self.itemsList and #self.itemsList or 0, self:SourceDescription())

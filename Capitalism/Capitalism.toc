@@ -15,6 +15,7 @@ Data_Sources.lua
 Data_Market.lua
 Data_Crates.lua
 Data_Writs.lua
+Data_Leveling.lua
 Data_Training.lua
 Core.lua
 Sales.lua
@@ -26,6 +27,8 @@ Settings.lua
 Items.lua
 Profit.lua
 ProfitUI.lua
+Leveling.lua
+LevelingUI.lua
 Map.lua
 Source.lua
 UI.lua
