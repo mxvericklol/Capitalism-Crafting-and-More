@@ -301,7 +301,7 @@ function FG:BuildLevelUI(f)
     end
     Label("Skill", 26, -80)
     U.from = NumBox("CapitalismLevelFrom", 58, -76, "from")
-    Label("to", 98, -80)
+    Label("to", 101, -80)
     U.to = NumBox("CapitalismLevelTo", 120, -76, "to")
     local function Check(name, x, y, text, key, tip)
         local cb = CreateFrame("CheckButton", name, c, "UICheckButtonTemplate")
