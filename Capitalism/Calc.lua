@@ -126,17 +126,18 @@ function FG:CalcCompute()
                      total = price and price * buy or nil }
     end
     local ahUnit, ahTag = self:GetPrice(r[4])
-    local sell, profit
+    local sell, profit, trust
+    local vendor = self:VendorSellPrice(r[4], r[6]) * made
     if ahUnit then
         if ahTag == "snap" then snap = true end
-        sell = ahUnit * made * (1 - self.AH_CUT)
+        trust = self:PriceTrust(r[4], cost / math.max(made, 1))
+        sell = trust and vendor or ahUnit * made * (1 - self.AH_CUT)      -- a parked or manipulated price is not what it sells for
         if missing == 0 then profit = sell - cost end
     end
-    local vendor = self:VendorSellPrice(r[4], r[6]) * made
     return {
         r = r, qty = qty, crafts = crafts, made = made, lines = lines,
         cost = cost, buyCost = buyCost, missing = missing, snap = snap,
-        sell = sell, profit = profit, vendor = vendor,
+        sell = sell, profit = profit, vendor = vendor, trust = trust, listed = ahUnit and self:ListedQuantity(r[4]) or nil,
         vprofit = (missing == 0) and (vendor - cost) or nil,
     }
 end

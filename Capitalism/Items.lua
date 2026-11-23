@@ -125,7 +125,7 @@ function FG:ItemsUpdateList()
             row.entry = e
             row.icon:SetTexture(self:ItemIcon(e.id))
             row.name:SetText("|c" .. (QUALITY_COLORS[qualityCache[e.id] or 1] or QUALITY_COLORS[1]) .. e.name .. "|r")
-            row.price:SetText(self.FormatMoney(e.price))
+            row.price:SetText(self.FormatMoney(e.price) .. FG.TrustMark(self:PriceTrust(e.id, nil)))
             row.sel:SetShown(self.itemsSelected == e.id)
             row:Show()
         else
@@ -181,8 +181,9 @@ function FG:ItemsUpdatePanel()
     I.desc:SetText(desc or (GRAY .. "Loading the item description... (hover the item once if it stays empty)|r"))
 
     local price, tag = self:GetPrice(id)
+    local trust, listedNow = self:PriceTrust(id, nil)
     ValueRow(I, 1, "Auction price", price and (self.FormatMoney(price) .. " " .. GRAY .. "(" ..
-        (SOURCE_TEXT[tag] or "?") .. ")|r") or nil)
+        (SOURCE_TEXT[tag] or "?") .. ")|r" .. FG.TrustMark(trust)) or nil)
     local listed = self:ListedQuantity(id)
     ValueRow(I, 2, "Listed on the AH", listed and tostring(listed) or nil)
     local perDay, days = self:SoldPerDay(id)

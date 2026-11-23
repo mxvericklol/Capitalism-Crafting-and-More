@@ -20,6 +20,9 @@ local OPTIONS = {
     { key = "tooltipPrice", label = "Show the Auction House price in item tooltips",
       desc = "Adds a \"Capitalism! - price\" line to item tooltips, from your scan or Auctionator.",
       default = true },
+    { key = "hideThin",    label = "Hide items with unreliable prices",
+      desc = "Hides items whose Auction House price looks parked or manipulated (very few units listed, or a price far above what it costs to make). They are shown with a warning icon otherwise, and valued at the vendor price.",
+      default = false },
     { key = "lockPos",     label = "Lock the window position",
       desc = "Stops the window from being dragged by accident.",
       default = false },
@@ -107,6 +110,7 @@ function FG:BuildSettingsUI(f)
             FG.db[o.key] = btn:GetChecked() and true or false
             state:SetText(StateText(FG.db[o.key]))
             FG:ApplySettings()
+            if o.key == "hideThin" and FG.RefreshUI then FG:RefreshUI() end     -- the lists change at once
         end)
         S.opts[#S.opts + 1] = { key = o.key, check = cb, state = state }
         y = y - 40

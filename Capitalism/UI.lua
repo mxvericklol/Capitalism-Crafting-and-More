@@ -151,7 +151,7 @@ local function GatherView(key, dataKey, skillName, label)
             { label = "Skill", w = 44, sort = function(e) return e.skill end,
               text = function(e, ctx) return SkillText(e.skill, ctx.gather) end },
             { label = "Price", w = 100, sort = function(e) return e.price or 0 end,
-              text = function(e) return Money(e.price, e.snap) end },
+              text = function(e) return Money(e.price, e.snap) .. FG.TrustMark(e.trust) end },
             { label = "Listed", w = 56, sort = function(e) return e.listed or 0 end,
               text = function(e) return e.listed and tostring(e.listed) or (GRAY .. "-|r") end },
             { label = "Where", w = 180, sort = function(e) return FG:ZoneName(e.zones[1] or 0):lower() end, asc = true,
@@ -177,6 +177,10 @@ local function GatherView(key, dataKey, skillName, label)
     function v.tooltip(e)
         GameTooltip:AddLine(FG:ItemName(e.id), 1, 1, 1)
         GameTooltip:AddDoubleLine("Price:", Money(e.price, e.snap))
+        if e.trust then
+            GameTooltip:AddLine(FG.TrustText(e.trust, e.listed) or "", 1, 0.7, 0.2, true)
+            if e.rawPrice then GameTooltip:AddDoubleLine("Listed price:", Money(e.rawPrice)) end
+        end
         if e.listed then GameTooltip:AddDoubleLine("Listed on AH:", tostring(e.listed)) end
         GameTooltip:AddLine(" ")
         GameTooltip:AddLine("Where it comes from (drop chance per node):", 1, 0.82, 0)
@@ -232,6 +236,9 @@ local function ReagentTooltip(e, vendorMode)
         GameTooltip:AddDoubleLine("AH price" .. (r[5] > 1 and (" x" .. r[5]) or "") .. ":",
             Money(e.ahUnit and e.ahUnit * r[5] or nil, e.snap))
         GameTooltip:AddDoubleLine("After AH cut:", Money(e.sell))
+        if e.trust then
+            GameTooltip:AddLine(FG.TrustText(e.trust, e.listed), 1, 0.7, 0.2, true)
+        end
         GameTooltip:AddDoubleLine("Profit:", Signed(e.profit))
         if e.perDay then
             GameTooltip:AddLine(string.format("About %s sold per day (estimated from your scans)", FG.FormatPerDay(e.perDay)), 0.6, 0.6, 0.6)
@@ -299,7 +306,7 @@ local function CraftView(profCode)
             { label = "Cost",   w = 86, sort = function(e) return e.cost end,
               text = function(e) return Money(e.cost) end },
             { label = "Sells",  w = 86, sort = function(e) return e.sell or 0 end,
-              text = function(e) return Money(e.sell, e.snap) end },
+              text = function(e) return Money(e.sell, e.snap) .. FG.TrustMark(e.trust) end },
             { label = "Profit", w = 90, sort = function(e) return e.profit or -1e12 end,
               text = function(e) return Signed(e.profit, e.snap) end },
             { label = "Margin", w = 50, sort = function(e) return e.margin or -1e12 end,
@@ -390,6 +397,7 @@ local function RecipesBuild(profFilter)
                             net = math.floor(price * (1 - FG.AH_CUT)),
                             perDay = FG:SoldPerDay(itemId),
                             listed = FG:ListedQuantity(itemId),
+                            trust = FG:PriceTrust(itemId, nil),
                         }
                     end
                 end
@@ -407,6 +415,7 @@ local function RecipesTooltip(e)
         0.8, 0.8, 0.8)
     GameTooltip:AddLine(" ")
     GameTooltip:AddDoubleLine("AH price:", Money(e.price, e.snap))
+    if e.trust then GameTooltip:AddLine(FG.TrustText(e.trust, e.listed), 1, 0.7, 0.2, true) end
     GameTooltip:AddDoubleLine("After AH cut:", Money(e.net, e.snap))
     if e.perDay then
         GameTooltip:AddDoubleLine("Estimated sold per day:", FG.FormatPerDay(e.perDay) .. " |cff999999(from your scans)|r")
@@ -440,7 +449,7 @@ local function RecipesView(profCode)
             { label = "Source", w = 162, sort = function(e) return e.first and e.first[3]:lower() or "" end, asc = true,
               text = function(e) return e.first and FG.SourceBrief(e.first) or (GRAY .. "-|r") end },
             { label = "Price",  w = 92, sort = function(e) return e.price end,
-              text = function(e) return Money(e.price, e.snap) end },
+              text = function(e) return Money(e.price, e.snap) .. FG.TrustMark(e.trust) end },
             { label = "/day",   w = 48, sort = function(e) return e.perDay or 0 end,
               text = function(e) return e.perDay and FG.FormatPerDay(e.perDay) or (GRAY .. "-|r") end },
             { label = "Listed", w = 48, sort = function(e) return e.listed or 0 end,
@@ -1559,6 +1568,13 @@ function FG:RefreshUI()
     }
     for code, p in pairs(FG.PROF) do self.ctx.prof[code] = self:SkillRank(p.line) end
     self.base = self.currentView.build(self.db.ui, self.ctx) or {}
+    if self.db.hideThin then                                  -- Settings: hide items whose price is not a market price
+        local kept = {}
+        for _, e in ipairs(self.base) do
+            if not e.trust then kept[#kept + 1] = e end
+        end
+        self.base = kept
+    end
     self:ApplyView()
     self:UpdateList()
     self:UpdateStatus()

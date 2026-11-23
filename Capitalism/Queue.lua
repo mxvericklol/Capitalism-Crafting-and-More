@@ -128,7 +128,11 @@ function FG:QueueCompute()
             end
             local ahUnit, tag = self:GetPrice(r[4])
             if ahUnit then
-                out.sell = out.sell + ahUnit * row.made * (1 - self.AH_CUT)
+                if self:PriceTrust(r[4], nil) then
+                    out.sell = out.sell + (self:VendorSellPrice(r[4], r[6]) or 0) * row.made       -- not a market price
+                else
+                    out.sell = out.sell + ahUnit * row.made * (1 - self.AH_CUT)
+                end
                 if tag == "snap" then out.snap = true end
             end
             out.entries[#out.entries + 1] = row

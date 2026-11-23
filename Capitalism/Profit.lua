@@ -53,7 +53,7 @@ end
 function FG:ProfitUnitValue(id)
     local net = 0
     local ah = self:GetPrice(id)
-    if ah then net = ah * (1 - self.AH_CUT) end
+    if ah and not self:PriceTrust(id, nil) then net = ah * (1 - self.AH_CUT) end      -- a parked or manipulated price is not what loot sells for
     local _, _, _, _, _, _, _, _, _, _, sell = GetItemInfo(id)
     return math.max(net, sell or 0)
 end

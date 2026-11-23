@@ -166,11 +166,7 @@ function FG:LevelMarket(rec, unitCost)
     local price = self:GetPrice(item)
     if not price then return nil, 0 end
     local listed = self:ListedQuantity(item)
-    if listed then
-        if listed < AH_MIN_LISTED then return nil, 0 end
-        local vendor = self:VendorSellPrice(item, nil) or 0
-        if listed <= 10 and price > AH_SPIKE * math.max(unitCost or 0, vendor, 1) then return nil, 0 end
-    end
+    if self:PriceTrust(item, unitCost) then return nil, 0 end          -- thin or spiking: not a market (see Core.lua)
     local perDay = self.SoldPerDay and self:SoldPerDay(item)
     local k
     if perDay then k = math.ceil(perDay * AH_SELL_DAYS)

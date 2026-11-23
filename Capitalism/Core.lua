@@ -43,6 +43,7 @@ local defaults = {
     noDataPopup = true,       -- "needs Auction House data" popup
     lockPos = false,          -- lock the window position
     tooltipPrice = true,      -- show the Auction House price in item tooltips
+    hideThin = false,         -- hide items whose Auction House price looks parked or manipulated
     scale = 1.0,              -- window scale
     pos = nil,
     ui = {
@@ -292,6 +293,39 @@ function FG:ListedQuantity(id)
     return q
 end
 
+-- Is the Auction House price of an item a market price? Few units listed, or a price on few units that is far above what the
+-- item costs to make or the vendor pays, looks like a parked or manipulated listing.
+--   returns nil (trusted, or nothing to judge by), or "thin" / "spike", and the number of units listed
+-- unitCost: what one unit costs to make (optional). Only judged against the player's own scan, which knows the quantities.
+FG.TRUST_MIN_LISTED = 4      -- 3 or fewer units listed is not a market
+FG.TRUST_SPIKE = 25          -- on 10 units or fewer, a price over this many times the cost / vendor price is distrusted
+function FG:PriceTrust(id, unitCost)
+    local price, tag = self:GetPrice(id)
+    if not price or tag ~= "own" then return nil end
+    local listed = self:ListedQuantity(id)
+    if not listed then return nil end
+    if listed < self.TRUST_MIN_LISTED then return "thin", listed end
+    if listed <= 10 then
+        local vendor = self:VendorSellPrice(id, nil) or 0
+        if price > self.TRUST_SPIKE * math.max(unitCost or 0, vendor, 1) then return "spike", listed end
+    end
+    return nil, listed
+end
+
+-- a warning icon after a price that is not trusted
+local WARN = " |TInterface\\DialogFrame\\DialogAlertIcon:13:13|t"
+function FG.TrustMark(status)
+    return status and WARN or ""
+end
+
+function FG.TrustText(status, listed)
+    if status == "thin" then
+        return "Only " .. (listed or "a few") .. " listed: the price may be parked or manipulated, so profit uses the vendor price."
+    elseif status == "spike" then
+        return "The price on the " .. (listed or "few") .. " units listed is far above what this costs to make: it looks manipulated, so profit uses the vendor price."
+    end
+end
+
 -- Is there any auction data (your scan or Auctionator) to work with?
 function FG:HasLiveData()
     if self.db.scanTime then return true end
@@ -359,16 +393,20 @@ function FG:EvalRecipe(r)
     local itemId, yield = r[4], r[5]
     local ahUnit, ahTag = self:GetPrice(itemId)
     local sell, profit, margin
+    local vend = self:VendorSellPrice(itemId, r[6]) * yield
+    local trust
     if ahUnit then
         if ahTag == "snap" then usedSnap = true end
-        sell = ahUnit * yield * (1 - self.AH_CUT)
+        trust = self:PriceTrust(itemId, cost / math.max(yield, 1))
+        -- a price that is not a market price is not what the item will sell for: the vendor price is
+        sell = trust and vend or ahUnit * yield * (1 - self.AH_CUT)
         profit = sell - cost
         margin = cost > 0 and (profit / cost * 100) or 0
     end
-    local vend = self:VendorSellPrice(itemId, r[6]) * yield
     return {
         r = r, cost = cost, lines = lines, snap = usedSnap,
-        ahUnit = ahUnit, sell = sell, profit = profit, margin = margin,
+        ahUnit = ahUnit, sell = sell, profit = profit, margin = margin, trust = trust,
+        listed = ahUnit and self:ListedQuantity(itemId) or nil,
         vendor = vend, vprofit = vend - cost,
         vmargin = cost > 0 and ((vend - cost) / cost * 100) or 0,
         perDay = self:SoldPerDay(itemId),
@@ -381,10 +419,16 @@ end
 function FG:EvalMob(m)
     local ev, scarce, usedSnap = 0, 0, false
     local drops = {}
+    local anyTrust
     for _, d in ipairs(m[7]) do
         local p, tag = self:GetPrice(d[1])
         if p then
             if tag == "snap" then usedSnap = true end
+            local trust = self:PriceTrust(d[1], nil)
+            if trust then                                   -- a parked or manipulated price: the vendor price is what it is worth
+                anyTrust = trust
+                p = self:VendorSellPrice(d[1], nil) or 0
+            end
             local v = d[2] * d[3] * p * (1 - self.AH_CUT)
             ev = ev + v
             if self.SCARCE[d[1]] then scarce = scarce + v end
@@ -395,7 +439,7 @@ function FG:EvalMob(m)
     local isDungeon = false
     for _, z in ipairs(m[4]) do if D.instances[z] then isDungeon = true end end
     return {
-        m = m, ev = ev, scarce = scarce, snap = usedSnap, drops = drops,
+        m = m, ev = ev, scarce = scarce, snap = usedSnap, drops = drops, trust = anyTrust,
         skill = FG.SkinSkillFor(m[3]), dungeon = isDungeon, elite = (m[5] == 1 or m[5] == 2),
     }
 end
@@ -420,8 +464,17 @@ function FG:EvalGather(entry)
         end
     end
     local price, tag = self:GetPrice(id)
+    local trust, rawPrice
+    if price then
+        trust = self:PriceTrust(id, nil)
+        if trust then
+            rawPrice = price
+            local vendor = self:VendorSellPrice(id, nil) or 0
+            if vendor > 0 then price = vendor end           -- ranked by what it is really worth, flagged in the list
+        end
+    end
     return {
-        id = id, objs = sorted, price = price, tag = tag, snap = (tag == "snap"),
+        id = id, objs = sorted, price = price, tag = tag, snap = (tag == "snap"), trust = trust, rawPrice = rawPrice,
         skill = minSkill or 0, bonus = (best and best[4] < 0.5) or false,
         zones = zones, listed = self:ListedQuantity(id),
     }

@@ -8,7 +8,12 @@ local function AddPrice(tooltip, id)
     if tooltip.GetName and tooltip:GetName() == SCAN_TIP then return end
     local price = FG:GetPrice(id)
     if not price or price <= 0 then return end
-    tooltip:AddLine("|cffffd100Capitalism!|r - " .. FG.FormatMoney(price))
+    local trust, listed = FG:PriceTrust(id, nil)
+    if trust then
+        tooltip:AddLine("|cffffd100Capitalism!|r - " .. FG.FormatMoney(price) .. " |cffff9933(only " .. (listed or "a few") .. " listed - may be manipulated)|r")
+    else
+        tooltip:AddLine("|cffffd100Capitalism!|r - " .. FG.FormatMoney(price))
+    end
 end
 
 local hooked = false
