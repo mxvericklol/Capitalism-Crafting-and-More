@@ -199,20 +199,34 @@ function FG:PlanTravel(dest)
         table.insert(path, 1, { node = all[v], how = via[v], from = all[prev[v]], secs = dist[v] - dist[prev[v]] })
         v = prev[v]
     end
+    -- the legs, as short instructions: walking to a flight master or a dock and then using it is one leg ("Fly from Ironforge to
+    -- Southshore", "Take the boat from Southshore to Auberdine"), and the arrow points at the flight master or the dock
     local legs = {}
-    for _, p in ipairs(path) do
-        local n, from = p.node, p.from
-        if p.how == "walk" then
-            local text
-            if n.kind == "dest" then text = "Walk to " .. n.label
-            elseif HOP_SECONDS[n.kind] then text = ("Walk to the %s (%s) for the %s to %s"):format(n.kind == "zeppelin" and "tower" or "dock", n.label, DOCK_NAMES[n.kind], n.to)
-            elseif n.kind == "flight" then text = ("Walk to the flight master %s in %s"):format(n.master or "?", n.label)
-            else text = "Walk" end
-            legs[#legs + 1] = { kind = "walk", target = n, text = text, secs = p.secs }
-        elseif HOP_SECONDS[p.how] then
-            legs[#legs + 1] = { kind = p.how, target = from, text = ("Take the %s to %s"):format(DOCK_NAMES[p.how], from.to or "?"), secs = p.secs }
-        elseif p.how == "fly" then
-            legs[#legs + 1] = { kind = "fly", target = from, text = ("Fly to %s"):format(n.label), secs = p.secs }
+    local i = 1
+    while i <= #path do
+        local p = path[i]
+        local n, nextp = p.node, path[i + 1]
+        if p.how == "walk" and n.kind == "flight" and nextp and nextp.how == "fly" then
+            legs[#legs + 1] = { kind = "fly", target = n, secs = p.secs + nextp.secs, toLabel = nextp.node.label,
+                text = ("Fly from %s to %s"):format(n.label, nextp.node.label) }
+            i = i + 2
+        elseif p.how == "walk" and HOP_SECONDS[n.kind] and nextp and nextp.how == n.kind then
+            legs[#legs + 1] = { kind = n.kind, target = n, secs = p.secs + nextp.secs, toLabel = n.to,
+                text = ("Take the %s from %s to %s"):format(DOCK_NAMES[n.kind], n.from, n.to) }
+            i = i + 2
+        elseif p.how == "walk" then
+            legs[#legs + 1] = { kind = "walk", target = n, secs = p.secs, text = n.kind == "dest" and ("Walk to " .. n.label) or ("Walk to " .. n.label) }
+            i = i + 1
+        elseif p.how == "fly" then                                   -- already at the flight master
+            legs[#legs + 1] = { kind = "fly", target = p.from, secs = p.secs, toLabel = n.label,
+                text = ("Fly from %s to %s"):format(p.from.label, n.label) }
+            i = i + 1
+        elseif HOP_SECONDS[p.how] then                               -- already at the dock
+            legs[#legs + 1] = { kind = p.how, target = p.from, secs = p.secs, toLabel = p.from.to,
+                text = ("Take the %s from %s to %s"):format(DOCK_NAMES[p.how], p.from.from, p.from.to) }
+            i = i + 1
+        else
+            i = i + 1
         end
     end
     local total = dist[2]

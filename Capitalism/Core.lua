@@ -553,6 +553,12 @@ SlashCmdList["CAPITALISM"] = function(msg)
         else
             FG:Print("No route is being followed. Open the Professions tab and press Follow.")
         end
+    elseif msg == "flights" then
+        local k = FG.db.flightKnown and FG.db.flightKnown[(UnitGUID and UnitGUID("player")) or "player"] or {}
+        local names = {}
+        for name in pairs(k) do names[#names + 1] = name end
+        table.sort(names)
+        FG:Print(("Flight points learned from your flight map: %d%s"):format(#names, #names > 0 and (": " .. table.concat(names, ", ")) or ". Open a flight map (talk to a flight master) to teach the addon."))
     elseif msg:find("^npc") then
         -- /cap npc <npc id>: where we and QuestieDB (if installed) place an NPC - for checking the data
         local id = tonumber(msg:match("(%d+)"))

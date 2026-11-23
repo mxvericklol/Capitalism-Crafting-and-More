@@ -352,7 +352,7 @@ local function Build()
     -- the GPS arrow panel, above the banner
     -- (its own frame: it also shows when you only look for an NPC with "Show Location", with no route running)
     local n = CreateFrame("Frame", "CapitalismNavPanel", UIParent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    n:SetSize(360, 60)
+    n:SetSize(430, 60)
     n:SetFrameStrata("MEDIUM")
     n:SetPoint("TOP", UIParent, "TOP", 0, -110)
     n:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
@@ -541,6 +541,10 @@ function FG:NavUpdate()
     n.name:SetText(color .. leg.text .. "|r")
     local yards = east and math.sqrt(east * east + south * south)
     local total = nav.total and (" |cff9a9a9a(total about " .. self.NavDuration(nav.total) .. ")|r") or ""
+    local where
+    if leg.kind == "fly" then where = "the flight master " .. (leg.target.master or "")
+    elseif leg.kind == "zeppelin" then where = "the tower"
+    elseif leg.kind == "ship" or leg.kind == "ferry" then where = "the dock" end
     if leg.kind == "walk" then
         if leg.target.kind == "dest" and yards and yards < 10 then
             n.arrow:SetVertexColor(0.35, 1, 0.35)
@@ -549,10 +553,10 @@ function FG:NavUpdate()
             return
         end
         n.info:SetText(yards and ("%d yards  -  about %s%s"):format(math.floor(yards + 0.5), self.NavDuration(self.NavSeconds(yards)), total) or "")
-    elseif leg.kind == "fly" then
-        n.info:SetText(("Talk to the flight master  -  about %s%s"):format(self.NavDuration(leg.secs), total))
+    elseif yards and yards < 40 then
+        n.info:SetText(("|cff40e040You are at %s.|r  About %s%s"):format(where, self.NavDuration(leg.secs), total))
     else
-        n.info:SetText(("Wait for it at the %s  -  about %s%s"):format(leg.kind == "zeppelin" and "tower" or "dock", self.NavDuration(leg.secs), total))
+        n.info:SetText(("To %s%s%s"):format(where, yards and (("  -  %d yards"):format(math.floor(yards + 0.5))) or "", total))
     end
     local nextLeg = nav.legs and nav.legs[2]
     n.then_:SetText(nextLeg and ("|cff8a8a8aThen: " .. nextLeg.text .. "|r") or "")

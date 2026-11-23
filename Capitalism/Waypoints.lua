@@ -28,7 +28,7 @@ end
 
 FG.PlayerMapID = PlayerMap
 
--- places the game's map waypoint (and TomTom's arrow when TomTom is installed); true on success
+-- places the game's map waypoint; true on success
 function FG:SetWaypoint(mapID, x, y, title)
     if not (mapID and x and y) then return false end
     local done = false
@@ -45,13 +45,6 @@ function FG:SetWaypoint(mapID, x, y, title)
             end)
             done = ok
         end
-    end
-    if TomTom and TomTom.AddWaypoint then
-        pcall(function()
-            if FG.tomtomUid and TomTom.RemoveWaypoint then TomTom:RemoveWaypoint(FG.tomtomUid) end
-            FG.tomtomUid = TomTom:AddWaypoint(mapID, x / 100, y / 100, { title = title or "Capitalism!", persistent = false, minimap = true, world = true })
-        end)
-        done = true
     end
     return done
 end
