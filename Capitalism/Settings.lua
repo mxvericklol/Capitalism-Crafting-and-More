@@ -90,7 +90,7 @@ function FG:BuildSettingsUI(f)
     sub:SetPoint("LEFT", head, "RIGHT", 12, -2)
     sub:SetText(GRAY .. "Saved automatically and kept between sessions.|r")
 
-    local y = -110
+    local y = -104
     for _, o in ipairs(OPTIONS) do
         local cb = CreateFrame("CheckButton", nil, c, "UICheckButtonTemplate")
         cb:SetSize(26, 26)
@@ -113,7 +113,7 @@ function FG:BuildSettingsUI(f)
             if o.key == "hideThin" and FG.RefreshUI then FG:RefreshUI() end     -- the lists change at once
         end)
         S.opts[#S.opts + 1] = { key = o.key, check = cb, state = state }
-        y = y - 40
+        y = y - 34
     end
 
     -- window scale
@@ -149,7 +149,7 @@ function FG:BuildSettingsUI(f)
         end
     end)
     S.slider = sl
-    y = y - 50
+    y = y - 46
 
     -- price source and window position
     local srcLabel = c:CreateFontString(nil, "OVERLAY", "GameFontNormal")
@@ -168,7 +168,7 @@ function FG:BuildSettingsUI(f)
         FG:RefreshUI()
     end)
     S.sourceBtn = sb
-    y = y - 32
+    y = y - 28
 
     local posLabel = c:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     posLabel:SetPoint("TOPLEFT", c, "TOPLEFT", 60, y - 3)
@@ -182,7 +182,7 @@ function FG:BuildSettingsUI(f)
     pb:SetPoint("TOPRIGHT", c, "TOPRIGHT", -30, y + 2)
     pb:SetText("Reset position")
     pb:SetScript("OnClick", function() FG:ResetPosition(); FG:Print("Window position reset.") end)
-    y = y - 32
+    y = y - 28
 
     local db = CreateFrame("Button", nil, c, "UIPanelButtonTemplate")
     db:SetSize(150, 22)
