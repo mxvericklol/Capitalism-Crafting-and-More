@@ -18,6 +18,8 @@ FG.levelIndex = FG.levelIndex or {}
 local recsByProf = {}
 
 -- skill line ids so the planner can start at the player's current skill
+local MIN_CHANCE = 0.35      -- skill-up chance below which a recipe is a last resort
+local CRAFT_EFFORT = 15      -- copper of "effort" per craft, so a nearly free recipe is not spammed
 local LINES = { alchemy = 171, blacksmithing = 164, cooking = 185, enchanting = 333, engineering = 202,
                 ["first-aid"] = 129, leatherworking = 165, mining = 186, tailoring = 197 }
 
@@ -101,12 +103,12 @@ function FG:LevelPlan(key, from, to, opts)
 
     local steps, gaps = {}, {}
     local cur
-    local function pick(list, s)
+    local function pick(list, s, floor)
         local best, bestKey, bestChance
         for _, rec in ipairs(list) do
             local ch = FG.LevelChance(rec, s)
-            if ch > 0 then
-                local key2 = rec.net / ch
+            if ch >= floor and ch > 0 then
+                local key2 = (rec.net + CRAFT_EFFORT) / ch
                 if ch < 1 then key2 = key2 * YELLOW_PENALTY end
                 key2 = key2 + (1 - ch) * 0.001                   -- ties: prefer the surer recipe
                 if not bestKey or key2 < bestKey then best, bestKey, bestChance = rec, key2, ch end
@@ -116,8 +118,12 @@ function FG:LevelPlan(key, from, to, opts)
     end
     for s = from, to - 1 do
         -- recipes whose materials all have a price come first; the others only fill levels nothing else covers
-        local best, bestChance = pick(usable, s)
-        if not best then best, bestChance = pick(partial, s) end
+        -- a recipe is only used while it still raises the skill reasonably often (otherwise a very cheap recipe
+        -- would be crafted hundreds of times); below that chance it is a last resort
+        local best, bestChance = pick(usable, s, MIN_CHANCE)
+        if not best then best, bestChance = pick(partial, s, MIN_CHANCE) end
+        if not best then best, bestChance = pick(usable, s, 0) end
+        if not best then best, bestChance = pick(partial, s, 0) end
         if best then
             if cur and cur.rec == best then
                 cur.s1 = s + 1
