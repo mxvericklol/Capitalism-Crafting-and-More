@@ -99,6 +99,17 @@ function FG:LevelUpdateList()
             row:Hide()
         end
     end
+    if #steps == 0 then
+        local from = plan and plan.from or 1
+        local to = plan and plan.to or 300
+        if from >= 300 then
+            U.noSteps:SetText("You're already level 300. Congrats!")
+        elseif from >= to then
+            U.noSteps:SetText("Set the second number higher than the first.")
+        else
+            U.noSteps:SetText("No recipes found for this range.")
+        end
+    end
     U.noSteps:SetShown(#steps == 0)
 end
 
@@ -412,7 +423,7 @@ function FG:BuildLevelUI(f)
     U.noSteps:SetPoint("TOPLEFT", c, "TOPLEFT", 26, -196)
     U.noSteps:SetWidth(210)
     U.noSteps:SetJustifyH("LEFT")
-    U.noSteps:SetText("Nothing to plan: this skill range is already covered, or no recipe has a known price yet. Run a Full Scan in the Auction House or change the range.")
+    U.noSteps:SetText("")
     U.noSteps:Hide()
 
     ---------------------------------------------------------------- right
