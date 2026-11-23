@@ -140,7 +140,7 @@ function FG:LevelPlan(key, from, to, opts)
         end
     end
 
-    local total, crafts = 0, 0
+    local total, crafts, vendorTotal, ahTotal = 0, 0, 0, 0
     for _, st in ipairs(steps) do
         if not st.gap then
             st.crafts = math.ceil(st.expected - 1e-9)
@@ -149,9 +149,25 @@ function FG:LevelPlan(key, from, to, opts)
             st.color1 = FG.LevelColor(st.rec, st.s1 - 1)
             total = total + st.cost
             crafts = crafts + st.crafts
+            -- what the finished items sell for: to a vendor, or on the Auction House after the cut
+            -- (items without an Auction House price are counted at their vendor price)
+            local rec = st.rec
+            local made = st.expected * rec.yield
+            local v, a = 0, nil
+            if rec.product and rec.product > 0 then
+                v = (self:VendorSellPrice(rec.product, nil) or 0) * made
+                local ah = self:GetPrice(rec.product)
+                if ah then a = ah * made * (1 - self.AH_CUT) end
+            end
+            st.vendorValue = v
+            st.ahValue = a or v
+            st.ahPriced = a ~= nil
+            vendorTotal = vendorTotal + st.vendorValue
+            ahTotal = ahTotal + st.ahValue
         end
     end
-    return { steps = steps, gaps = gaps, total = total, crafts = crafts, from = from, to = to }
+    return { steps = steps, gaps = gaps, total = total, crafts = crafts, from = from, to = to,
+             vendorValue = vendorTotal, ahValue = ahTotal }
 end
 
 -- materials of one step (or of the whole plan when step is nil): { {id, qty}, ... }

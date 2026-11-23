@@ -186,6 +186,25 @@ function FG:LevelUpdatePanel()
     end
     U.more:SetText(#lines > MAT_ROWS and (GRAY .. "scroll with the mouse wheel for more|r") or "")
     U.totals:SetText(string.format("Materials: %s    Still to buy: %s", Money(total), Money(totalBuy)))
+    -- what the crafted items sell for, and the cost once they are sold
+    local vendorV, ahV, matCost
+    if st.whole then
+        vendorV, ahV, matCost = plan and plan.vendorValue or 0, plan and plan.ahValue or 0, plan and plan.total or 0
+    elseif step and not step.gap then
+        vendorV, ahV, matCost = step.vendorValue or 0, step.ahValue or 0, step.cost
+    end
+    local function After(cost, back)
+        local net = cost - back
+        if net >= 0 then return "cost " .. Money(net) end
+        return "|cff40e040profit " .. Money(-net) .. "|r"
+    end
+    if matCost then
+        U.sellV:SetText(string.format("Sell to vendor: %s   >   %s", Money(vendorV), After(matCost, vendorV)))
+        U.sellA:SetText(string.format("Sell on the AH (-5%%): %s   >   %s", Money(ahV), After(matCost, ahV)))
+    else
+        U.sellV:SetText("")
+        U.sellA:SetText("")
+    end
     U.btnStep:SetText(st.whole and "Whole path" or "This step")
     U.modeBtn:SetText(st.whole and "Show one step" or "Show whole path")
     if step and not step.gap then U.addStep:Enable() else U.addStep:Disable() end
@@ -523,9 +542,20 @@ function FG:BuildLevelUI(f)
     U.totals:SetWidth(PANEL_W)
     U.totals:SetJustifyH("LEFT")
 
+    U.sellV = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    U.sellV:SetPoint("TOPLEFT", c, "TOPLEFT", PANEL_X, sepY - 22)
+    U.sellV:SetWidth(PANEL_W)
+    U.sellV:SetJustifyH("LEFT")
+    U.sellV:SetWordWrap(false)
+    U.sellA = c:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    U.sellA:SetPoint("TOPLEFT", c, "TOPLEFT", PANEL_X, sepY - 38)
+    U.sellA:SetWidth(PANEL_W)
+    U.sellA:SetJustifyH("LEFT")
+    U.sellA:SetWordWrap(false)
+
     U.addStep = CreateFrame("Button", nil, c, "UIPanelButtonTemplate")
     U.addStep:SetSize(150, 22)
-    U.addStep:SetPoint("TOPLEFT", c, "TOPLEFT", PANEL_X, sepY - 28)
+    U.addStep:SetPoint("TOPLEFT", c, "TOPLEFT", PANEL_X, sepY - 60)
     U.addStep:SetText("Add step to queue")
     U.addStep:SetScript("OnClick", function()
         local st = State()
@@ -538,7 +568,7 @@ function FG:BuildLevelUI(f)
     end)
     U.addAll = CreateFrame("Button", nil, c, "UIPanelButtonTemplate")
     U.addAll:SetSize(180, 22)
-    U.addAll:SetPoint("TOPLEFT", c, "TOPLEFT", PANEL_X + PANEL_W - 180, sepY - 28)
+    U.addAll:SetPoint("TOPLEFT", c, "TOPLEFT", PANEL_X + PANEL_W - 180, sepY - 60)
     U.addAll:SetText("Add whole path to queue")
     U.addAll:SetScript("OnClick", function()
         local plan = FG.levelPlan
