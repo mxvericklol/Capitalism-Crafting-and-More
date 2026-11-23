@@ -4,7 +4,7 @@
 ## Author: Capitalism
 ## Version: 2.2.0
 ## SavedVariables: CapitalismDB, ForeverGoldDB
-## OptionalDeps: Auctionator
+## OptionalDeps: Auctionator, QuestieDB, TomTom
 ## IconTexture: Interface\Icons\INV_Misc_Coin_01
 
 Data_Core.lua

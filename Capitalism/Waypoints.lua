@@ -53,10 +53,35 @@ function FG:SetWaypoint(mapID, x, y, title)
     return done
 end
 
--- the known spots of an NPC as { mapID, zoneName, x, y }, the one nearest the player (same continent first) first
+-- Spots from the QuestieDB addon when it is installed (optional): its NPC database is the same kind of data, built and corrected by
+-- the Questie team, and it covers many NPCs we have no coordinates for (drop mobs, quest givers...). We only read it through its
+-- public API at run time; nothing of it is copied into this addon.
+-- returns { { zoneId, 0, x, y }, ... } (x, y in percent of the zone map), or nil
+function FG:QuestieSpots(npcId)
+    local db = rawget(_G, "NpcDB")
+    if not (db and db.spawns) then return nil end
+    local ok, spawns = pcall(db.spawns, npcId)
+    if not (ok and type(spawns) == "table") then return nil end
+    local out = {}
+    for zone, list in pairs(spawns) do
+        if type(list) == "table" and #list > 0 then
+            local sx, sy, n = 0, 0, 0
+            for _, p in ipairs(list) do
+                if type(p) == "table" and tonumber(p[1]) and tonumber(p[2]) then sx, sy, n = sx + p[1], sy + p[2], n + 1 end
+            end
+            if n > 0 then out[#out + 1] = { zone, 0, math.floor(sx / n * 10 + 0.5) / 10, math.floor(sy / n * 10 + 0.5) / 10 } end
+        end
+    end
+    return #out > 0 and out or nil
+end
+
+-- the known spots of an NPC as { mapID, zoneName, x, y }, the one nearest the player (same continent first) first.
+-- Our own data comes first; QuestieDB fills in the NPCs we do not have.
 function FG:NPCSpots(npcId)
     local list = {}
-    for _, sp in ipairs(D.npcSpots and D.npcSpots[npcId] or {}) do
+    local source = D.npcSpots and D.npcSpots[npcId]
+    if not (source and #source > 0) then source = self:QuestieSpots(npcId) or {} end
+    for _, sp in ipairs(source) do
         local mapID, name = self:MapIDForZone(sp[1])
         if not mapID and sp[2] and sp[2] > 0 then mapID = sp[2] end       -- Wowhead's own map id when the name did not match
         if mapID then list[#list + 1] = { mapID = mapID, zone = name or self:ZoneName(sp[1]), x = sp[3], y = sp[4] } end

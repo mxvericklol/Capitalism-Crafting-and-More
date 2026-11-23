@@ -546,6 +546,21 @@ SlashCmdList["CAPITALISM"] = function(msg)
         for _, l in ipairs(lines) do print("  " .. tostring(l)) end
         local tools = FG.ParseTools and FG.ParseTools(lines) or {}
         FG:Print("Tools read: " .. (#tools > 0 and table.concat(tools, ", ") or "none"))
+    elseif msg:find("^npc") then
+        -- /cap npc <npc id>: where we and QuestieDB (if installed) place an NPC - for checking the data
+        local id = tonumber(msg:match("(%d+)"))
+        if not id then FG:Print("Use /cap npc <npc id>, for example /cap npc 11557"); return end
+        local function Show(label, list)
+            if not list or #list == 0 then FG:Print("  " .. label .. ": no coordinates"); return end
+            for _, sp in ipairs(list) do
+                FG:Print(("  %s: %s (%s)  %.1f, %.1f"):format(label, FG:ZoneName(sp[1]) or "?", tostring(sp[1]), sp[3], sp[4]))
+            end
+        end
+        local nm = rawget(_G, "NpcDB") and NpcDB.name and NpcDB.name(id)
+        FG:Print("NPC " .. id .. (nm and (" - " .. nm) or "") .. ":")
+        Show("Capitalism!", D.npcSpots and D.npcSpots[id])
+        Show("QuestieDB", FG.QuestieSpots and FG:QuestieSpots(id))
+        if not rawget(_G, "NpcDB") then FG:Print("  (QuestieDB is not installed or not loaded)") end
     elseif msg:find("^model") then
         local nums = {}
         for n in msg:gmatch("%-?[%d%.]+") do nums[#nums + 1] = tonumber(n) end
