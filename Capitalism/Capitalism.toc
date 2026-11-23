@@ -40,3 +40,6 @@ Routes.lua
 Banner.lua
 Source.lua
 UI.lua
+Modern\Theme.lua
+Modern\Window.lua
+Modern\Setup.lua

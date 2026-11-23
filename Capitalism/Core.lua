@@ -584,6 +584,8 @@ SlashCmdList["CAPITALISM"] = function(msg)
         if FG.ApplyPortraitCamera then FG:ApplyPortraitCamera() end
         FG:Print(("Portrait camera: distance %s, x %s, y %s, z %s  (/cap model alone resets it)"):format(
             tostring(c.scale or 1.55), tostring(c.x or 0), tostring(c.y or 0), tostring(c.z or 0)))
+    elseif msg == "setup" or msg == "style" then
+        if FG.ShowSetup then FG:ShowSetup() end
     elseif msg == "reset" then
         FG.db.pos = nil
         if FG.ResetPosition then FG:ResetPosition() end

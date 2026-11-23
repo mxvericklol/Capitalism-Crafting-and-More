@@ -195,5 +195,11 @@ function FG:BuildSettingsUI(f)
         FG:SettingsRefresh()
     end)
 
+    local sb2 = CreateFrame("Button", nil, c, "UIPanelButtonTemplate")
+    sb2:SetSize(170, 22)
+    sb2:SetPoint("LEFT", db, "RIGHT", 10, 0)
+    sb2:SetText("Choose GUI style")
+    sb2:SetScript("OnClick", function() if FG.ShowSetup then FG:ShowSetup() end end)
+
     self:ApplySettings()
 end

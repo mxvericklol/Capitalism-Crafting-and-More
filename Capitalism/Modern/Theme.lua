@@ -1,0 +1,259 @@
+-- Capitalism!: the Modern GUI - theme and widgets.
+-- The Modern GUI is a second, separate interface (this folder). It reads the same planner, price and route code as the Classic GUI and
+-- never changes it. Everything here is flat panels with 1 pixel borders, the game's own icons, and small animations.
+local ADDON, FG = ...
+local M = FG.M or {}
+FG.M = M
+
+M.C = {
+    bg = { 0.078, 0.086, 0.118 }, rail = { 0.055, 0.063, 0.086 }, panel = { 0.102, 0.114, 0.161 }, panel2 = { 0.14, 0.155, 0.215 },
+    track = { 0.047, 0.055, 0.078 }, border = { 0.165, 0.18, 0.247 }, frame = { 0.33, 0.27, 0.11 },
+    gold = { 0.949, 0.757, 0.306 }, goldDark = { 0.14, 0.11, 0.02 }, goldBg = { 0.14, 0.12, 0.07 },
+    text = { 0.91, 0.9, 0.86 }, mute = { 0.55, 0.565, 0.627 }, dim = { 0.4, 0.41, 0.47 },
+    green = { 0.298, 0.816, 0.541 }, red = { 0.93, 0.36, 0.33 }, blue = { 0.35, 0.66, 1 },
+}
+
+function M.RGB(key)
+    local c = type(key) == "table" and key or M.C[key] or M.C.text
+    return c[1], c[2], c[3]
+end
+
+M.FONT = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
+
+-- a font string: size in pixels, colour name or { r, g, b }
+function M.Text(parent, size, color, justify, layer)
+    local fs = parent:CreateFontString(nil, layer or "OVERLAY")
+    fs:SetFont(M.FONT, size, "")
+    fs:SetTextColor(M.RGB(color or "text"))
+    fs:SetJustifyH(justify or "LEFT")
+    fs:SetWordWrap(false)
+    return fs
+end
+
+local FLAT = {
+    bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1,
+}
+
+-- a flat panel with a 1 pixel border
+function M.Panel(parent, fill, border)
+    local f = CreateFrame("Frame", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    f:SetBackdrop(FLAT)
+    f:SetBackdropColor(M.RGB(fill or "panel"))
+    f:SetBackdropBorderColor(M.RGB(border or "border"))
+    return f
+end
+
+function M.Paint(f, fill, border)
+    if fill then f:SetBackdropColor(M.RGB(fill)) end
+    if border then f:SetBackdropBorderColor(M.RGB(border)) end
+end
+
+---------------------------------------------------------------------------
+-- Animation: one driver frame runs every active animation until it says it is done
+---------------------------------------------------------------------------
+local tickers = {}
+local driver = CreateFrame("Frame")
+driver:Hide()
+driver:SetScript("OnUpdate", function(_, dt)
+    for i = #tickers, 1, -1 do
+        if tickers[i](dt) then table.remove(tickers, i) end
+    end
+    if #tickers == 0 then driver:Hide() end
+end)
+function M.Animate(fn)
+    tickers[#tickers + 1] = fn
+    driver:Show()
+end
+
+local function Clamp(v) if v < 0 then return 0 elseif v > 1 then return 1 end return v end
+
+---------------------------------------------------------------------------
+-- Progress bar: fills smoothly to a new value, with a soft shine moving across the filled part
+---------------------------------------------------------------------------
+function M.Bar(parent, w, h, color)
+    local b = M.Panel(parent, "track", "border")
+    b:SetSize(w, h)
+    b.inner = w - 2
+    b.cur, b.target = 0, 0
+    b.clip = CreateFrame("Frame", nil, b)
+    b.clip:SetPoint("TOPLEFT", b, "TOPLEFT", 1, -1)
+    b.clip:SetPoint("BOTTOMLEFT", b, "BOTTOMLEFT", 1, 1)
+    b.clip:SetWidth(0.001)
+    if b.clip.SetClipsChildren then b.clip:SetClipsChildren(true) end
+    b.fill = b.clip:CreateTexture(nil, "ARTWORK")
+    b.fill:SetAllPoints(b.clip)
+    b.fill:SetColorTexture(M.RGB(color or "gold"))
+    b.shine = b.clip:CreateTexture(nil, "OVERLAY")
+    b.shine:SetSize(26, h)
+    b.shine:SetColorTexture(1, 1, 1, 0.13)
+    b.phase = math.random()
+
+    local function Apply()
+        b.clip:SetWidth(math.max(0.001, b.cur * b.inner))
+        b.clip:SetShown(b.cur > 0.002)
+    end
+    function b:SetColor(color2) self.fill:SetColorTexture(M.RGB(color2)) end
+    function b:SetProgress(v, instant)
+        b.target = Clamp(v or 0)
+        if instant or not b:IsVisible() then
+            b.cur = b.target
+            Apply()
+            return
+        end
+        if b.animating then return end
+        b.animating = true
+        M.Animate(function(dt)
+            local diff = b.target - b.cur
+            if math.abs(diff) < 0.002 then
+                b.cur, b.animating = b.target, false
+                Apply()
+                return true
+            end
+            b.cur = b.cur + diff * math.min(1, dt * 5)
+            Apply()
+        end)
+    end
+    -- the shine: only while the bar is on screen and has something filled
+    b:SetScript("OnUpdate", function(s, dt)
+        if s.cur < 0.05 then s.shine:Hide() return end
+        s.shine:Show()
+        s.phase = (s.phase + dt * 0.35) % 1.6
+        local fw = s.cur * s.inner
+        s.shine:ClearAllPoints()
+        s.shine:SetPoint("LEFT", s.clip, "LEFT", (s.phase - 0.2) / 1.2 * fw - 13, 0)
+    end)
+    Apply()
+    return b
+end
+
+-- a number that counts up to its value
+function M.CountTo(fs, to, format, from)
+    local cur = from or 0
+    local f = format or "%d"
+    M.Animate(function(dt)
+        local diff = to - cur
+        if math.abs(diff) < 0.5 then fs:SetText(f:format(to)) return true end
+        cur = cur + diff * math.min(1, dt * 6)
+        fs:SetText(f:format(math.floor(cur + 0.5)))
+    end)
+end
+
+---------------------------------------------------------------------------
+-- Buttons
+---------------------------------------------------------------------------
+function M.Button(parent, text, w, h, primary)
+    local b = CreateFrame("Button", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    b:SetSize(w, h or 26)
+    b:SetBackdrop(FLAT)
+    b.primary = primary and true or false
+    b.label = M.Text(b, 12, primary and "goldDark" or "text", "CENTER")
+    b.label:SetPoint("CENTER", 0, 0)
+    b.label:SetText(text or "")
+    local function Paint(state)
+        if not b:IsEnabled() then
+            b:SetBackdropColor(0.09, 0.1, 0.14, 1); b:SetBackdropBorderColor(M.RGB("border"))
+            b.label:SetTextColor(M.RGB("dim"))
+            return
+        end
+        if b.primary then
+            local k = state == "down" and 0.85 or (state == "hover" and 1.08 or 1)
+            local r, g, bl = M.RGB("gold")
+            b:SetBackdropColor(math.min(1, r * k), math.min(1, g * k), math.min(1, bl * k), 1)
+            b:SetBackdropBorderColor(r, g, bl)
+            b.label:SetTextColor(M.RGB("goldDark"))
+        else
+            if state == "hover" then b:SetBackdropColor(0.18, 0.2, 0.28, 1); b:SetBackdropBorderColor(M.RGB("gold"))
+            elseif state == "down" then b:SetBackdropColor(0.1, 0.11, 0.16, 1); b:SetBackdropBorderColor(M.RGB("gold"))
+            else b:SetBackdropColor(M.RGB("panel2")); b:SetBackdropBorderColor(M.RGB("border")) end
+            b.label:SetTextColor(M.RGB("text"))
+        end
+    end
+    b.Paint = Paint
+    b:SetScript("OnEnter", function(s) Paint("hover"); if s.tip then GameTooltip:SetOwner(s, "ANCHOR_BOTTOM"); GameTooltip:AddLine(s.tip, 1, 1, 1, true); GameTooltip:Show() end end)
+    b:SetScript("OnLeave", function() Paint("normal"); GameTooltip:Hide() end)
+    b:SetScript("OnMouseDown", function() Paint("down") end)
+    b:SetScript("OnMouseUp", function(s) Paint(s:IsMouseOver() and "hover" or "normal") end)
+    local setEnabled = b.SetEnabled
+    b.SetEnabled = function(s, on) setEnabled(s, on); Paint("normal") end
+    function b:SetLabel(t) self.label:SetText(t) end
+    Paint("normal")
+    return b
+end
+
+-- an icon (the game's own) in a bordered square
+function M.IconBox(parent, size, texture, accent)
+    local f = M.Panel(parent, "track", accent or "border")
+    f:SetSize(size, size)
+    f.tex = f:CreateTexture(nil, "ARTWORK")
+    f.tex:SetPoint("TOPLEFT", 2, -2)
+    f.tex:SetPoint("BOTTOMRIGHT", -2, 2)
+    f.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    if texture then f.tex:SetTexture(texture) end
+    function f:SetIcon(t) self.tex:SetTexture(t) end
+    function f:SetAccent(c) self:SetBackdropBorderColor(M.RGB(c)) end
+    return f
+end
+
+-- a small label chip
+function M.Chip(parent, text, color)
+    local c = M.Panel(parent, "panel2", "border")
+    c.text = M.Text(c, 11, color or "mute")
+    c.text:SetPoint("CENTER")
+    function c:SetLabel(t, col)
+        self.text:SetText(t)
+        if col then self.text:SetTextColor(M.RGB(col)) end
+        self:SetSize(self.text:GetStringWidth() + 16, 20)
+    end
+    c:SetLabel(text or "", color)
+    return c
+end
+
+-- an on/off switch
+function M.Switch(parent, get, set)
+    local s = CreateFrame("Button", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
+    s:SetSize(40, 20)
+    s:SetBackdrop(FLAT)
+    s.knob = s:CreateTexture(nil, "OVERLAY")
+    s.knob:SetSize(14, 14)
+    s.knob:SetColorTexture(1, 1, 1, 1)
+    function s:Refresh()
+        local on = get()
+        self.knob:ClearAllPoints()
+        self.knob:SetPoint(on and "RIGHT" or "LEFT", on and -3 or 3, 0)
+        if on then self:SetBackdropColor(M.RGB("gold")); self:SetBackdropBorderColor(M.RGB("gold"))
+        else self:SetBackdropColor(M.RGB("track")); self:SetBackdropBorderColor(M.RGB("border")) end
+        self.knob:SetVertexColor(on and 0.14 or 0.6, on and 0.11 or 0.62, on and 0.02 or 0.7)
+    end
+    s:SetScript("OnClick", function(self2) set(not get()); self2:Refresh() end)
+    s:Refresh()
+    return s
+end
+
+-- a segmented choice: options = { { key, label }, ... }
+function M.Segments(parent, options, get, set, width)
+    local f = CreateFrame("Frame", nil, parent)
+    local n = #options
+    local w = (width or 220) / n
+    f:SetSize(w * n, 26)
+    f.buttons = {}
+    local function Refresh()
+        for _, b in ipairs(f.buttons) do
+            local on = (get() == b.key)
+            b:SetBackdropColor(on and 0.16 or 0.09, on and 0.14 or 0.1, on and 0.07 or 0.14, 1)
+            b:SetBackdropBorderColor(on and M.C.gold[1] or M.C.border[1], on and M.C.gold[2] or M.C.border[2], on and M.C.gold[3] or M.C.border[3])
+            b.label:SetTextColor(M.RGB(on and "gold" or "mute"))
+        end
+    end
+    for i, o in ipairs(options) do
+        local b = M.Button(f, o[2], w, 26)
+        b:SetPoint("TOPLEFT", f, "TOPLEFT", (i - 1) * w, 0)
+        b.key = o[1]
+        b.Paint = function() end
+        b:SetScript("OnEnter", nil); b:SetScript("OnLeave", nil); b:SetScript("OnMouseDown", nil); b:SetScript("OnMouseUp", nil)
+        b:SetScript("OnClick", function() set(o[1]); Refresh() end)
+        f.buttons[i] = b
+    end
+    f.Refresh = Refresh
+    Refresh()
+    return f
+end
