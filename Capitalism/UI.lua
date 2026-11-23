@@ -50,6 +50,15 @@ end
 local Views = {}
 
 -- ---- Active gold: skinning ------------------------------------------------
+
+-- the dungeon icon WoW already has (falls back to a text tag when the client has no such icon)
+function FG.InstanceMark()
+    if C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo("Dungeon") then
+        return " |A:Dungeon:14:14|a"
+    end
+    return " |cff66ccff[Inst]|r"
+end
+
 local skinView = {
     key = "skin",
     icons = false,
@@ -61,7 +70,7 @@ local skinView = {
     },
     cols = {
         { label = "Mob",       w = 190, sort = function(e) return e.name:lower() end, asc = true,
-          text = function(e) return e.name .. (e.elite and " |cffff8800[Elite]|r" or "") .. (e.dungeon and " |cff66ccff[Inst]|r" or "") end },
+          text = function(e) return e.name .. (e.elite and " |cffff8800[Elite]|r" or "") .. (e.dungeon and FG.InstanceMark() or "") end },
         { label = "Lvl",       w = 42, sort = function(e) return e.m[3] end,
           text = function(e) return e.m[2] == e.m[3] and tostring(e.m[3]) or (e.m[2] .. "-" .. e.m[3]) end },
         { label = "Skill",     w = 42, sort = function(e) return e.skill end,
