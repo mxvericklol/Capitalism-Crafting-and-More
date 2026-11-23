@@ -165,13 +165,10 @@ function FG:LevelUpdatePanel()
         U.icon:SetTexture(icon)
         U.info:SetText(string.format("%sOrange to %d|r  %sYellow to %d|r  %sGreen to %d|r",
             COLOR_TEXT.orange, rec.Y - 1, COLOR_TEXT.yellow, rec.G - 1, COLOR_TEXT.green, rec.Z - 1))
-        local c0, c1 = math.floor(step.chance0 * 100 + 0.5), math.floor(step.chance1 * 100 + 0.5)
-        local odds = (step.color0 == step.color1 and c0 == c1)
-            and string.format("%s%s %d%%|r", COLOR_TEXT[step.color0], step.color0, c0)
-            or string.format("%s%s %d%%|r > %s%s %d%%|r", COLOR_TEXT[step.color0], step.color0, c0, COLOR_TEXT[step.color1], step.color1, c1)
-        local learn = (step.fee and step.fee > 0) and ("  |cffffd100Learn: " .. (step.feeEst and "~" or "") .. Money(step.fee) .. "|r") or ""
-        U.chance:SetText(string.format("Skill %d-%d: |cffffffff%d crafts|r  (%s)%s", step.s0, step.s1, step.crafts, odds, learn))
-        U.time:SetText("Crafting time: about " .. FG.FormatDuration(step.seconds or 0))
+        -- (the skill-up chance of a step is in its tooltip in the list; the colour thresholds are on the line above)
+        U.chance:SetText(string.format("Skill %d-%d: |cffffffff%d crafts|r", step.s0, step.s1, step.crafts))
+        local learn = (step.fee and step.fee > 0) and ("   |cffffd100Learn: " .. (step.feeEst and "~" or "") .. Money(step.fee) .. "|r") or ""
+        U.time:SetText("Crafting time: about " .. FG.FormatDuration(step.seconds or 0) .. learn)
         local need = {}
         for _, t in ipairs(rec.toolList or {}) do
             need[#need + 1] = (t.id and FG:ItemName(t.id)) or t.name or "?"
