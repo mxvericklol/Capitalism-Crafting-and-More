@@ -185,7 +185,7 @@ function FG:LevelUpdatePanel()
         end
     end
     U.more:SetText(#lines > MAT_ROWS and (GRAY .. "scroll with the mouse wheel for more|r") or "")
-    U.totals:SetText(string.format("Materials: %s    Still to buy: %s", Money(total), Money(totalBuy)))
+    U.totals:SetText("Materials: " .. Money(totalBuy))
     -- what the crafted items sell for, and the cost once they are sold
     local vendorV, ahV, matCost
     if st.whole then
@@ -195,12 +195,12 @@ function FG:LevelUpdatePanel()
     end
     local function After(cost, back)
         local net = cost - back
-        if net >= 0 then return "cost " .. Money(net) end
-        return "|cff40e040profit " .. Money(-net) .. "|r"
+        if net > 0 then return "|cffff4040" .. Money(net) .. "|r" end
+        return "|cff40e040" .. Money(-net) .. "|r"
     end
     if matCost then
-        U.sellV:SetText(string.format("Sell to vendor: %s   >   %s", Money(vendorV), After(matCost, vendorV)))
-        U.sellA:SetText(string.format("Sell on the AH: %s   >   %s", Money(ahV), After(matCost, ahV)))
+        U.sellV:SetText("Total Cost to Vendor: " .. After(totalBuy, vendorV))
+        U.sellA:SetText("Total Cost to AH: " .. After(totalBuy, ahV))
     else
         U.sellV:SetText("")
         U.sellA:SetText("")
@@ -301,7 +301,7 @@ function FG:BuildLevelUI(f)
     end
     Label("Skill", 26, -80)
     U.from = NumBox("CapitalismLevelFrom", 58, -76, "from")
-    Label("to", 104, -80)
+    Label("to", 98, -80)
     U.to = NumBox("CapitalismLevelTo", 120, -76, "to")
     local function Check(name, x, y, text, key, tip)
         local cb = CreateFrame("CheckButton", name, c, "UICheckButtonTemplate")
@@ -464,7 +464,7 @@ function FG:BuildLevelUI(f)
     Header("Materials", 22, 104)
     Header("Need", 128, 34, "CENTER")
     Header("Have", 164, 34, "CENTER")
-    Header("Still to buy", 200, 86, "RIGHT")
+    Header("Cost", 200, 86, "RIGHT")
 
     U.mats = {}
     for i = 1, MAT_ROWS do
