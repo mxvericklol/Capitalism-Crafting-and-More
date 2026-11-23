@@ -47,7 +47,7 @@ local function MakeTile(parent, x, y, w, h)
     t.label = t:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     t.label:SetPoint("TOPLEFT", t, "TOPLEFT", 8, -6)
     t.value = t:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
-    t.value:SetPoint("TOPLEFT", t, "TOPLEFT", 8, -21)
+    t.value:SetPoint("TOPLEFT", t, "TOPLEFT", 8, -19)
     t.value:SetWidth(w - 12)
     t.value:SetJustifyH("LEFT")
     t.value:SetWordWrap(false)
@@ -386,7 +386,7 @@ function FG:BuildProfitUI(f)
     clearBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
     U.clearBtn = clearBtn
 
-    local tw, th = (PANEL_W - 8) / 2, 48
+    local tw, th = (PANEL_W - 8) / 2, 54
     U.tiles = {
         MakeTile(R, PANEL_X, -102, tw, th),
         MakeTile(R, PANEL_X + tw + 8, -102, tw, th),
@@ -394,13 +394,13 @@ function FG:BuildProfitUI(f)
         MakeTile(R, PANEL_X + tw + 8, -102 - th - 6, tw, th),
     }
     U.chartTitle = R:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    U.chartTitle:SetPoint("TOPLEFT", R, "TOPLEFT", PANEL_X, -212)
-    U.chart = MakeChart(R, PANEL_X, -228, PANEL_W, 84, CHART_DAYS)
+    U.chartTitle:SetPoint("TOPLEFT", R, "TOPLEFT", PANEL_X, -224)
+    U.chart = MakeChart(R, PANEL_X, -240, PANEL_W, 84, CHART_DAYS)
     U.topTitle = R:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    U.topTitle:SetPoint("TOPLEFT", R, "TOPLEFT", PANEL_X, -334)
-    U.top = MakeTop(R, PANEL_X, -350, PANEL_W, 4)
+    U.topTitle:SetPoint("TOPLEFT", R, "TOPLEFT", PANEL_X, -346)
+    U.top = MakeTop(R, PANEL_X, -362, PANEL_W, 4)
     U.note = R:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    U.note:SetPoint("TOPLEFT", R, "TOPLEFT", PANEL_X, -440)
+    U.note:SetPoint("TOPLEFT", R, "TOPLEFT", PANEL_X, -452)
     U.note:SetWidth(PANEL_W)
     U.note:SetJustifyH("LEFT")
 
