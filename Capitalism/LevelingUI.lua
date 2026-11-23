@@ -4,7 +4,7 @@ local D = FG.Data
 
 local GRAY = "|cff9a9a9a"
 local GOLD = "|cffffd100"
-local ROWS, ROW_H = 12, 22
+local ROWS, ROW_H = 13, 22
 local MAT_ROWS = 7
 local PANEL_X, PANEL_W = 288, 354
 
@@ -130,16 +130,16 @@ function FG:LevelUpdatePanel()
 
     -- headline numbers
     if plan then
-        local text = string.format("%s: skill %d to %d   |   about %d crafts   |   %s",
+        local text = string.format("%s %d-%d  |  ~%d crafts  |  %s",
             ProfName(st.key), plan.from, plan.to, plan.crafts, Money(plan.total))
-        if #plan.gaps > 0 then text = text .. "   |cffff8040(" .. #plan.gaps .. " levels without a recipe)|r" end
+        if #plan.gaps > 0 then text = text .. "  |cffff8040(" .. #plan.gaps .. " gaps)|r" end
         U.summary:SetText(text)
     end
 
     if st.whole then
         U.title:SetText("Whole path")
         U.icon:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
-        U.info:SetText(GRAY .. "Every material for skill " .. (plan and plan.from or 1) .. " to " .. (plan and plan.to or 300) .. "|r")
+        U.info:SetText(GRAY .. "Every material, skill " .. (plan and plan.from or 1) .. "-" .. (plan and plan.to or 300) .. "|r")
         U.chance:SetText("")
     elseif step and not step.gap then
         local rec = step.rec
@@ -147,11 +147,13 @@ function FG:LevelUpdatePanel()
         local icon = (rec.product and rec.product > 0) and self:ItemIcon(rec.product)
             or self:ItemIcon(rec.reagents[1] and rec.reagents[1][1] or 0)
         U.icon:SetTexture(icon)
-        U.info:SetText(string.format("%sOrange to %d|r   %sYellow to %d|r   %sGreen to %d|r   (learned at %d)",
-            COLOR_TEXT.orange, rec.Y - 1, COLOR_TEXT.yellow, rec.G - 1, COLOR_TEXT.green, rec.Z - 1, rec.L))
-        U.chance:SetText(string.format("Skill %d to %d: |cffffffff%d crafts|r  (%s %d%%  >  %s %d%%)",
-            step.s0, step.s1, step.crafts, COLOR_TEXT[step.color0] .. step.color0 .. "|r", math.floor(step.chance0 * 100 + 0.5),
-            COLOR_TEXT[step.color1] .. step.color1 .. "|r", math.floor(step.chance1 * 100 + 0.5)))
+        U.info:SetText(string.format("%sOrange to %d|r  %sYellow to %d|r  %sGreen to %d|r",
+            COLOR_TEXT.orange, rec.Y - 1, COLOR_TEXT.yellow, rec.G - 1, COLOR_TEXT.green, rec.Z - 1))
+        local c0, c1 = math.floor(step.chance0 * 100 + 0.5), math.floor(step.chance1 * 100 + 0.5)
+        local odds = (step.color0 == step.color1 and c0 == c1)
+            and string.format("%s%s %d%%|r", COLOR_TEXT[step.color0], step.color0, c0)
+            or string.format("%s%s %d%%|r > %s%s %d%%|r", COLOR_TEXT[step.color0], step.color0, c0, COLOR_TEXT[step.color1], step.color1, c1)
+        U.chance:SetText(string.format("Skill %d-%d: |cffffffff%d crafts|r  (%s)", step.s0, step.s1, step.crafts, odds))
     else
         U.title:SetText("Nothing selected")
         U.icon:SetTexture("Interface\\Icons\\INV_Misc_QuestionMark")
@@ -201,7 +203,7 @@ function FG:LevelUpdate()
     if not U.to:HasFocus() then U.to:SetText(tostring(st.to or 300)) end
     U.vendor:SetChecked(st.vendor)
     U.drops:SetChecked(st.drops)
-    if st.all then U.modeAll:LockHighlight(); U.modePath:UnlockHighlight() else U.modePath:LockHighlight(); U.modeAll:UnlockHighlight() end
+    U.all:SetChecked(st.all)
 end
 
 function FG:LevelShow(v)
@@ -282,24 +284,6 @@ function FG:BuildLevelUI(f)
     U.from = NumBox("CapitalismLevelFrom", 58, -76, "from")
     Label("to", 104, -80)
     U.to = NumBox("CapitalismLevelTo", 120, -76, "to")
-    local mine = CreateFrame("Button", nil, c, "UIPanelButtonTemplate")
-    mine:SetSize(86, 20)
-    mine:SetPoint("TOPLEFT", c, "TOPLEFT", 168, -76)
-    mine:SetText("My skill")
-    mine:SetScript("OnClick", function()
-        local st = State()
-        st.from = FG:LevelProfessionRank(st.key) or 1
-        st.to = 300
-        st.all, st.sel = false, nil
-        FG:LevelUpdate()
-    end)
-    mine:SetScript("OnEnter", function(s)
-        GameTooltip:SetOwner(s, "ANCHOR_TOP")
-        GameTooltip:AddLine("Start at your current skill and plan up to 300.", 1, 1, 1, true)
-        GameTooltip:Show()
-    end)
-    mine:SetScript("OnLeave", function() GameTooltip:Hide() end)
-
     local function Check(name, x, y, text, key, tip)
         local cb = CreateFrame("CheckButton", name, c, "UICheckButtonTemplate")
         cb:SetSize(22, 22)
@@ -326,37 +310,15 @@ function FG:BuildLevelUI(f)
     U.drops = Check("CapitalismLevelDrops", 134, -100, "Drop recipes", "drops",
         "Also use recipes that drop or come from quests. Only tick this if you already know them.")
 
-    U.modePath = CreateFrame("Button", nil, c, "UIPanelButtonTemplate")
-    U.modePath:SetSize(116, 22)
-    U.modePath:SetPoint("TOPLEFT", c, "TOPLEFT", 24, -128)
-    U.modePath:SetText("From my skill")
-    U.modePath:SetScript("OnClick", function()
-        local st = State()
-        st.all, st.sel = false, nil
-        FG:LevelUpdate()
-    end)
-    U.modeAll = CreateFrame("Button", nil, c, "UIPanelButtonTemplate")
-    U.modeAll:SetSize(104, 22)
-    U.modeAll:SetPoint("TOPLEFT", c, "TOPLEFT", 144, -128)
-    U.modeAll:SetText("All levels")
-    U.modeAll:SetScript("OnClick", function()
-        local st = State()
-        st.all, st.sel = true, nil
-        FG:LevelUpdate()
-    end)
-    U.modeAll:SetScript("OnEnter", function(s)
-        GameTooltip:SetOwner(s, "ANCHOR_TOP")
-        GameTooltip:AddLine("Shows the best path for every level from 1 to 300.", 1, 1, 1, true)
-        GameTooltip:Show()
-    end)
-    U.modeAll:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    U.all = Check("CapitalismLevelAll", 22, -124, "Show all levels (1 to 300)", "all",
+        "Show the best path for every level from 1 to 300 instead of starting at your current skill.")
 
     ---------------------------------------------------------------- left: steps list
     local hdr = c:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    hdr:SetPoint("TOPLEFT", c, "TOPLEFT", 24, -158)
-    hdr:SetText("Skill        Craft")
+    hdr:SetPoint("TOPLEFT", c, "TOPLEFT", 24, -148)
+    hdr:SetText("Skill          Craft")
     local scroll = CreateFrame("ScrollFrame", "CapitalismLevelScroll", c, "FauxScrollFrameTemplate")
-    scroll:SetPoint("TOPLEFT", c, "TOPLEFT", 18, -172)
+    scroll:SetPoint("TOPLEFT", c, "TOPLEFT", 18, -162)
     scroll:SetSize(222, ROWS * ROW_H)
     scroll:SetScript("OnVerticalScroll", function(s, offset)
         FauxScrollFrame_OnVerticalScroll(s, offset, ROW_H, function() FG:LevelUpdateList() end)
@@ -371,7 +333,7 @@ function FG:BuildLevelUI(f)
     for i = 1, ROWS do
         local row = CreateFrame("Button", nil, c)
         row:SetSize(220, ROW_H)
-        row:SetPoint("TOPLEFT", c, "TOPLEFT", 18, -172 - (i - 1) * ROW_H)
+        row:SetPoint("TOPLEFT", c, "TOPLEFT", 18, -162 - (i - 1) * ROW_H)
         row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
         local stripe = row:CreateTexture(nil, "BACKGROUND")
         stripe:SetAllPoints()
@@ -382,19 +344,20 @@ function FG:BuildLevelUI(f)
         row.sel:Hide()
         row.range = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
         row.range:SetPoint("LEFT", row, "LEFT", 4, 0)
-        row.range:SetWidth(44)
+        row.range:SetWidth(58)
         row.range:SetJustifyH("LEFT")
+        row.range:SetWordWrap(false)
         row.icon = row:CreateTexture(nil, "ARTWORK")
         row.icon:SetSize(16, 16)
-        row.icon:SetPoint("LEFT", row, "LEFT", 50, 0)
+        row.icon:SetPoint("LEFT", row, "LEFT", 62, 0)
         row.name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-        row.name:SetPoint("LEFT", row, "LEFT", 70, 0)
-        row.name:SetWidth(112)
+        row.name:SetPoint("LEFT", row, "LEFT", 82, 0)
+        row.name:SetWidth(100)
         row.name:SetJustifyH("LEFT")
         row.name:SetWordWrap(false)
         row.count = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
         row.count:SetPoint("RIGHT", row, "RIGHT", -2, 0)
-        row.count:SetWidth(36)
+        row.count:SetWidth(34)
         row.count:SetJustifyH("RIGHT")
         row:SetScript("OnClick", function(s)
             if s.step and not s.step.gap then

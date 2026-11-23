@@ -804,7 +804,7 @@ FG.Tabs = {
         { label = "Farming",  view = { key = "profit_farm",  profitView = true, mode = "farm" } },
         { label = "Crafting", view = { key = "profit_craft", profitView = true, mode = "craft" } },
     } },
-    { name = "Professions", side = true, tip = "Leveling planner: the cheapest way to level every profession, with orange recipes preferred and yellow ones where needed, plus the craft queue.", subs = {} },
+    { name = "Professions", side = true, dropdown = true, tip = "Leveling planner: the cheapest way to level every profession, with orange recipes preferred and yellow ones where needed, plus the craft queue.", subs = {} },
 }
 for _, p in ipairs(D.levelingProfs or {}) do
     table.insert(FG.Tabs[#FG.Tabs].subs, { label = p[2], view = { key = "level_" .. p[1], levelView = true, prof = p[1] } })
@@ -883,6 +883,23 @@ function FG:EnsureUI()
         b:SetScript("OnClick", function(s) FG:SelectSub(s:GetID()) end)
         self.subButtons[i] = b
     end
+
+    -- dropdown that replaces the sub tab buttons on tabs with many sub tabs (Professions)
+    local dd = CreateFrame("Button", "CapitalismSubDropdown", f, "UIPanelButtonTemplate")
+    dd:SetSize(230, 24)
+    dd:SetPoint("TOPLEFT", f, "TOPLEFT", LIST_LEFT, -42)
+    dd:SetText("Choose...")
+    dd:SetScript("OnClick", function(btn)
+        local tab = FG.Tabs[FG.db.ui.tab]
+        if not (tab and tab.dropdown) then return end
+        local items = {}
+        for i, sub in ipairs(tab.subs) do
+            items[#items + 1] = { text = sub.label, func = function() FG:SelectSub(i) end }
+        end
+        FG:ShowMenu(btn, tab.dropTitle or "Choose a profession", items)
+    end)
+    dd:Hide()
+    self.subDropdown = dd
 
     -- solid bordered panel behind the list (hidden on the Calculator tab, which has its own two)
     self.listPanel = FG.CreatePanel(f, 13, 635, 0.04, 0.07, 0.12)
@@ -1210,7 +1227,7 @@ function FG:SelectTab(i, skipRefresh)
     end
     local gap = 2
     local avail = FRAME_W - 2 * LIST_LEFT - 6
-    if count > 8 then
+    if count > 9 then
         -- many sub tabs (Training): two rows of equally sized buttons with the full names
         local perRow = math.ceil(count / 2)
         local w = math.floor((avail - gap * (perRow - 1)) / perRow)
@@ -1244,6 +1261,13 @@ function FG:SelectTab(i, skipRefresh)
         end
     end
     end
+    if self.subDropdown then
+        self.subDropdown:SetShown(tab.dropdown and true or false)
+        if tab.dropdown then
+            for _, b in ipairs(self.subButtons) do b:Hide() end
+            self.subShift = 0
+        end
+    end
     local sub = self.db.ui.sub[self.db.ui.tab] or 1
     if not subs[sub] then sub = 1 end
     self.db.ui.sub[self.db.ui.tab] = sub
@@ -1256,6 +1280,9 @@ function FG:SelectSub(n, skipRefresh)
     self.db.ui.sub[self.db.ui.tab] = tab.subs[n] and n or 1
     for i, b in ipairs(self.subButtons) do
         if i == self.db.ui.sub[self.db.ui.tab] then b:LockHighlight() else b:UnlockHighlight() end
+    end
+    if self.subDropdown and tab.dropdown then
+        self.subDropdown:SetText((tab.dropLabel or "Profession") .. ": " .. sub.label .. "  v")
     end
     self.currentView = sub.view
     self:LayoutView()

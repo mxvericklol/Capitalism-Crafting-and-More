@@ -42,6 +42,10 @@ for key, name, _ in PROFS:
     rows = sorted(data[key], key=lambda r: (r[2], r[1]))
     for sid, rname, learned, colors, reagents, creates, src, _cost in rows:
         orange, yellow, green, gray = colors
+        # colors = [0, yellow, ...] with yellow == learned-at: Wowhead's "learned at" is just the yellow start. These are
+        # recipes usable from the very first skill point (learned automatically, orange below yellow).
+        if orange == 0 and yellow == learned and learned > 1:
+            learned = 1
         if learned > MAX_SKILL or gray <= learned or sid in seen:
             continue
         seen.add(sid)
