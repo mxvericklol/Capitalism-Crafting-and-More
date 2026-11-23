@@ -21,7 +21,7 @@ local OPTIONS = {
       desc = "Adds a \"Capitalism! - price\" line to item tooltips, from your scan or Auctionator.",
       default = true },
     { key = "hideThin",    label = "Hide items with unreliable prices",
-      desc = "Hides items whose Auction House price looks parked or manipulated (very few units listed, or a price far above what it costs to make). They are shown with a warning icon otherwise, and valued at the vendor price.",
+      desc = "Hides items whose price looks parked or manipulated. Otherwise they show a warning icon.",
       default = false },
     { key = "lockPos",     label = "Lock the window position",
       desc = "Stops the window from being dragged by accident.",
