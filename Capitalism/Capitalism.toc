@@ -17,6 +17,7 @@ Data_Crates.lua
 Data_Writs.lua
 Data_Leveling.lua
 Data_Training.lua
+Data_Tools.lua
 Core.lua
 Sales.lua
 Scan.lua

@@ -225,7 +225,11 @@ end
 function FG:LevelMissingTools(rec)
     local out = {}
     for _, id in ipairs(rec.tools or {}) do
-        if OwnedCount(id) <= 0 then
+        local have = OwnedCount(id) > 0
+        for _, alt in ipairs(not have and D.toolAlt and D.toolAlt[id] or {}) do      -- a better tool does the same job
+            if OwnedCount(alt) > 0 then have = true break end
+        end
+        if not have then
             out[#out + 1] = { id = id, price = self:ReagentPrice(id) }
         end
     end
