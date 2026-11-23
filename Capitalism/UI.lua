@@ -894,9 +894,10 @@ function FG:EnsureUI()
     dd:SetText("Choose...")
     -- a real arrow on the right edge says "this opens a menu" more cleanly than a letter in the text
     dd.arrow = dd:CreateTexture(nil, "OVERLAY")
-    dd.arrow:SetTexture("Interface\\Buttons\\Arrow-Down-Up")
-    dd.arrow:SetSize(16, 16)
-    dd.arrow:SetPoint("RIGHT", dd, "RIGHT", -8, -1)
+    dd.arrow:SetTexture("Interface\\ChatFrame\\ChatFrameExpandArrow")      -- the submenu arrow of WoW's own menus
+    dd.arrow:SetRotation(-math.pi / 2)                                       -- turned to point down
+    dd.arrow:SetSize(14, 14)
+    dd.arrow:SetPoint("RIGHT", dd, "RIGHT", -9, 0)
     local fs = dd:GetFontString()
     if fs then
         fs:ClearAllPoints()
