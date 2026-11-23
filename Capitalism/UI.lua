@@ -196,7 +196,8 @@ local function GatherView(key, dataKey, skillName, label)
             GameTooltip:AddLine("Bonus drop: only found while gathering other nodes.", 0.55, 0.7, 1, true)
         end
         GameTooltip:AddLine(" ")
-        GameTooltip:AddLine("Right-click: show on the map", 0.5, 1, 0.5)
+        GameTooltip:AddLine("Click: take me there (waypoint, arrow and directions)", 0.5, 1, 0.5)
+        GameTooltip:AddLine("Right-click: show the zone on the map", 0.5, 1, 0.5)
     end
     function v.items()
         local ids = {}
@@ -624,7 +625,7 @@ local function TrainingBuild(profName)
                         local mineF = FG:PlayerFaction()
                         local mineOk = (mineF == nil) or (mineF == 1 and okA) or (mineF == 2 and okH)
                         local e = {
-                            name = t[2], trainer = t[2], zones = t[3], a = a, h = h, npcLevel = t[6], id = nil,
+                            name = t[2], trainer = t[2], zones = t[3], a = a, h = h, npcLevel = t[6], id = nil, npcId = t[1],
                             title = t[2], order = i + (mineOk and 0 or 500), note = t[7],
                             kindText = t[7] and ((t[7]:find("^Quest") and "Quest") or "Book") or nil,
                         }
@@ -1148,6 +1149,9 @@ function FG:EnsureUI()
             if e and e.itemId and IsShiftKeyDown() then
                 local _, link = FG.GetItemInfo and FG.GetItemInfo(e.itemId)
                 if link and ChatEdit_InsertLink then ChatEdit_InsertLink(link) end
+            elseif e and e.npcId then
+                -- a trainer: waypoint, GPS arrow and directions (a boat, a flight...) to the trainer; the zone if we have no position
+                if not FG:ShowNPC(e.npcId, e.trainer) then FG:ShowZonesOnMap(e.zones, e.trainer) end
             end
         end)
         self.rows[i] = row

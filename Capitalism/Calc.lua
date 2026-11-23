@@ -366,6 +366,11 @@ function FG:ShowRowMenu(owner, e)
     elseif e.zones then zones, title = e.zones, e.title or FG:ItemName(e.id) end
     if zones and #zones > 0 then
         local items = {}
+        if e.npcId then
+            items[#items + 1] = { text = "Take me there", func = function()
+                if not FG:ShowNPC(e.npcId, e.trainer or title) then FG:ShowZonesOnMap(zones, title) end
+            end }
+        end
         for i, z in ipairs(zones) do
             if i > 12 then break end
             items[#items + 1] = {
