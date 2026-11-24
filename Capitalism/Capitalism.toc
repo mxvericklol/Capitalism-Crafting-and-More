@@ -14,6 +14,7 @@ Data_Gathering.lua
 Data_Spawns.lua
 Data_Farm.lua
 Data_TerrainPrior.lua
+Data_Terrain.lua
 FarmRun.lua
 Terrain.lua
 Data_Sources.lua
