@@ -858,7 +858,7 @@ end
 
 local function BuildOverview(p)
     local O = { cards = {} }
-    local cw, ch, gap = 182, 120, 12
+    local cw, ch, gap, vgap = 182, 130, 12, 10
     local profs = { { "mining", "Mining", "gather" }, { "herbalism", "Herbalism", "gather" }, { "skinning", "Skinning", "gather" } }
     for _, pr in ipairs(D.levelingProfs or {}) do
         if pr[1] ~= "mining" then profs[#profs + 1] = { pr[1], pr[2], "craft" } end      -- Mining is gathered, not crafted
@@ -876,21 +876,21 @@ local function BuildOverview(p)
         c:SetSize(cw, ch)
         c.key = key
         c.section = pr[3]
-        c.icon = M.IconBox(c, 40, ICONS[key], "gold")
+        c.icon = M.IconBox(c, 38, ICONS[key], "gold")
         c.icon:SetPoint("TOPLEFT", 14, -14)
-        c.name = M.Text(c, 14, "text")
-        c.name:SetWidth(cw - 14 - 40 - 12 - 8)
-        c.name:SetPoint("TOPLEFT", c.icon, "TOPRIGHT", 12, -2)
+        c.name = M.Text(c, 13, "text")
+        c.name:SetWidth(cw - 14 - 38 - 10 - 6)
+        c.name:SetPoint("TOPLEFT", c.icon, "TOPRIGHT", 10, -1)
         c.name:SetText(pr[2])
         c.status = M.Text(c, 11, "mute")
-        c.status:SetPoint("TOPLEFT", c.name, "BOTTOMLEFT", 0, -5)
+        c.status:SetPoint("TOPLEFT", c.name, "BOTTOMLEFT", 0, -6)
         c.bar = M.Bar(c, cw - 28, 10, "gold")
-        c.bar:SetPoint("TOPLEFT", c.icon, "BOTTOMLEFT", 0, -16)
+        c.bar:SetPoint("TOPLEFT", c.icon, "BOTTOMLEFT", 0, -18)
         c.cost = M.Text(c, 11, "text")
-        c.cost:SetPoint("TOPLEFT", c.bar, "BOTTOMLEFT", 0, -9)
+        c.cost:SetPoint("TOPLEFT", c.bar, "BOTTOMLEFT", 0, -12)
         c.cost:SetWidth(cw - 28)
-        c.go = M.Text(c, 11, "gold", "RIGHT")
-        c.go:SetPoint("BOTTOMRIGHT", -14, 10)
+        c.go = M.Text(c, 10, "gold", "RIGHT")
+        c.go:SetPoint("BOTTOMRIGHT", -14, 9)
         c:SetScript("OnClick", function() P.ShowRoute(key) end)
         c:SetScript("OnEnter", function(s) s:SetBackdropBorderColor(M.RGB("gold")) end)
         c:SetScript("OnLeave", function(s) s:SetBackdropBorderColor(M.RGB(s.learned and "border" or "border")) end)
@@ -914,15 +914,15 @@ local function BuildOverview(p)
         end)
         -- two sections, each starting on its own row under its own title
         O.titles[1]:ClearAllPoints(); O.titles[1]:SetPoint("TOPLEFT", p, "TOPLEFT", 28, -92)
-        O.titles[2]:ClearAllPoints(); O.titles[2]:SetPoint("TOPLEFT", p, "TOPLEFT", 28, -92 + -(ch + gap) - 40)
+        O.titles[2]:ClearAllPoints(); O.titles[2]:SetPoint("TOPLEFT", p, "TOPLEFT", 28, -92 - (ch + vgap) - 40)
         local counts = { gather = 0, craft = 0 }
         local queue = {}
         for i, c in ipairs(order) do
             c:ClearAllPoints()
             local n = counts[c.section]
             counts[c.section] = n + 1
-            local top = (c.section == "gather") and -112 or (-112 - (ch + gap) - 40)
-            c:SetPoint("TOPLEFT", p, "TOPLEFT", 28 + (n % 4) * (cw + gap), top - math.floor(n / 4) * (ch + gap))
+            local top = (c.section == "gather") and -112 or (-112 - (ch + vgap) - 40)
+            c:SetPoint("TOPLEFT", p, "TOPLEFT", 28 + (n % 4) * (cw + gap), top - math.floor(n / 4) * (ch + vgap))
             local learned = c.rank ~= nil
             c.learned = learned
             c:SetBackdropColor(M.RGB(learned and "panel" or "rail"))
