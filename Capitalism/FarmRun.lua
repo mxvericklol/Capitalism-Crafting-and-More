@@ -191,24 +191,79 @@ local function Relative(route, stop)
 end
 
 -- the order the stops are walked in, starting at the one nearest to the player when they are in the zone
+-- Where a loop starts and which way it goes depends on how you get there. You arrive at one place (where a flight lets you off, where you
+-- stand, the edge of the zone you walk in from); the first stop should be one you reach without walking through the others (a stop you pass
+-- is a node cleared before the loop begins, and the loop then comes back to it empty), and the loop should lead away from the entry and
+-- come back to it at the end.
+local PASS_YARDS, PASS_SECONDS = 30, 20
+
+local function SegmentDistance(p, a, b)
+    local dx, dy = b.x - a.x, b.y - a.y
+    local len2 = dx * dx + dy * dy
+    local t = len2 > 0 and math.max(0, math.min(1, ((p.cx - a.x) * dx + (p.cy - a.y) * dy) / len2)) or 0
+    local qx, qy = a.x + t * dx, a.y + t * dy
+    return math.sqrt((p.cx - qx) ^ 2 + (p.cy - qy) ^ 2)
+end
+
 local function Rotate(route)
     local order = route.order
     local n = #order
-    local best, bd = 1, nil
-    for i, s in ipairs(order) do
-        local east, south = Relative(route, s)
-        if east then
-            local d = east * east + south * south
-            if not bd or d < bd then best, bd = i, d end
+    local zy = FG.Farm.ZoneYards(route.zone)
+    if zy then
+        for _, s in ipairs(order) do
+            if not s.cx then
+                local c, ex, sy = FG:NavPoint(zy.map, s.px / 100, s.py / 100)
+                s.cont, s.cx, s.cy = c, ex, sy
+            end
+        end
+    end
+    -- the arrival point: from the travel plan to the middle of the loop
+    local anchor
+    if zy and order[1].cx then
+        local mx, my = 0, 0
+        for _, s in ipairs(order) do mx, my = mx + s.cx, my + s.cy end
+        mx, my = mx / n, my / n
+        local mid, md = order[1], nil
+        for _, s in ipairs(order) do
+            local d = (s.cx - mx) ^ 2 + (s.cy - my) ^ 2
+            if not md or d < md then mid, md = s, d end
+        end
+        local ok, _, _, from = pcall(FG.PlanTravel, FG, { map = zy.map, x = mid.px, y = mid.py, name = "route" })
+        if ok and from and from.cont == mid.cont and from.ex then anchor = { x = from.ex, y = from.sy } end
+    end
+    local best, forward = 1, true
+    if anchor then
+        local bc
+        for i, s in ipairs(order) do
+            local passed = 0
+            for j, o in ipairs(order) do
+                if j ~= i and SegmentDistance(o, anchor, s) <= PASS_YARDS then passed = passed + 1 end
+            end
+            local cost = math.sqrt((s.cx - anchor.x) ^ 2 + (s.cy - anchor.y) ^ 2) / 7 + passed * PASS_SECONDS
+            if not bc or cost < bc then best, bc = i, cost end
+        end
+        local nxt, prv = order[best % n + 1], order[(best - 2) % n + 1]
+        local dn = (nxt.cx - anchor.x) ^ 2 + (nxt.cy - anchor.y) ^ 2
+        local dp = (prv.cx - anchor.x) ^ 2 + (prv.cy - anchor.y) ^ 2
+        forward = dn >= dp                       -- lead away from the entry; the loop closes back towards it
+    else
+        local bd
+        for i, s in ipairs(order) do
+            local east, south = Relative(route, s)
+            if east then
+                local d = east * east + south * south
+                if not bd or d < bd then best, bd = i, d end
+            end
         end
     end
     local out = {}
     for i = 0, n - 1 do
-        local s = order[(best - 1 + i) % n + 1]
+        local s = order[((forward and (best - 1 + i) or (best - 1 - i)) % n) + 1]
         s.got, s.lastGot, s.arrived = nil, nil, nil
         out[#out + 1] = s
     end
-    return out, bd and math.sqrt(bd) or nil
+    local east, south = Relative(route, out[1])
+    return out, east and math.sqrt(east * east + south * south) or nil
 end
 
 local function Advance()

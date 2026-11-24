@@ -242,6 +242,8 @@ function FG:PlanTravel(dest)
         end
     end
     local total = real[2]
+    -- the place you are at when the last walk to the destination starts (where a flight or a boat lets you off, or where you stand)
+    local last = path[#path]
     -- walking straight there is not worth a "route": report it as a plain walk
-    return legs, total
+    return legs, total, last and last.from
 end
