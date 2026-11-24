@@ -26,7 +26,11 @@ Farm.DETOUR = 1.25                                                      -- paths
 Farm.RUN = 7
 Farm.STOP_RADIUS = 25
 -- rare nodes: the data lists every place the node can be, but only a few of them have one at a time
-Farm.RARE = { ["Black Lotus"] = { active = 0.12, respawn = 2700 }, ["Hakkari Thorium Vein"] = { active = 0.3, respawn = 1800 } }                                                   -- spawn points this close are one stop
+Farm.RARE = { ["Black Lotus"] = { active = 0.12, respawn = 2700 }, ["Hakkari Thorium Vein"] = { active = 0.3, respawn = 1800 },
+              -- Mount Hyjal: Demonsage and Marefoil share their spawn points with Mountain Silversage, and players report very low spawn rates
+              ["Demonsage"] = { active = 0.2, respawn = 900 }, ["Marefoil"] = { active = 0.2, respawn = 900 } }
+-- items a node gives several of (average per drop): Demonsage drops 1 to 3 (a player report, Wowhead's Forever page of the node)
+Farm.STACK = { [248821] = 2 }                                                   -- spawn points this close are one stop
 
 -- health of a normal mob and damage per second of a player, by level (piecewise linear): the first guesses for the kill time
 local MOB_HP = { { 1, 45 }, { 10, 230 }, { 20, 620 }, { 30, 1250 }, { 40, 2300 }, { 50, 3700 }, { 60, 5600 }, { 70, 8500 } }
@@ -130,7 +134,7 @@ local function GatherTargets(kind)
     for _, a in ipairs(order) do
         local value, parts = 0, {}
         for _, it in pairs(a.items) do
-            local avg = it.rs / math.max(it.s, 1)
+            local avg = it.rs / math.max(it.s, 1) * (Farm.STACK[it.id] or 1)
             local unit = SellValue(it.id)
             value = value + avg * unit
             parts[#parts + 1] = { id = it.id, rate = avg, unit = unit }
