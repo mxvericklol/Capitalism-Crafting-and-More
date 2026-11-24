@@ -642,6 +642,16 @@ end
 
 local function OnTaxi() return UnitOnTaxi and UnitOnTaxi("player") end
 
+local boardEv = CreateFrame("Frame")
+for _, name in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA" }) do pcall(boardEv.RegisterEvent, boardEv, name) end
+boardEv:SetScript("OnEvent", function()
+    local nav = FG.Nav
+    if nav and nav.flying and nav.flying.boat then
+        nav.flying, nav.planAt = nil, nil
+        if FG.NavChanged then C_Timer.After(1, function() FG:NavChanged() end) end        -- the next step, planned from the new area
+    end
+end)
+
 function FG:NavUpdate()
     local f = assistant
     if not (f and f.nav:IsShown()) then return end
@@ -650,35 +660,13 @@ function FG:NavUpdate()
     local dest = nav.dest
     if not dest then return end
     local now = GetTime()
-    -- Riding something: a flight (the game says so), or a ship, zeppelin or ferry. On those the character stands still (speed 0) while
-    -- its position moves along the map: that is how a ride is recognised. The state is kept for a few seconds so it does not flicker.
-    local moved, dt = 0, 0
-    if C_Map and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition then
-        local pmap = C_Map.GetBestMapForUnit("player")
-        local ppos = pmap and C_Map.GetPlayerMapPosition(pmap, "player")
-        if ppos then
-            local px, py = ppos:GetXY()
-            local pc, pex, psy = self:NavPoint(pmap, px, py)
-            local last = nav.lastPos
-            if pc and last and last.cont == pc then
-                dt = now - last.t
-                moved = math.sqrt((pex - last.ex) ^ 2 + (psy - last.sy) ^ 2)
-            end
-            if pc then nav.lastPos = { cont = pc, ex = pex, sy = psy, t = now } end
-        end
+    -- Riding: a flight (the game says so), or a boat, airship or ferry. Those take you through a loading screen into an area far away, so
+    -- once the player is at the boat the step is done ("boarded"), and the route goes on when the game has loaded the new area (see the
+    -- events below). A flight ends when the game says you are no longer on a taxi.
+    local riding = OnTaxi()
+    if not riding and nav.flying and nav.flying.boat then
+        if now < nav.flying.boatUntil then riding = true else nav.flying = nil end
     end
-    local speed = GetUnitSpeed and GetUnitSpeed("player") or 0
-    -- only while the plan is on a ship, zeppelin or ferry leg: walking (or running, mounted) with the route on foot is never a ride, and
-    -- two quick moves in a row are needed (one jump of the position is not enough)
-    local planLeg = nav.legs and nav.legs[1]
-    local transportLeg = planLeg and (planLeg.kind == "ship" or planLeg.kind == "zeppelin" or planLeg.kind == "ferry")
-    if transportLeg and speed == 0 and dt > 0 and dt < 3 and moved / dt > 4 then
-        nav.fastMoves = (nav.fastMoves or 0) + 1
-        if nav.fastMoves >= 2 then nav.rideUntil = now + 4 end
-    elseif not (speed == 0 and dt > 0 and moved / math.max(dt, 0.01) > 4) then
-        nav.fastMoves = 0
-    end
-    local riding = OnTaxi() or (nav.rideUntil and now < nav.rideUntil)
     if riding then
         if not nav.flying then
             local leg = nav.legs and nav.legs[1]
@@ -738,6 +726,12 @@ function FG:NavUpdate()
     local color = KIND_TEXT_COLOR[leg.kind] or "|cffffffff"
     n.name:SetText(color .. leg.text .. "|r")
     local yards = east and math.sqrt(east * east + south * south)
+    -- at the boat or airship: the step is done
+    if (leg.kind == "ship" or leg.kind == "zeppelin" or leg.kind == "ferry") and yards and yards < 30 and not nav.flying then
+        nav.flying = { kind = leg.kind, to = leg.toLabel or "the other side", next = nav.legs and nav.legs[2], boat = true, boatUntil = now + 420 }
+        f.nav:Hide()                                         -- the step disappears; the next one comes with the new area
+        return
+    end
     -- a stop of a gathering loop: close enough, on to the next one
     if dest.loopNext and leg.kind == "walk" and leg.target.kind == "dest" and yards and yards < 30 then
         dest.loopNext()
@@ -786,7 +780,8 @@ end
 
 -- the arrow panel is shown while there is a destination (and the option is on)
 function FG:NavChanged()
-    local want = Opt("arrow") and self.Nav.dest ~= nil
+    local boarded = self.Nav.flying and self.Nav.flying.boat
+    local want = Opt("arrow") and self.Nav.dest ~= nil and not boarded     -- on a boat the step is gone until the next area has loaded
     local f = want and Build() or assistant
     if not f then return end
     local n = f.nav
