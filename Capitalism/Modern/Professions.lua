@@ -786,8 +786,11 @@ local function BuildGather(p)
                 step.value and ("  (worth " .. Money(step.value) .. ")") or ""))
             D2.whereHead:SetText(n.generic and "NO DATA FOR THESE LEVELS YET: ANY BEAST OF THE LEVEL, NEAR YOU" or n.levels and ("WHERE TO FIND THEM (level " .. n.levels .. ", most found first)") or "WHERE TO FIND IT (most found first)")
             local items = {}
-            for i, z in ipairs(n.zones) do
-                items[#items + 1] = { text = FG:ZoneName(z), go = function() FG:ShowZonesOnMap({ z }, n.name) end }
+            for i, z in ipairs(step.zones or n.zones) do
+                local sp = FG.Data.nodeSpawns and FG.Data.nodeSpawns[n.name] and FG.Data.nodeSpawns[n.name][z]
+                local spots = sp and #sp >= 5 and ((#sp - 1) / 2) or nil
+                items[#items + 1] = { text = FG:ZoneName(z) .. (spots and ("  |cff8b93a0" .. spots .. " spots in the loop|r") or ""),
+                    go = function() FG:ShowZonesOnMap({ z }, n.name) end }
             end
             Rows(items)
             D2.note:SetText("Counts are estimates (the ore you get is a minimum).")

@@ -51,7 +51,7 @@ end
 -- Trainer for a recipe
 ---------------------------------------------------------------------------
 -- the nearest trainer (with known coordinates) that can teach a profession recipe learned at `learnedAt`
-function FG:TrainerFor(profName, learnedAt)
+function FG:TrainerFor(profName, learnedAt, prefZone)
     local ranks = D.training and D.training[profName]
     if not ranks then return nil end
     local pick
@@ -61,14 +61,18 @@ function FG:TrainerFor(profName, learnedAt)
     pick = pick or ranks[1]
     local fac = self:PlayerFaction()
     local here = self.ContinentOf and self.ContinentOf(self.PlayerMapID and self.PlayerMapID())
-    local best, bestSame
+    local best, bestScore
     for _, t in ipairs(pick[6]) do
         local react = (fac == 2) and t[5] or t[4]
         if fac == nil or react >= 0 then
             local sp = self:NPCSpots(t[1])[1]
             if sp then
-                local same = (self.ContinentOf and self.ContinentOf(sp.mapID) == here) and true or false
-                if not best or (same and not bestSame) then best, bestSame = t, same end
+                -- the zone where this race starts first, then the continent the player is on
+                local score = (self.ContinentOf and self.ContinentOf(sp.mapID) == here) and 1 or 0
+                if prefZone then
+                    for _, z in ipairs(t[3] or {}) do if z == prefZone then score = score + 2 break end end
+                end
+                if not best or score > bestScore then best, bestScore = t, score end
             end
         end
     end
@@ -128,13 +132,52 @@ function FG:GatherRouteTasks(r)
               dest = dest })
     elseif first and first.node then
         local n = first.node
-        local zones = n.generic and "any zone near you" or self:ZoneList(n.zones, 3)
+        -- a loop of hot spots (Data_Spawns.lua): walk to one, gather around it, then on to the next, and round again
+        local loopZone, pts
+        local here = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+        for _, z in ipairs(first.zones or n.zones) do
+            local sp = D.nodeSpawns and D.nodeSpawns[n.name] and D.nodeSpawns[n.name][z]
+            if sp and #sp >= 5 then
+                if not pts or (here and self:MapIDForZone(z) == here) then loopZone, pts = z, sp end
+                if here and self:MapIDForZone(z) == here then break end
+            end
+        end
+        local loopMap = loopZone and self:MapIDForZone(loopZone)
+        if pts and loopMap then
+            local spots = (#pts - 1) / 2
+            local loopKey = r.prof .. ":" .. n.name .. ":" .. loopZone
+            if r.loopKey ~= loopKey then r.loopKey, r.loopIdx = loopKey, 1 end
+            local idx = math.min(math.max(r.loopIdx or 1, 1), spots)
+            local zname = self:ZoneName(loopZone)
+            local dest = { map = loopMap, x = pts[2 * idx], y = pts[2 * idx + 1], zone = zname,
+                           name = ("%s, spot %d of %d"):format(n.name, idx, spots) }
+            dest.loopNext = function()
+                r.loopIdx = idx % spots + 1
+                FG:NavClear()
+                local again = FG:RouteTasks()
+                for _, t in ipairs(again or {}) do
+                    if t.dest and t.dest.loopNext and FG.db and FG.db.route then
+                        FG:SetWaypoint(t.dest.map, t.dest.x, t.dest.y, t.dest.name)
+                        FG:NavSet(t.dest)
+                        break
+                    end
+                end
+                FG:BannerRender(true)
+            end
+            local lvl = n.levels and ("  (level " .. n.levels .. ")") or ""
+            Add({ key = "gather:" .. n.name .. ":" .. first.s0, kind = "gather", title = "Gather",
+                  text = ("%s %s until skill %d"):format(r.prof == "skinning" and "Skin" or "Gather", n.name .. lvl, first.s1),
+                  icon = self:ItemIcon(n.item), dest = dest,
+                  detail = ("%s, spot %d of %d  -  about %d more %ss"):format(zname, idx, spots, first.count, k.noun) })
+            return tasks, r, rank or 0, plan, first
+        end
+        local zones = n.generic and "any zone near you" or self:ZoneList(first.zones or n.zones, 3)
         local lvl = n.levels and ("  (level " .. n.levels .. ")") or ""
         Add({ key = "gather:" .. n.name .. ":" .. first.s0, kind = "gather", title = "Gather",
               text = ("%s %s until skill %d"):format(r.prof == "skinning" and "Skin" or "Gather", n.name .. lvl, first.s1),
               icon = self:ItemIcon(n.item),
               detail = ("About %d more %ss  -  %s"):format(first.count, k.noun, zones),
-              go = (not n.generic) and function() FG:ShowZonesOnMap(n.zones, n.name) end or nil, goLabel = "Map" })
+              go = (not n.generic) and function() FG:ShowZonesOnMap(first.zones or n.zones, n.name) end or nil, goLabel = "Map" })
     end
     return tasks, r, rank or 0, plan, (first and first.node) and first or nil
 end
@@ -601,6 +644,11 @@ function FG:NavUpdate()
     local color = KIND_TEXT_COLOR[leg.kind] or "|cffffffff"
     n.name:SetText(color .. leg.text .. "|r")
     local yards = east and math.sqrt(east * east + south * south)
+    -- a stop of a gathering loop: close enough, on to the next one
+    if dest.loopNext and leg.kind == "walk" and leg.target.kind == "dest" and yards and yards < 30 then
+        dest.loopNext()
+        return
+    end
     local total = nav.total and (" |cff9a9a9a(total about " .. self.NavDuration(nav.total) .. ")|r") or ""
     local where
     if leg.kind == "fly" then where = "the flight master " .. (leg.target.master or "")

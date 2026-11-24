@@ -698,6 +698,36 @@ local SKIN_ITEMS = { [783] = true, [2318] = true, [2319] = true, [4232] = true, 
                      [15412] = true, [15414] = true, [15415] = true, [15416] = true, [15417] = true, [15419] = true, [15422] = true,
                      [15423] = true, [17012] = true, [15564] = true, [8165] = true, [8167] = true, [8154] = true, [8172] = true }
 FG.GatherKinds = KINDS
+
+-- Which faction a zone belongs to (area ids): the other faction's home zones and cities are hostile ground, so they are not used for
+-- a route. Everything not listed (the Barrens, Ashenvale, Hillsbrad, Stranglethorn...) can be used by both.
+local ZONE_FACTION = {
+    [12] = "A", [1] = "A", [141] = "A", [40] = "A", [38] = "A", [44] = "A", [10] = "A", [11] = "A", [148] = "A",
+    [1519] = "A", [1537] = "A", [1657] = "A",
+    [14] = "H", [215] = "H", [85] = "H", [130] = "H", [1637] = "H", [1638] = "H", [1497] = "H",
+}
+-- where each race starts (the zone of its first levels): used for the early examples of a route
+local RACE_START = { Human = 12, Dwarf = 1, Gnome = 1, NightElf = 141, Orc = 14, Troll = 14, Tauren = 215, Scourge = 85, Undead = 85 }
+FG.ZoneFactionTable = ZONE_FACTION
+
+function FG:StartZone()
+    local _, raceFile = UnitRace and UnitRace("player")
+    return raceFile and RACE_START[raceFile] or nil
+end
+
+-- the zones of a node this player can use: not the other faction's home zones
+local function UsableZones(self, zones)
+    local f = self:PlayerFaction()
+    if not f then return zones end
+    local mine = (f == 1) and "A" or "H"
+    local out = {}
+    for _, z in ipairs(zones or {}) do
+        local owner = ZONE_FACTION[z]
+        if not owner or owner == mine then out[#out + 1] = z end
+    end
+    return out
+end
+FG.GatherUsableZones = UsableZones
 local RANK_NAMES = { "Apprentice", "Journeyman", "Expert", "Artisan" }
 local EFFORT_POWER = 0.35
 
@@ -842,7 +872,7 @@ function FG:GatherPlan(key, from, to, opts)
     local function TrainStep(rankIndex, atSkill)
         local rk = training[rankIndex]
         if not rk then return nil end
-        local t = self:TrainerFor(k.name, rk[2])
+        local t = self:TrainerFor(k.name, rk[2], (opts.scratch or not rank) and self:StartZone() or nil)
         local sp = t and self:NPCSpots(t.id)[1]
         return { train = true, rank = rankIndex, rankName = RANK_NAMES[rankIndex] or ("Rank " .. rankIndex), cost = rk[4], minSkill = rk[2],
                  minLevel = rk[3], at = atSkill, trainer = t, zone = sp and sp.zone, s0 = atSkill, s1 = atSkill }
@@ -862,16 +892,28 @@ function FG:GatherPlan(key, from, to, opts)
         end
     end
 
+    local faction = self:PlayerFaction() or 0
+    local startZone = self:StartZone()
     local myLevel = (opts.fitLevel and rank and UnitLevel and UnitLevel("player")) or nil     -- a learned profession: only beasts you can kill
     for s = from, to - 1 do
         MaybeTrain(s)
         local best, bestKey, bestCh
         for _, n in ipairs(nodes) do
             local ch = FG.GatherChance(n, s)
+            if n.usable == nil or n.usableFor ~= faction then
+                n.usableFor = faction
+                n.usableZones = n.generic and n.zones or UsableZones(self, n.zones)
+                n.usable = n.generic or #n.usableZones > 0
+            end
+            if not n.usable then ch = 0 end
             local fits = true
             if k.mobs and myLevel and n.req > FG.SkinSkillFor(myLevel + 3) then fits = false end
             if ch > 0 and fits then
                 local key2 = n.weight / ch
+                -- the zone where this race starts: its beasts and plants are right there, so they are worth a little more
+                if startZone and not n.generic then
+                    for _, z in ipairs(n.usableZones) do if z == startZone then key2 = key2 * 0.8 break end end
+                end
                 if not best or key2 < bestKey then best, bestKey, bestCh = n, key2, ch end
             end
         end
@@ -880,7 +922,7 @@ function FG:GatherPlan(key, from, to, opts)
                 cur.s1 = s + 1
                 cur.expected = cur.expected + 1 / bestCh
             else
-                cur = { node = best, s0 = s, s1 = s + 1, expected = 1 / bestCh }
+                cur = { node = best, s0 = s, s1 = s + 1, expected = 1 / bestCh, zones = best.usableZones }
                 steps[#steps + 1] = cur
             end
         else
