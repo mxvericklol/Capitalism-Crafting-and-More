@@ -186,7 +186,7 @@ local function BuildRoute(p)
 
     -- stat tiles
     R.stats = {}
-    local defs = { { "Materials", "INV_Misc_Coin_01" }, { "Crafts", "INV_Hammer_20" }, { "Crafting time", "INV_Misc_PocketWatch_01" }, { "After selling", "INV_Misc_Coin_17" } }
+    local defs = { { "Materials", "INV_Misc_Coin_01" }, { "Crafts", "INV_Hammer_20" }, { "Crafting time", "INV_Misc_PocketWatch_01" }, { "After vendor sale", "INV_Misc_Coin_17" } }
     local tw = (W - 3 * 12) / 4
     for i, d in ipairs(defs) do
         local t = M.Panel(p, "panel", "border")
@@ -267,7 +267,7 @@ local function BuildRoute(p)
     d.mode = M.Segments(p, { { "step", "This step" }, { "whole", "Whole route" } },
         function() return P.st and P.st.whole and "whole" or "step" end,
         function(k) P.st.whole = (k == "whole"); R.Update(true) end, 160)
-    d.mode:SetPoint("TOPRIGHT", p, "TOPRIGHT", -28, -210)
+    d.mode:SetPoint("TOPRIGHT", p, "TOPRIGHT", -28, -214)
     d.info = M.Text(d, 11, "mute")
     d.info:SetPoint("TOPLEFT", 14, -66)
     d.tools = M.Text(d, 11, "mute")
@@ -468,7 +468,7 @@ local function BuildRoute(p)
             R.stats[2].value:SetText(tostring(plan.crafts))
             R.stats[3].value:SetText(FG.FormatDuration(plan.seconds or 0))
             local back = Cfg().ah and plan.ahValue or plan.vendorValue
-            R.stats[4].label:SetText(Cfg().ah and "AFTER SELLING (AH)" or "AFTER SELLING (VENDOR)")
+            R.stats[4].label:SetText(Cfg().ah and "AFTER AH SALE" or "AFTER VENDOR SALE")
             R.stats[4].value:SetText(Signed(plan.total, back or 0))
         end
     end
