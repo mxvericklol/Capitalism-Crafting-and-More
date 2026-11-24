@@ -61,6 +61,7 @@ local function ItemsState()
     if S and S.stamp == stamp then return S end
     S = { stamp = stamp, list = {}, ids = {}, i = 1, pending = {}, requested = 0, rounds = 0, running = false, done = false }
     for id in pairs(FG.db.prices or {}) do S.ids[#S.ids + 1] = id end
+    S.total, S.settled = #S.ids, 0          -- the progress shown counts items settled over all rounds, so it never goes back
     ShippedName(0)
     E.items = S
     return S
@@ -78,12 +79,14 @@ local function PumpItems(redraw)
             S.i = S.i + 1
             n = n + 1
             local price = FG:GetPrice(id)
+            S.settled = S.settled + 1
             if price then
                 local name = ShippedName(id) or (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id))
                 if name then
                     S.list[#S.list + 1] = { id = id, name = name, lname = name:lower(), price = price, crafted = craftedSet[id], recipe = recipeSet[id] }
                 else
                     S.pending[#S.pending + 1] = id
+                    S.settled = S.settled - 1
                     if C_Item and C_Item.RequestLoadItemDataByID and S.requested < 600 then
                         S.requested = S.requested + 1
                         pcall(C_Item.RequestLoadItemDataByID, id)
@@ -464,7 +467,7 @@ M.AddPage("economy", "Economy", M.ICON.gold, function(p)
                 or "No price data yet. Scan the Auction House (or use Auctionator) and this fills in.")
         end
         local loading = (v.itemsFilter and E.items and not E.items.done)
-            and ("   |   loading item names " .. math.min(E.items.i, #E.items.ids) .. " / " .. #E.items.ids) or ""
+            and ("   |   loading item names " .. E.items.settled .. " / " .. E.items.total) or ""
         P.status:SetText(("%d entries   |   Prices: %s%s"):format(#list, FG:SourceDescription(), loading))
 
     end

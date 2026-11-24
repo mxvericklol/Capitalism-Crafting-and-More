@@ -1606,11 +1606,14 @@ end
 function FG:SortBy(colIndex)
     local key = self.currentView.key
     local s = self.db.ui.sort[key]
-    if s and s.col == colIndex then
-        s.desc = not s.desc
+    -- three clicks: the column's first direction, the other direction, then no sort chosen (the list's own order)
+    local first = not self.currentView.cols[colIndex].asc
+    if not s or s.col ~= colIndex then
+        self.db.ui.sort[key] = { col = colIndex, desc = first }
+    elseif s.desc == first then
+        s.desc = not first
     else
-        local col = self.currentView.cols[colIndex]
-        self.db.ui.sort[key] = { col = colIndex, desc = not col.asc }
+        self.db.ui.sort[key] = nil
     end
     self:ApplyView()
     self:UpdateList()
