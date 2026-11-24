@@ -107,7 +107,7 @@ local function BuildRoute(p)
     R.back:SetPoint("TOPLEFT", 28, -20)
     R.back:SetScript("OnClick", function() P.ShowOverview() end)
 
-    R.follow = M.Button(p, "Follow route", 140, 30, true)
+    R.follow = M.Button(p, "Start route", 140, 30, true)
     R.follow:SetPoint("TOPRIGHT", p, "TOPRIGHT", -50, -18)
     R.follow.tipText = "Shows a small banner at the top of the screen with what to do next: get a tool, learn the recipe (with a waypoint to the trainer), buy materials and craft."
     R.follow.tip = R.follow.tipText
@@ -470,7 +470,7 @@ local function BuildRoute(p)
         if not R.fromBox.eb:HasFocus() then R.fromBox.eb:SetText(tostring(st.from)) end
         if not R.toBox.eb:HasFocus() then R.toBox.eb:SetText(tostring(st.to)) end
         R.fromBox:SetBackdropBorderColor(M.RGB("border")); R.toBox:SetBackdropBorderColor(M.RGB("border"))
-        R.follow:SetLabel(FG:RouteActive(st.key) and "Stop following" or "Follow route")
+        R.follow:SetLabel(FG:RouteActive(st.key) and "Stop route" or "Start route")
         -- a profession you have not learned has no route to follow (the banner would only say so)
         local active = FG:RouteActive(st.key)
         R.follow:SetEnabled(mine ~= nil or active)
@@ -531,7 +531,7 @@ local function BuildGather(p)
     G.back:SetPoint("TOPLEFT", 28, -20)
     G.back:SetScript("OnClick", function() P.ShowOverview() end)
 
-    G.follow = M.Button(p, "Follow route", 140, 30, true)
+    G.follow = M.Button(p, "Start route", 140, 30, true)
     G.follow:SetPoint("TOPRIGHT", p, "TOPRIGHT", -50, -18)
     G.follow.tip = "Shows a small banner at the top of the screen with what to do next: learn the profession, get the tool, which zone to gather in, and when to see the trainer."
     G.follow:SetScript("OnClick", function()
@@ -813,7 +813,7 @@ local function BuildGather(p)
         if not G.fromBox.eb:HasFocus() then G.fromBox.eb:SetText(tostring(st.from)) end
         if not G.toBox.eb:HasFocus() then G.toBox.eb:SetText(tostring(st.to)) end
         G.fromBox:SetBackdropBorderColor(M.RGB("border")); G.toBox:SetBackdropBorderColor(M.RGB("border"))
-        G.follow:SetLabel(FG:RouteActive(st.key) and "Stop following" or "Follow route")
+        G.follow:SetLabel(FG:RouteActive(st.key) and "Stop route" or "Start route")
         if plan then
             G.stats[1].value:SetText("~" .. plan.nodes .. " " .. FG.GatherKinds[st.key].noun .. "s")
             G.stats[2].label:SetText(st.key == "herbalism" and "HERBS WORTH" or (st.key == "skinning" and "LEATHER WORTH" or "ORE WORTH"))

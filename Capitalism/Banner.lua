@@ -483,7 +483,7 @@ local function Build()
     n.stop = CreateFrame("Button", nil, n, "UIPanelCloseButton")
     n.stop:SetSize(20, 20)
     n.stop:SetPoint("TOPRIGHT", n, "TOPRIGHT", 3, 3)
-    n.stop:SetScript("OnClick", function() FG:NavClear() end)
+    n.stop:SetScript("OnClick", function() FG:NavUserStop() end)
     n:Hide()
     f.nav = n
 
@@ -544,6 +544,15 @@ function FG:BannerRender(keepIndex)
     if not keepIndex then view.index = 1 end
     view.index = math.min(math.max(view.index, 1), #tasks)
     local t = tasks[view.index]
+    -- Starting the route, or coming to a new task, starts the navigation to it. The player can close the navigation (the X of the
+    -- arrow panel, or "Stop"): then it stays closed for that task and the route goes on by hand.
+    if t.dest and Opt("autoNav") and view.autoKey ~= t.key and r.navStopped ~= t.key then
+        view.autoKey = t.key
+        if not (self.Nav.dest and self.Nav.dest.name == t.dest.name) then
+            self:SetWaypoint(t.dest.map, t.dest.x, t.dest.y, t.dest.name)
+            self:NavSet(t.dest)
+        end
+    end
     local col = KIND_COLOR[t.kind] or { 1, 0.82, 0.25 }
     f.accent:SetColorTexture(col[1], col[2], col[3], 1)
     f.ring:SetVertexColor(col[1], col[2], col[3])
@@ -571,14 +580,23 @@ function FG:BannerRender(keepIndex)
     if self.NavChanged then self:NavChanged() end
 end
 
+-- the player closes the navigation: it stays closed for the current task
+function FG:NavUserStop()
+    local t = current.tasks and current.tasks[view.index]
+    if t and self.db and self.db.route then self.db.route.navStopped = t.key end
+    self:NavClear()
+    if self.db and self.db.route then self:BannerRender(true) end
+end
+
 -- the main button of the current task: navigate to an NPC, or run the task's own action
 function FG:AssistantGo()
     local t = current.tasks[view.index]
     if not t then return end
     if t.dest then
         if self.Nav.dest and self.Nav.dest.name == t.dest.name then
-            self:NavClear()
+            self:NavUserStop()
         else
+            if self.db.route and self.db.route.navStopped == t.key then self.db.route.navStopped = nil end
             self:SetWaypoint(t.dest.map, t.dest.x, t.dest.y, t.dest.name)
             self:NavSet(t.dest)
             self:Print(("Heading for %s%s."):format(t.dest.name, t.dest.zone and (" in " .. t.dest.zone) or ""))
@@ -731,6 +749,7 @@ function FG:RouteStart(prof, to, opts, silent)
     opts = opts or {}
     self.db.route = { prof = prof, to = math.min(300, to or 300), vendor = opts.vendor, drops = opts.drops, ah = opts.ah, skipped = opts.skipped }
     view.index = 1
+    view.autoKey = nil
     local f = Build()
     f:ClearAllPoints()
     if self.db.bannerPos then

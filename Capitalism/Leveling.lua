@@ -711,7 +711,8 @@ local RACE_START = { Human = 12, Dwarf = 1, Gnome = 1, NightElf = 141, Orc = 14,
 FG.ZoneFactionTable = ZONE_FACTION
 
 function FG:StartZone()
-    local _, raceFile = UnitRace and UnitRace("player")
+    if not UnitRace then return nil end
+    local _, raceFile = UnitRace("player")
     return raceFile and RACE_START[raceFile] or nil
 end
 
@@ -767,7 +768,7 @@ local function MobNodes(k)
             if item and rate >= 0.1 and req <= 300 then
                 local seen, zs = {}, {}
                 for _, z in ipairs(zones) do if not seen[z] and #zs < 4 then seen[z] = true; zs[#zs + 1] = z end end
-                list[#list + 1] = { name = name, req = req, sample = sample, zones = zs, item = item, rate = rate,
+                list[#list + 1] = { name = name, req = req, sample = sample, zones = zs, item = item, rate = rate, lvl = lvl,
                                     levels = minL == maxL and tostring(minL) or (minL .. "-" .. maxL), rows = {} }
             end
         end
@@ -780,7 +781,7 @@ local function MobNodes(k)
         for _, z in ipairs(zones) do if D.instances and D.instances[z] then dungeon = true end end
         if not dungeon and #zones > 0 and sample >= 30 then
             local lvl = math.floor((minL + maxL) / 2 + 0.5)
-            list[#list + 1] = { name = name, req = FG.SkinSkillFor(lvl), sample = sample, zones = zones, item = 2318, rate = 0.5,
+            list[#list + 1] = { name = name, req = FG.SkinSkillFor(lvl), sample = sample, zones = zones, item = 2318, rate = 0.5, lvl = lvl,
                                 levels = minL == maxL and tostring(minL) or (minL .. "-" .. maxL), rows = {} }
             haveLow = true
         end
@@ -869,6 +870,18 @@ local function OrePrice(self, id)
 end
 
 -- the plan from skill `from` up to `to`: { steps = { gather and train steps }, from, to, nodes, value, fees }
+-- the zones with the race's start zone first
+local function StartFirst(zones, startZone)
+    if not startZone then return zones end
+    local out, found = {}, false
+    for _, z in ipairs(zones) do
+        if z == startZone then found = true else out[#out + 1] = z end
+    end
+    if not found then return zones end
+    table.insert(out, 1, startZone)
+    return out
+end
+
 -- opts.scratch: plan as for a new character (learn the profession, every trainer step), whatever the player has now
 -- opts.fitLevel: only beasts the character level can handle (skinning), for the route banner
 function FG:GatherPlan(key, from, to, opts)
@@ -923,9 +936,15 @@ function FG:GatherPlan(key, from, to, opts)
             if k.mobs and myLevel and n.req > FG.SkinSkillFor(myLevel + 3) then fits = false end
             if ch > 0 and fits then
                 local key2 = n.weight / ch
-                -- the zone where this race starts: its beasts and plants are right there, so they are worth a little more
+                -- The zone where this race starts: people begin gathering there, so in the early levels it comes first by a wide margin
+                -- (the plants, veins and beasts are right at the start), and later only by a little.
                 if startZone and not n.generic then
-                    for _, z in ipairs(n.usableZones) do if z == startZone then key2 = key2 * 0.8 break end end
+                    for _, z in ipairs(n.usableZones) do if z == startZone then key2 = key2 * (s < 100 and 0.3 or 0.8) break end end
+                end
+                -- early on, stay with beasts a new character can kill: the "comfortable" level grows with the skill
+                if k.mobs and n.lvl and s < 100 then
+                    local comfy = 5 + s / 5
+                    if n.lvl > comfy then key2 = key2 * (1 + (n.lvl - comfy) * 0.6) end
                 end
                 if not best or key2 < bestKey then best, bestKey, bestCh = n, key2, ch end
             end
@@ -935,7 +954,7 @@ function FG:GatherPlan(key, from, to, opts)
                 cur.s1 = s + 1
                 cur.expected = cur.expected + 1 / bestCh
             else
-                cur = { node = best, s0 = s, s1 = s + 1, expected = 1 / bestCh, zones = best.usableZones }
+                cur = { node = best, s0 = s, s1 = s + 1, expected = 1 / bestCh, zones = StartFirst(best.usableZones, startZone) }
                 steps[#steps + 1] = cur
             end
         else
