@@ -61,22 +61,6 @@ local function HarvestNames()
     return HARVEST
 end
 
-local function Pattern(fmt)
-    local p = fmt:gsub("([%(%)%.%[%]%*%+%-%?%^%$])", "%%%1")
-    p = p:gsub("%%s", "(.+)")
-    p = p:gsub("%%d", "(%%d+)")
-    return p
-end
-
-local lootPatterns
-local function LootPatterns()
-    if lootPatterns then return lootPatterns end
-    lootPatterns = {}
-    if LOOT_ITEM_SELF_MULTIPLE then lootPatterns[#lootPatterns + 1] = { Pattern(LOOT_ITEM_SELF_MULTIPLE), true } end
-    if LOOT_ITEM_SELF then lootPatterns[#lootPatterns + 1] = { Pattern(LOOT_ITEM_SELF), false } end
-    return lootPatterns
-end
-
 local function CoinFromMessage(msg)
     local total = 0
     local g = GOLD_AMOUNT and msg:match((GOLD_AMOUNT:gsub("%%d", "(%%d+)")))
@@ -86,36 +70,81 @@ local function CoinFromMessage(msg)
     return total
 end
 
-local function OnLoot(msg)
-    if not state or state.paused then return end
-    for _, p in ipairs(LootPatterns()) do
-        local link, qty = msg:match("^" .. p[1] .. "$")
-        if link then
-            local id = tonumber(link:match("item:(%d+)"))
-            if id then
-                qty = p[2] and tonumber(qty) or 1
-                local e = state.items[id]
-                if not e then e = { id = id, n = 0, gold = 0 }; state.items[id] = e; state.itemList[#state.itemList + 1] = e end
-                local unit = FG.Farm.SellValue(id)
-                if unit == 0 then unit = FG:VendorSellPrice(id, nil) or 0 end
-                e.n = e.n + qty
-                e.gold = e.gold + unit * qty
-                state.gold = state.gold + unit * qty
+-- The bags are the truth: what is in them when the route starts is the baseline, and anything that comes into them after that is what the
+-- route made. Each item counts at what it sells for (the Auction House after its cut, or the vendor price when that is more).
+local function BagCounts()
+    local out = {}
+    local bags = (NUM_BAG_SLOTS or 4) + 1
+    for bag = 0, bags do
+        local slots = (C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerNumSlots(bag))
+            or (GetContainerNumSlots and GetContainerNumSlots(bag)) or 0
+        for slot = 1, slots do
+            local id, count
+            if C_Container and C_Container.GetContainerItemInfo then
+                local info = C_Container.GetContainerItemInfo(bag, slot)
+                if info then id, count = info.itemID, info.stackCount end
+            elseif GetContainerItemInfo then
+                local _, c, _, _, _, _, _, _, _, i = GetContainerItemInfo(bag, slot)
+                id, count = i, c
             end
-            return
+            if id then out[id] = (out[id] or 0) + (count or 1) end
         end
     end
+    return out
+end
+
+local function UnitValue(id)
+    local ah = FG.Farm.SellValue(id)
+    local vendor = FG:VendorSellPrice(id, nil) or 0
+    if vendor == 0 and C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+    return math.max(ah, vendor)
+end
+
+local function StartClock()
+    if state and not state.clock then state.clock = true end
+end
+
+local ShowGain                         -- (defined with the window)
+
+local function Gain(id, qty)
+    local e = state.items[id]
+    local isNew = not e
+    if not e then
+        e = { id = id, n = 0, gold = 0 }
+        state.items[id] = e
+        state.itemList[#state.itemList + 1] = e
+    end
+    e.unit = UnitValue(id)
+    e.n = e.n + qty
+    e.gold = e.unit * e.n
+    local total = state.coin
+    for _, it in ipairs(state.itemList) do total = total + it.gold end
+    state.gold = total
+    StartClock()
+    if ShowGain then ShowGain(e, isNew) end
+end
+
+local function OnBags()
+    if not state or not state.bag then return end
+    local now = BagCounts()
+    if state.phase ~= "loop" or state.paused then state.bag = now return end
+    for id, c in pairs(now) do
+        local prev = state.bag[id] or 0
+        if c > prev then Gain(id, c - prev) end
+    end
+    state.bag = now
 end
 
 local function OnHarvest()
     if not state or state.paused then return end
     state.harvests = state.harvests + 1
+    StartClock()
     local st = state.stop
     if st then st.got = (st.got or 0) + 1; st.lastGot = GetTime() end
 end
 
 local ev = CreateFrame("Frame")
-for _, name in ipairs({ "UNIT_SPELLCAST_SUCCEEDED", "CHAT_MSG_LOOT", "CHAT_MSG_MONEY", "CHAT_MSG_COMBAT_XP_GAIN" }) do pcall(ev.RegisterEvent, ev, name) end
+for _, name in ipairs({ "UNIT_SPELLCAST_SUCCEEDED", "BAG_UPDATE_DELAYED", "CHAT_MSG_MONEY", "CHAT_MSG_COMBAT_XP_GAIN" }) do pcall(ev.RegisterEvent, ev, name) end
 ev:SetScript("OnEvent", function(_, event, a, b, c)
     if not state then return end
     if event == "UNIT_SPELLCAST_SUCCEEDED" then
@@ -132,13 +161,14 @@ ev:SetScript("OnEvent", function(_, event, a, b, c)
                 end
             end
         end
-    elseif event == "CHAT_MSG_LOOT" then
-        OnLoot(a)
+    elseif event == "BAG_UPDATE_DELAYED" then
+        OnBags()
     elseif event == "CHAT_MSG_MONEY" then
         if not state.paused then
             local coin = CoinFromMessage(a)
             state.coin = state.coin + coin
             state.gold = state.gold + coin
+            if coin > 0 then StartClock() end
         end
     elseif event == "CHAT_MSG_COMBAT_XP_GAIN" then
         -- "X dies, you gain N experience": a kill of yours (the combat log events are closed to add-ons in this client)
@@ -275,9 +305,65 @@ local function BuildHud()
     f.stopBtn:SetPoint("LEFT", f.skip, "RIGHT", 6, 0)
     f.stopBtn:SetScript("OnClick", function() Run.Stop() end)
 
+    -- the materials gained, attached under the window: a row per item, new ones fade in, the quantity of one already there just goes up
+    local lp = m.Panel(f, "bg", "frame")
+    lp:SetWidth(264)
+    lp:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 0, -3)
+    lp.title = m.Text(lp, 9, "mute")
+    lp.title:SetPoint("TOPLEFT", 10, -8)
+    lp.title:SetText("MATERIALS GAINED")
+    lp.sum = m.Text(lp, 9, "mute", "RIGHT")
+    lp.sum:SetPoint("TOPRIGHT", -10, -8)
+    lp.rows = {}
+    lp:Hide()
+    f.loot = lp
+
     f:Hide()
     hud = f
     return f
+end
+
+local LOOT_ROW, LOOT_MAX = 20, 14
+
+ShowGain = function(e, isNew)
+    if not hud then return end
+    local lp = hud.loot
+    local m = M()
+    local row = e.row
+    if not row then
+        local i = #lp.rows + 1
+        if i > LOOT_MAX then return end
+        row = CreateFrame("Frame", nil, lp)
+        row:SetSize(244, LOOT_ROW)
+        row:SetPoint("TOPLEFT", lp, "TOPLEFT", 10, -22 - (i - 1) * LOOT_ROW)
+        row.icon = row:CreateTexture(nil, "ARTWORK")
+        row.icon:SetSize(16, 16); row.icon:SetPoint("LEFT", 0, 0)
+        row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        row.name = m.Text(row, 11, "text")
+        row.name:SetPoint("LEFT", 22, 0); row.name:SetWidth(112)
+        row.qty = m.Text(row, 11, "gold", "RIGHT")
+        row.qty:SetPoint("LEFT", 136, 0); row.qty:SetWidth(34)
+        row.val = m.Text(row, 11, "text", "RIGHT")
+        row.val:SetPoint("RIGHT", 0, 0); row.val:SetWidth(70)
+        lp.rows[i] = row
+        e.row = row
+        row.icon:SetTexture(FG:ItemIcon(e.id))
+        row.name:SetText(FG:ColoredItemName(e.id))
+        lp:SetHeight(30 + i * LOOT_ROW)
+        lp:Show()
+        if isNew then                                   -- a new item fades in; an item already in the list is only counted
+            row:SetAlpha(0)
+            local t = 0
+            m.Animate(function(dt)
+                t = t + dt
+                row:SetAlpha(math.min(1, t / 0.4))
+                return t >= 0.4
+            end)
+        end
+    end
+    row.qty:SetText("x" .. e.n)
+    row.val:SetText(Money(e.gold))
+    if state then lp.sum:SetText(Money(state.gold)) end
 end
 
 local function Draw()
@@ -289,7 +375,8 @@ local function Draw()
     f.title:SetText(first and first.name or "Route")
     f.sub:SetText(route.zoneName .. (s.paused and "   |cffffd100paused|r" or ""))
     if first and first.icon then f.icon:SetIcon(FG:ItemIcon(first.icon)) end
-    f.stats[1].value:SetText(Clock(s.active))
+    f.stats[1].value:SetText(s.clock and Clock(s.active) or "starts at 1st gather")
+    f.stats[1].value:SetFont(FG.M.FONT, s.clock and 13 or 10, "")
     f.stats[2].value:SetText(Money(s.gold))
     local rate = s.active > 60 and s.gold * 3600 / s.active or nil
     f.stats[3].value:SetText(rate and Money(rate) or "...")
@@ -325,7 +412,7 @@ local function Update(_, dt)
     local step = acc
     acc = 0
     if s.paused then Draw() return end
-    s.active = s.active + step
+    if s.clock then s.active = s.active + step end          -- the clock starts with the first thing you gather
     if s.phase == "loop" then
         local stop = s.stop
         local east, south = Relative(s.route, stop)
@@ -372,6 +459,7 @@ driver:SetScript("OnUpdate", Update)
 local function BeginLoop()
     if not state then return end
     state.phase = "loop"
+    state.bag = BagCounts()
     FG:NavClear()
     state.stop = state.stops[state.idx]
     state.stop.got, state.stop.lastGot, state.stop.arrived = nil, nil, nil
@@ -381,7 +469,8 @@ end
 function Run.Active() return state ~= nil end
 
 function Run.Start(route)
-    if not (route and route.order and #route.order > 0) then return end
+    route = route and FG.Farm.Materialize(route)           -- a route kept between sessions has no stops yet
+    if not (route and route.order and #route.order > 0) then FG:Print("This route could not be made again: use Recalculate on the Gather page.") return end
     if state then Run.Stop(true) end
     local m = M()
     if m and m.frame then m.frame:Hide() end
@@ -389,7 +478,12 @@ function Run.Start(route)
     state = { route = route, stops = stops, idx = 1, phase = "travel", active = 0, lapStart = 0, laps = 0, lapTimes = {},
               items = {}, itemList = {}, gold = 0, coin = 0, harvests = 0, kills = 0, startedAt = time(), paused = false }
     state.stop = stops[1]
-    BuildHud():Show()
+    state.clock = false
+    local h = BuildHud()
+    for _, r in ipairs(h.loot.rows) do r:Hide() end
+    wipe(h.loot.rows)
+    h.loot:Hide()
+    h:Show()
     -- already there: start at once; otherwise the route assistant's navigation takes the player to the first stop
     local here = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
     local zy = FG.Farm.ZoneYards(route.zone)
@@ -416,7 +510,7 @@ function Run.Stop(silent)
     local s = state
     if not s then return end
     state = nil
-    if hud then hud:Hide() end
+    if hud then hud:Hide(); if hud.loot then hud.loot:Hide() end end
     FG:NavClear()
     if s.active >= 60 then
         FG.db.farmRuns = FG.db.farmRuns or {}

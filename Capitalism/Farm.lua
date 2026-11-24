@@ -107,9 +107,14 @@ Farm.SellValue = SellValue
 ---------------------------------------------------------------------------
 local cache = {}
 
+-- The routes depend on the prices (a new scan or another price source), your measured kill speed, your finished runs (they correct the
+-- estimates) and the model itself (Farm.MODEL: raised whenever the way routes are worked out changes). Not on your bags: opening the window
+-- does not make the routes come out again.
+Farm.MODEL = 4
 local function Stamp()
     local fs = FG.db.farm or {}
-    return (FG.PlanStamp and FG:PlanStamp() or "") .. "|" .. (fs.dpsMul or 1)
+    local db = FG.db
+    return tostring(db.scanTime or 0) .. "|" .. tostring(db.source or "") .. "|" .. (fs.dpsMul or 1) .. "|" .. Farm.MODEL .. "|" .. #(db.farmRuns or {})
 end
 
 -- copper one item is worth: the Auction House (after the cut), or the vendor when it is not sold there (gray items)
@@ -622,14 +627,18 @@ function Farm.Build(kind, opts, done)
                 for c = 1, cut do chosen[c] = ts[c] end
                 local stops = MakeStops(z, chosen)
                 if stops and #stops >= 3 then
-                    local variants = { stops }
+                    local variants = { { stops = stops, k = 1, g = 1 } }
                     for k = 2, 5 do
                         local rg = Regions(stops, k)
-                        if rg then for _, g in ipairs(rg) do variants[#variants + 1] = g end end
+                        if rg then for gi, g in ipairs(rg) do variants[#variants + 1] = { stops = g, k = k, g = gi } end end
                     end
+                    local names = {}
+                    for c = 1, cut do names[c] = chosen[c].name end
                     for vi, v in ipairs(variants) do
-                        local r = RouteFor(kind, z, chosen, v, mount)
+                        local r = RouteFor(kind, z, chosen, v.stops, mount)
                         r.part = vi > 1
+                        r.spec = { zone = z, names = names, k = v.k, g = v.g }          -- how to make the same loop again (Farm.Materialize)
+                        r.opts = { skill = opts.skill, fit = opts.fit, mount = opts.mount, level = opts.level }
                         -- a loop over Farm.MAX_LAP_YARDS is a long walk to plan: it competes with its pay cut by how much too long it is
                         r.score = r.gph / math.max(1, r.yards / Farm.MAX_LAP_YARDS) ^ 1.5
                         if r.nodes >= 5 and (not best or r.score > best.score) then best = r end
@@ -637,10 +646,10 @@ function Farm.Build(kind, opts, done)
                 end
             end
             if best then routes[#routes + 1] = best end
-            if debugprofilestop and debugprofilestop() - startT > 30 then break end
+            if debugprofilestop and debugprofilestop() - startT > 8 then break end
         end
         if i <= #zoneList then
-            C_Timer.After(0.02, Step)
+            C_Timer.After(0.03, Step)
         else
             -- what your own runs of this profession made against the estimate corrects every route of it
             local cal, calRuns = 1, 0
@@ -663,6 +672,32 @@ end
 
 -- routes of a profession kept for as long as the prices and the settings stay the same
 local routeCache = {}
+
+-- the routes as they are saved between sessions: everything but the stops (a route that is started makes its own again)
+local function Slim(routes)
+    local out = {}
+    for _, r in ipairs(routes) do
+        local c = {}
+        for k2, v in pairs(r) do
+            if k2 ~= "order" and k2 ~= "satItems" then c[k2] = v end
+        end
+        c.types = {}
+        for i, t in ipairs(r.types) do
+            local tc = {}
+            for k2, v in pairs(t) do if k2 ~= "parts" then tc[k2] = v end end
+            tc.parts = {}
+            for _, p in ipairs(t.parts or {}) do
+                if #tc.parts < 3 then tc.parts[#tc.parts + 1] = { id = p.id, rate = p.rate, unit = p.unit } end
+            end
+            c.types[i] = tc
+        end
+        out[#out + 1] = c
+    end
+    return out
+end
+
+-- Routes come from the memory, or from the saved ones, as long as the prices and the settings are the same; they are only worked out
+-- again after a new scan (or another price source), when you ask for it (Recalculate), or when the model changes.
 function Farm.Routes(kind, opts, done)
     local key = kind .. "|" .. tostring(opts.skill) .. "|" .. tostring(opts.fit) .. "|" .. tostring(opts.mount) .. "|" .. (opts.level or 0) .. "|" .. Stamp()
     local c = routeCache[kind]
@@ -671,11 +706,19 @@ function Farm.Routes(kind, opts, done)
         c.waiting[#c.waiting + 1] = done
         return
     end
+    FG.db.farmCache = FG.db.farmCache or {}
+    local saved = FG.db.farmCache[kind .. "|" .. tostring(opts.skill) .. "|" .. tostring(opts.fit) .. "|" .. tostring(opts.mount)]
+    if saved and saved.key == key and saved.routes and #saved.routes > 0 then
+        routeCache[kind] = { key = key, routes = saved.routes, waiting = {} }
+        done(saved.routes, true)
+        return
+    end
     c = { key = key, waiting = { done } }
     routeCache[kind] = c
     Farm.Build(kind, opts, function(routes)
         if routeCache[kind] ~= c then return end
         c.routes = routes
+        FG.db.farmCache[kind .. "|" .. tostring(opts.skill) .. "|" .. tostring(opts.fit) .. "|" .. tostring(opts.mount)] = { key = key, routes = Slim(routes) }
         for _, cb in ipairs(c.waiting) do pcall(cb, routes, false) end
         c.waiting = {}
     end)
@@ -683,5 +726,34 @@ end
 
 function Farm.Invalidate(kind)
     if kind then routeCache[kind] = nil else routeCache = {} end
+    if FG.db then
+        if kind then
+            for k2 in pairs(FG.db.farmCache or {}) do if k2:find("^" .. kind .. "|") then FG.db.farmCache[k2] = nil end end
+        else
+            FG.db.farmCache = nil
+        end
+    end
     cache = {}
+end
+
+-- A route kept without its stops gets them back: the same targets, the same zone, the same part of it.
+function Farm.Materialize(r)
+    if r.order then return r end
+    local spec = r.spec
+    if not spec then return r end
+    local targets, _, mount = Prepare(r.kind, r.opts or {})
+    local byName = {}
+    for _, t in ipairs(targets) do byName[t.name] = t end
+    local chosen = {}
+    for _, nm in ipairs(spec.names) do if byName[nm] then chosen[#chosen + 1] = byName[nm] end end
+    local stops = MakeStops(spec.zone, chosen)
+    if not stops then return r end
+    local group = stops
+    if spec.k > 1 then
+        local rg = Regions(stops, spec.k)
+        group = rg and rg[spec.g] or stops
+    end
+    local made = RouteFor(r.kind, spec.zone, chosen, group, mount)
+    r.order = made.order
+    return r
 end
