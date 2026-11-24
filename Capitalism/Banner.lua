@@ -59,8 +59,13 @@ function FG:TrainerFor(profName, learnedAt, prefZone)
         if rk[2] <= math.max(learnedAt or 1, 1) then pick = rk end
     end
     pick = pick or ranks[1]
-    local fac = self:PlayerFaction()
+    local fac = self.EffectiveFaction and self:EffectiveFaction() or self:PlayerFaction()
     local here = self.ContinentOf and self.ContinentOf(self.PlayerMapID and self.PlayerMapID())
+    if prefZone and self.ContinentOf then                      -- a route from the start zone: trainers near that zone, not near where you stand
+        local startMap = self:MapIDForZone(prefZone)
+        local c = startMap and self.ContinentOf(startMap)
+        if c then here = c end
+    end
     local best, bestScore
     for _, t in ipairs(pick[6]) do
         local react = (fac == 2) and t[5] or t[4]
@@ -109,7 +114,7 @@ function FG:GatherRouteTasks(r)
         if not st.gap then first = st break end
     end
     if not rank then
-        local t = self:TrainerFor(k.name, 1)
+        local t = self:TrainerFor(k.name, 1, self:StartZone())
         local dest = t and NPCDest(t.id, t.name)
         Add({ key = "learn:" .. r.prof, kind = "learn", title = "Learn the profession", text = "Learn " .. k.name,
               detail = t and ("From %s%s - %s"):format(t.name, dest and dest.zone and (" in " .. dest.zone) or "", self.FormatMoney(10)) or "From your profession trainer",

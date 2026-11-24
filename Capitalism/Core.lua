@@ -584,6 +584,34 @@ SlashCmdList["CAPITALISM"] = function(msg)
         if FG.ApplyPortraitCamera then FG:ApplyPortraitCamera() end
         FG:Print(("Portrait camera: distance %s, x %s, y %s, z %s  (/cap model alone resets it)"):format(
             tostring(c.scale or 1.55), tostring(c.x or 0), tostring(c.y or 0), tostring(c.z or 0)))
+    elseif msg == "simall" then
+        -- the gathering routes for every race, written to CapitalismDB.simLog (read it after /reload): for checking the starting zones
+        local races = { "Human", "Dwarf", "Gnome", "NightElf", "Orc", "Troll", "Tauren", "Scourge", "Zephras" }
+        local out = {}
+        for _, race in ipairs(races) do
+            FG.testRace = race
+            for _, key in ipairs({ "mining", "herbalism", "skinning" }) do
+                local ok, plan = pcall(FG.GatherPlan, FG, key, 1, 300, { scratch = true })
+                local lines = {}
+                if ok and plan then
+                    for i, st in ipairs(plan.steps) do
+                        if i > 9 then break end
+                        if st.train then
+                            lines[#lines + 1] = ("TRAIN %s: %s (%s)"):format(st.rankName, st.trainer and st.trainer.name or "?", st.zone or "?")
+                        elseif st.node then
+                            lines[#lines + 1] = ("%s %d-%d [%s] %s"):format(st.node.name, st.s0, st.s1,
+                                (st.zones and st.zones[1]) and FG:ZoneName(st.zones[1]) or "any", st.node.levels and ("lvl " .. st.node.levels) or "")
+                        end
+                    end
+                else
+                    lines[1] = "ERROR " .. tostring(plan)
+                end
+                out[race .. "/" .. key] = lines
+            end
+        end
+        FG.testRace = nil
+        FG.db.simLog = out
+        FG:Print("simall done: /reload to write CapitalismDB.simLog to disk.")
     elseif msg:find("^gather") then
         local key = msg:match("^gather%s+(%S+)") or "mining"
         local plan = FG.GatherPlan and FG:GatherPlan(key, 1, 300)

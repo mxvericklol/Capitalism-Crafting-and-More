@@ -704,21 +704,35 @@ FG.GatherKinds = KINDS
 local ZONE_FACTION = {
     [12] = "A", [1] = "A", [141] = "A", [40] = "A", [38] = "A", [44] = "A", [10] = "A", [11] = "A", [148] = "A",
     [1519] = "A", [1537] = "A", [1657] = "A",
-    [14] = "H", [215] = "H", [85] = "H", [130] = "H", [1637] = "H", [1638] = "H", [1497] = "H",
+    [14] = "H", [215] = "H", [85] = "H", [130] = "H", [17] = "H", [1637] = "H", [1638] = "H", [1497] = "H",   -- 17: the Barrens
 }
 -- where each race starts (the zone of its first levels): used for the early examples of a route
 local RACE_START = { Human = 12, Dwarf = 1, Gnome = 1, NightElf = 141, Orc = 14, Troll = 14, Tauren = 215, Scourge = 85, Undead = 85 }
 FG.ZoneFactionTable = ZONE_FACTION
 
+-- races and their faction, for trying the routes of another race (/cap simall); the real race and faction are used otherwise
+local RACE_FACTION = { Human = 1, Dwarf = 1, Gnome = 1, NightElf = 1, Orc = 2, Troll = 2, Tauren = 2, Scourge = 2, Undead = 2 }
+local NEUTRAL_START = 16593        -- Zephras Isle: the start zone of a race this addon does not know (both factions can be there)
+
+function FG:EffectiveFaction()
+    if self.testRace then return RACE_FACTION[self.testRace] end
+    return self:PlayerFaction()
+end
+
 function FG:StartZone()
-    if not UnitRace then return nil end
-    local _, raceFile = UnitRace("player")
-    return raceFile and RACE_START[raceFile] or nil
+    local raceFile = self.testRace
+    if not raceFile then
+        if not UnitRace then return nil end
+        local _, r = UnitRace("player")
+        raceFile = r
+    end
+    if not raceFile then return nil end
+    return RACE_START[raceFile] or NEUTRAL_START
 end
 
 -- the zones of a node this player can use: not the other faction's home zones
 local function UsableZones(self, zones)
-    local f = self:PlayerFaction()
+    local f = self:EffectiveFaction()
     if not f then return zones end
     local mine = (f == 1) and "A" or "H"
     local out = {}
@@ -798,11 +812,30 @@ local function MobNodes(k)
     return list
 end
 
+-- every zone with spawn data (Data_Spawns.lua) is a zone where the node can be found, most spawns first, after the zones the loot
+-- data names: the loot data only keeps the top three, and a start zone is often not among them
+local function AddSpawnZones(list)
+    for _, n in ipairs(list) do
+        local spawns = D.nodeSpawns and D.nodeSpawns[n.name]
+        if spawns then
+            local zs = {}
+            for z, sp in pairs(spawns) do zs[#zs + 1] = { z, sp[1] } end
+            table.sort(zs, function(a, b) return a[2] > b[2] end)
+            local seen = {}
+            for _, z in ipairs(n.zones) do seen[z] = true end
+            for _, e in ipairs(zs) do
+                if not seen[e[1]] and #n.zones < 14 then n.zones[#n.zones + 1] = e[1]; seen[e[1]] = true end
+            end
+        end
+    end
+end
+
 local function Nodes(key)
     if cache[key] then return cache[key] end
     local k = KINDS[key]
     if k.mobs then
         local list = MobNodes(k)
+        AddSpawnZones(list)
         local maxSample = 1
         for _, n in ipairs(list) do maxSample = math.max(maxSample, n.sample) end
         for _, n in ipairs(list) do
@@ -844,6 +877,7 @@ local function Nodes(key)
         maxSample = math.max(maxSample, n.sample)
     end
     for _, n in ipairs(list) do n.weight = (maxSample / math.max(n.sample, 1)) ^ EFFORT_POWER end
+    AddSpawnZones(list)
     table.sort(list, function(a, b) return a.req < b.req end)
     cache[key] = list
     return list
@@ -918,7 +952,7 @@ function FG:GatherPlan(key, from, to, opts)
         end
     end
 
-    local faction = self:PlayerFaction() or 0
+    local faction = self:EffectiveFaction() or 0
     local startZone = self:StartZone()
     local myLevel = (opts.fitLevel and rank and UnitLevel and UnitLevel("player")) or nil     -- a learned profession: only beasts you can kill
     for s = from, to - 1 do
