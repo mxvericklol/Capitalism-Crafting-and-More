@@ -584,6 +584,101 @@ SlashCmdList["CAPITALISM"] = function(msg)
         if FG.ApplyPortraitCamera then FG:ApplyPortraitCamera() end
         FG:Print(("Portrait camera: distance %s, x %s, y %s, z %s  (/cap model alone resets it)"):format(
             tostring(c.scale or 1.55), tostring(c.x or 0), tostring(c.y or 0), tostring(c.z or 0)))
+    elseif msg == "guidecmp" then
+        -- our routes next to Wowhead's step-by-step guides (Data_Spawns.lua: FG.Data.guideCmp), priced with the same scan
+        local rev = {}
+        for id, nm in pairs(FG.Data.names or {}) do rev[nm:lower()] = id end
+        local out = {}
+        local function Money(c) return FG.FormatMoney(c or 0, true) end
+        for _, pr in ipairs(FG.Data.levelingProfs or {}) do
+            local key = pr[1]
+            local steps = FG.Data.guideCmp and FG.Data.guideCmp[key]
+            if steps then
+                local recs = {}
+                for _, r in ipairs(FG:LevelRecipes(key)) do recs[r.name:lower()] = r end
+                -- Wowhead's guide: what the materials cost, and what the products leave over for a vendor
+                local produced, buyQty, unknown, crafts = {}, {}, {}, 0
+                local sale = 0
+                for _, st in ipairs(steps) do
+                    crafts = crafts + st[4]
+                    for _, m in ipairs(st[5]) do
+                        local id = rev[m[2]:lower()]
+                        if not id then unknown[#unknown + 1] = m[2]
+                        else
+                            local covered = math.min(m[1], produced[id] or 0)       -- made earlier in the guide: not bought
+                            produced[id] = (produced[id] or 0) - covered
+                            buyQty[id] = (buyQty[id] or 0) + (m[1] - covered)
+                        end
+                    end
+                    local rec = recs[st[3]:lower()]
+                    if rec and rec.product and rec.product > 0 then
+                        produced[rec.product] = (produced[rec.product] or 0) + st[4] * (rec.yield or 1)
+                    end
+                end
+                local mats = 0
+                for id, q in pairs(buyQty) do
+                    local unit = FG:LadderAverage(id, q) or FG:ReagentPrice(id)
+                    if unit then mats = mats + unit * q else unknown[#unknown + 1] = FG:ItemName(id) end
+                end
+                for id, q in pairs(produced) do sale = sale + (FG:VendorSellPrice(id, nil) or 0) * q end
+                local ok, plan = pcall(FG.LevelPlan, FG, key, 1, 300, { vendor = true, drops = true })
+                local rec = { guideCrafts = crafts, guideMaterials = Money(mats), guideVendorSale = Money(sale), guideNet = Money(mats - sale),
+                              unknownNames = table.concat(unknown, "; ") }
+                if ok and plan then
+                    local ourMats = plan.total - (plan.fees or 0) - (plan.toolCost or 0)
+                    rec.ourCrafts, rec.ourMaterials, rec.ourFees, rec.ourTools = plan.crafts, Money(ourMats), Money(plan.fees), Money(plan.toolCost)
+                    rec.ourVendorSale, rec.ourNet = Money(plan.vendorValue), Money(ourMats - plan.vendorValue)
+                    rec.ourAHValue = Money(plan.ahValue)
+                    local lines = {}
+                    for _, stp in ipairs(plan.steps) do
+                        if not stp.gap then
+                            lines[#lines + 1] = ("%d-%d %s x%d (%s)"):format(stp.s0, stp.s1, stp.rec.name, stp.crafts, Money(stp.cost))
+                        end
+                    end
+                    rec.ourSteps = lines
+                end
+                local gl = {}
+                for _, st in ipairs(steps) do gl[#gl + 1] = ("%d-%d %s x%d"):format(st[1], st[2], st[3], st[4]) end
+                rec.guideSteps = gl
+                out[key] = rec
+            end
+        end
+        FG.db.guideCmp = out
+        FG:Print("guidecmp done: /reload to write CapitalismDB.guideCmp to disk.")
+    elseif msg == "priceaudit" then
+        -- where the costs of the leveling routes come from: written to CapitalismDB.priceAudit (read it after /reload)
+        local out = { scanAgeHours = FG.db.scanTime and (time() - FG.db.scanTime) / 3600 or -1, source = FG.db.source, items = 0 }
+        for _ in pairs(FG.db.prices or {}) do out.items = out.items + 1 end
+        for _, pr in ipairs(FG.Data.levelingProfs or {}) do
+            local key = pr[1]
+            local ok, plan = pcall(FG.LevelPlan, FG, key, 1, 300, { vendor = true, drops = true })
+            local rec = { }
+            if ok and plan then
+                rec.total, rec.fees, rec.tools, rec.crafts, rec.steps = plan.total, plan.fees, plan.toolCost, plan.crafts, #plan.steps
+                local partial, unpriced, top = 0, {}, {}
+                for _, st in ipairs(plan.steps) do if st.partial then partial = partial + 1 end end
+                for _, m in ipairs(FG:LevelMaterials(plan, nil)) do
+                    local base, tag = FG:ReagentPrice(m.id)
+                    local unit = FG:LevelUnitPrice(m.id, true)
+                    if not base then unpriced[#unpriced + 1] = FG:ItemName(m.id) .. " x" .. m.qty
+                    else
+                        local e = FG.db.prices[m.id]
+                        top[#top + 1] = { cost = (unit or base) * m.qty, line = ("%s x%d: unit %s (lowest %s, %s, listed %s, ladder %s)"):format(
+                            FG:ItemName(m.id), m.qty, FG.FormatMoney(unit or base, true), FG.FormatMoney(base, true), tag or "?",
+                            tostring(e and e.q), (e and e.l) and "yes" or "no") }
+                    end
+                end
+                table.sort(top, function(x, y) return x.cost > y.cost end)
+                rec.partialSteps, rec.unpriced = partial, unpriced
+                rec.top = {}
+                for i = 1, math.min(5, #top) do rec.top[i] = top[i].line end
+            else
+                rec.error = tostring(plan)
+            end
+            out[key] = rec
+        end
+        FG.db.priceAudit = out
+        FG:Print("priceaudit done: /reload to write CapitalismDB.priceAudit to disk.")
     elseif msg == "simall" then
         -- the gathering routes for every race, written to CapitalismDB.simLog (read it after /reload): for checking the starting zones
         local races = { "Human", "Dwarf", "Gnome", "NightElf", "Orc", "Troll", "Tauren", "Scourge", "SkyborneAlliance", "SkyborneHorde" }
