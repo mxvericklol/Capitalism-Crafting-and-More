@@ -26,7 +26,7 @@ Farm.TAPS = { mining = 3 }
 Farm.TAP_TIME = 3.5                         -- cast and loot at one node
 Farm.SKIN_TIME = 5                                                      -- skin and loot one beast
 Farm.PULL_TIME = 2                                                      -- walking to a beast and starting the fight
-Farm.DETOUR = 1.25                                                      -- paths are not straight lines
+Farm.DETOUR = 1.1                                                       -- paths are not straight lines (the ground cost of the map is in the distances too)
 Farm.RUN = 7
 Farm.STOP_RADIUS = 25
 Farm.MAX_LAP_YARDS = 7000                                               -- a loop longer than this loses pay in the choice of route
@@ -114,7 +114,7 @@ local cache = {}
 -- The routes depend on the prices (a new scan or another price source), your measured kill speed, your finished runs (they correct the
 -- estimates) and the model itself (Farm.MODEL: raised whenever the way routes are worked out changes). Not on your bags: opening the window
 -- does not make the routes come out again.
-Farm.MODEL = 7
+Farm.MODEL = 8
 local function Stamp()
     local fs = FG.db.farm or {}
     local db = FG.db
@@ -306,12 +306,28 @@ end
 ---------------------------------------------------------------------------
 -- Loops
 ---------------------------------------------------------------------------
-local function Dist(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
+-- the distance between two stops in yards of walking: the straight distance times how hard the ground between them is (Terrain.lua: the 2D
+-- map says where the mountains and roads are, what players walked overrides it). Worked out once per pair.
+local function Dist(a, b)
+    local e = math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
+    local f = a.field
+    if not f or not a.k or not b.k then return e end
+    local key = a.k < b.k and (a.k * 1048576 + b.k) or (b.k * 1048576 + a.k)
+    local m = f.pairs[key]
+    if not m then
+        m = FG.Terrain.LineMult(f, a.px / 100, a.py / 100, b.px / 100, b.py / 100)
+        f.pairs[key] = m
+    end
+    return e * m
+end
+
+local stopKey = 0
 
 -- stops: the spawn points of the chosen targets in one zone, points closer than STOP_RADIUS are one stop
 local function MakeStops(zone, targets)
     local zy = ZoneYards(zone)
     if not zy then return nil end
+    local field = FG.Terrain and FG.Terrain.Field(zone) or nil
     local stops = {}
     local cell = Farm.STOP_RADIUS
     local grid = {}
@@ -344,7 +360,9 @@ local function MakeStops(zone, targets)
                     found.work = found.work + t.work * share
                     found.types[t.name] = (found.types[t.name] or 0) + share
                 else
-                    local s = { x = x, y = y, px = px, py = py, n = share, value = t.value * share, work = t.work * share, types = { [t.name] = share } }
+                    stopKey = stopKey + 1
+                    local s = { x = x, y = y, px = px, py = py, n = share, value = t.value * share, work = t.work * share, types = { [t.name] = share },
+                                k = stopKey, field = field }
                     stops[#stops + 1] = s
                     local key = gx * 4096 + gy
                     grid[key] = grid[key] or {}
@@ -537,7 +555,7 @@ local function Absorb(order, rest, mount, respawn)
     for _, s2 in ipairs(order) do
         local types = {}
         for k2, v in pairs(s2.types) do types[k2] = v end
-        out[#out + 1] = { x = s2.x, y = s2.y, px = s2.px, py = s2.py, n = s2.n, value = s2.value, work = s2.work, types = types }
+        out[#out + 1] = { x = s2.x, y = s2.y, px = s2.px, py = s2.py, n = s2.n, value = s2.value, work = s2.work, types = types, k = s2.k, field = s2.field }
     end
     if not rest or #rest == 0 or #out < 2 then return out end
     local ev = Evaluate(out, mount, respawn)
@@ -567,7 +585,7 @@ local function Absorb(order, rest, mount, respawn)
                     if r.value >= 0.5 * rate * (detour + r.work) then
                         local types = {}
                         for k2, v in pairs(r.types) do types[k2] = v end
-                        table.insert(out, bi + 1, { x = r.x, y = r.y, px = r.px, py = r.py, n = r.n, value = r.value, work = r.work, types = types })
+                        table.insert(out, bi + 1, { x = r.x, y = r.y, px = r.px, py = r.py, n = r.n, value = r.value, work = r.work, types = types, k = r.k, field = r.field })
                     end
                 end
             end
@@ -683,6 +701,7 @@ function Farm.Build(kind, opts, done)
             local z = zoneList[i]
             i = i + 1
             local ts = zones[z]
+            if FG.Terrain then FG.Terrain.Field(z).pairs = {} end                      -- the line costs of the zone before: not needed any more
             table.sort(ts, function(a, b) if a.value ~= b.value then return a.value > b.value end return a.name < b.name end)
             local best
             -- the best few kinds of target together (the most valuable first), the whole zone or just its best part

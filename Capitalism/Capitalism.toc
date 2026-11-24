@@ -13,6 +13,7 @@ Data_Skinning.lua
 Data_Gathering.lua
 Data_Spawns.lua
 Data_Farm.lua
+Data_TerrainPrior.lua
 FarmRun.lua
 Terrain.lua
 Data_Sources.lua

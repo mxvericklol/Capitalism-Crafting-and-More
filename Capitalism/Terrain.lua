@@ -400,3 +400,176 @@ end
 
 function T.SpawnPoints(zone) return SpawnPoints()[zone] end
 function T.SpawnPointsByZone() return SpawnPoints() end
+
+---------------------------------------------------------------------------
+-- The cost of ground, for the routes
+--   from the 2D zone map (Data_TerrainPrior.lua): open ground 1, mountains 2.2 to 8 (crossed only when there is no way round), roads 0.55
+--   from what players walked: a walked cell costs 0.6, whatever the map says (a path between peaks is a path)
+-- A cost of 2 means: walking there takes twice as long as the same distance on open ground.
+---------------------------------------------------------------------------
+local PRIOR_COST = { A = 1.0, B = 2.2, C = 4.5, D = 8.0, E = 0.55 }
+local WALKED_COST, SWIM_COST = 0.6, 3.0
+local PG = 125
+
+local priors = {}
+local function Prior(zone)
+    local p = priors[zone]
+    if p ~= nil then return p end
+    local s = D.terrainPrior and D.terrainPrior[zone]
+    if not s then priors[zone] = false return false end
+    p = {}
+    local pos = 0
+    for code, len in s:gmatch("(%u)([%l%d]+)") do
+        local n = FromB36(len)
+        local c = PRIOR_COST[code] or 1
+        for k = pos, pos + n - 1 do p[k] = c end
+        pos = pos + n
+    end
+    priors[zone] = p
+    return p
+end
+
+local fields = {}
+-- the cost field of a zone (zone id): { cost = { [cell index] = cost }, map, pairs = cache of line costs }
+function T.Field(zone)
+    local map = FG.MapIDForZone and FG:MapIDForZone(zone)
+    local z = map and Zone(map)
+    local own = z and z.n or 0
+    local f = fields[zone]
+    if f and f.own == own then return f end
+    local prior = Prior(zone)
+    local cost = {}
+    for cy = 0, GRID - 1 do
+        local prow = math.floor(cy / 2) * PG
+        for cx = 0, GRID - 1 do
+            cost[cy * GRID + cx] = prior and prior[prow + math.floor(cx / 2)] or 1
+        end
+    end
+    if z then
+        local function Apply(cells)
+            for i, fl in pairs(cells) do
+                if bit.band(fl, F_WALK) ~= 0 then
+                    if cost[i] > WALKED_COST then cost[i] = WALKED_COST end
+                else
+                    cost[i] = SWIM_COST                    -- only ever swum: water is slow
+                end
+            end
+        end
+        Apply(z.shipped)
+        Apply(z.cells)
+    end
+    f = { zone = zone, map = map, cost = cost, own = own, pairs = {}, prior = prior and true or false }
+    fields[zone] = f
+    return f
+end
+
+-- the average cost along the straight line between two points (0 to 1 on the zone map): how much longer than open ground it takes
+function T.LineMult(f, x1, y1, x2, y2)
+    local cost = f.cost
+    local cx0, cy0 = math.floor(x1 * GRID), math.floor(y1 * GRID)
+    local cx1, cy1 = math.floor(x2 * GRID), math.floor(y2 * GRID)
+    cx0, cy0 = math.max(0, math.min(GRID - 1, cx0)), math.max(0, math.min(GRID - 1, cy0))
+    cx1, cy1 = math.max(0, math.min(GRID - 1, cx1)), math.max(0, math.min(GRID - 1, cy1))
+    local dx, dy = math.abs(cx1 - cx0), -math.abs(cy1 - cy0)
+    local sx, sy = cx0 < cx1 and 1 or -1, cy0 < cy1 and 1 or -1
+    local err = dx + dy
+    local sum, n = 0, 0
+    local guard = 0
+    while guard < 600 do
+        guard = guard + 1
+        sum = sum + cost[cy0 * GRID + cx0]
+        n = n + 1
+        if cx0 == cx1 and cy0 == cy1 then break end
+        local e2 = 2 * err
+        if e2 >= dy then err = err + dy; cx0 = cx0 + sx end
+        if e2 <= dx then err = err + dx; cy0 = cy0 + sy end
+    end
+    return sum / n
+end
+
+-- A*: the cheapest way over the cells, as waypoints (0 to 1 on the zone map) every few cells, and the cost relative to open ground
+-- (the length of the way times its cost, divided by the straight distance). Returns nil when there is no way.
+local NEIGH = { { 1, 0, 1 }, { -1, 0, 1 }, { 0, 1, 1 }, { 0, -1, 1 }, { 1, 1, 1.414 }, { 1, -1, 1.414 }, { -1, 1, 1.414 }, { -1, -1, 1.414 } }
+function T.FindPath(f, x1, y1, x2, y2)
+    local cost = f.cost
+    local sx, sy = math.max(0, math.min(GRID - 1, math.floor(x1 * GRID))), math.max(0, math.min(GRID - 1, math.floor(y1 * GRID)))
+    local tx, ty = math.max(0, math.min(GRID - 1, math.floor(x2 * GRID))), math.max(0, math.min(GRID - 1, math.floor(y2 * GRID)))
+    local start, goal = sy * GRID + sx, ty * GRID + tx
+    if start == goal then return { { x2, y2 } }, 1 end
+    local g, came, closed = { [start] = 0 }, {}, {}
+    -- binary heap of { f, index }
+    local heap, hn = {}, 0
+    local function Push(fv, idx)
+        hn = hn + 1
+        heap[hn] = { fv, idx }
+        local i = hn
+        while i > 1 do
+            local p = math.floor(i / 2)
+            if heap[p][1] <= heap[i][1] then break end
+            heap[p], heap[i] = heap[i], heap[p]
+            i = p
+        end
+    end
+    local function Pop()
+        local top = heap[1]
+        heap[1] = heap[hn]
+        heap[hn] = nil
+        hn = hn - 1
+        local i = 1
+        while true do
+            local l, r, m = i * 2, i * 2 + 1, i
+            if l <= hn and heap[l][1] < heap[m][1] then m = l end
+            if r <= hn and heap[r][1] < heap[m][1] then m = r end
+            if m == i then break end
+            heap[m], heap[i] = heap[i], heap[m]
+            i = m
+        end
+        return top
+    end
+    local function H(cx, cy)                       -- octile distance at the cheapest cost, a little over-weighted (faster, nearly as good)
+        local dx, dy = math.abs(cx - tx), math.abs(cy - ty)
+        return (math.max(dx, dy) + 0.414 * math.min(dx, dy)) * 0.55 * 1.25
+    end
+    Push(H(sx, sy), start)
+    local expanded = 0
+    while hn > 0 and expanded < 40000 do
+        local cur = Pop()
+        local idx = cur[2]
+        if idx == goal then break end
+        if not closed[idx] then
+            closed[idx] = true
+            expanded = expanded + 1
+            local cx, cy = idx % GRID, math.floor(idx / GRID)
+            local gc = g[idx]
+            for _, nb in ipairs(NEIGH) do
+                local nx, ny = cx + nb[1], cy + nb[2]
+                if nx >= 0 and ny >= 0 and nx < GRID and ny < GRID then
+                    local ni = ny * GRID + nx
+                    if not closed[ni] then
+                        local ng = gc + nb[3] * (cost[idx] + cost[ni]) / 2
+                        if not g[ni] or ng < g[ni] then
+                            g[ni] = ng
+                            came[ni] = idx
+                            Push(ng + H(nx, ny), ni)
+                        end
+                    end
+                end
+            end
+        end
+    end
+    if not came[goal] then return nil end
+    -- back from the goal; a waypoint every 6 cells
+    local cells = {}
+    local i = goal
+    while i and i ~= start do cells[#cells + 1] = i; i = came[i] end
+    local pts = {}
+    for k = #cells, 1, -1 do
+        if (#cells - k) % 6 == 5 or k == 1 then
+            local cx, cy = cells[k] % GRID, math.floor(cells[k] / GRID)
+            pts[#pts + 1] = { (cx + 0.5) / GRID, (cy + 0.5) / GRID }
+        end
+    end
+    pts[#pts] = { x2, y2 }
+    local straight = math.sqrt((tx - sx) ^ 2 + (ty - sy) ^ 2)
+    return pts, g[goal] / math.max(straight, 1)
+end

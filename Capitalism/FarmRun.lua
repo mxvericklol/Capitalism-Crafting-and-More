@@ -288,6 +288,21 @@ local function Rotate(route)
     return out, east and math.sqrt(east * east + south * south) or nil
 end
 
+-- The way to the stop you are heading for: the cheapest way over the ground (Terrain.lua) from where you stand, as waypoints. The arrow points
+-- at the next waypoint, not straight at the stop, so it leads round mountains and along roads. Made again every few seconds.
+local function PlanPath()
+    local s = state
+    s.path, s.pathI, s.pathAt = nil, 1, GetTime()
+    local zy = FG.Farm.ZoneYards(s.route.zone)
+    if not (zy and FG.Terrain and C_Map and C_Map.GetPlayerMapPosition) then return end
+    local pos = C_Map.GetPlayerMapPosition(zy.map, "player")
+    if not pos then return end
+    local px, py = pos:GetXY()
+    if not px or (px == 0 and py == 0) then return end
+    local ok, pts = pcall(FG.Terrain.FindPath, FG.Terrain.Field(s.route.zone), px, py, s.stop.px / 100, s.stop.py / 100)
+    if ok and pts and #pts > 1 then s.path = pts end
+end
+
 local function Advance()
     local s = state
     s.idx = s.idx + 1
@@ -299,6 +314,7 @@ local function Advance()
         s.lapStart = s.active
     end
     s.stop = s.stops[s.idx]
+    PlanPath()
     s.stop.got, s.stop.lastGot, s.stop.arrived = nil, nil, nil
     s.cleared = false
 end
@@ -496,10 +512,24 @@ local function Update(_, dt)
         local east, south = Relative(s.route, stop)
         local yards = east and math.sqrt(east * east + south * south)
         local f = hud
+        -- the arrow: at the next waypoint of the way, when there is one
+        local ae, as = east, south
+        if yards and yards > 40 then
+            if not s.path or GetTime() - (s.pathAt or 0) > 6 then PlanPath() end
+            local zy = FG.Farm.ZoneYards(s.route.zone)
+            while s.path and zy do
+                local wp = s.path[s.pathI]
+                if not wp then break end
+                local we, ws = FG:NavRelative({ map = zy.map, x = wp[1] * 100, y = wp[2] * 100 })
+                if not we then break end
+                if math.sqrt(we * we + ws * ws) < 16 and s.pathI < #s.path then s.pathI = s.pathI + 1
+                else ae, as = we, ws break end
+            end
+        end
         if yards then
             local facing = GetPlayerFacing and GetPlayerFacing()
             if facing then
-                local turn = FG.NavTurn(east, south, facing)
+                local turn = FG.NavTurn(ae, as, facing)
                 f.arrow:SetRotation(-turn)
                 f.arrow:SetVertexColor(FG.NavColor(turn))
             end
@@ -543,6 +573,7 @@ local function BeginLoop()
     state.bag = BagCounts()
     FG:NavClear()
     state.stop = state.stops[state.idx]
+    PlanPath()
     state.stop.got, state.stop.lastGot, state.stop.arrived = nil, nil, nil
     FG:Print("Route started: " .. state.route.zoneName .. ". Follow the arrow.")
 end
