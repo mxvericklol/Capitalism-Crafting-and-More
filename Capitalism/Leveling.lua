@@ -772,8 +772,21 @@ local function MobNodes(k)
             end
         end
     end
-    -- the data has no beasts below level 18 (skill 80), so those skill points are "any beast of that level", near you
-    if k.name == "Skinning" then
+    -- beasts of level 17 and under (Data_Spawns.lua): the market data has none of them
+    local haveLow = false
+    for _, m in ipairs(D.mobsLow or {}) do
+        local name, minL, maxL, zones, sample = m[1], m[2], m[3], m[4], m[5]
+        local dungeon = false
+        for _, z in ipairs(zones) do if D.instances and D.instances[z] then dungeon = true end end
+        if not dungeon and #zones > 0 and sample >= 30 then
+            local lvl = math.floor((minL + maxL) / 2 + 0.5)
+            list[#list + 1] = { name = name, req = FG.SkinSkillFor(lvl), sample = sample, zones = zones, item = 2318, rate = 0.5,
+                                levels = minL == maxL and tostring(minL) or (minL .. "-" .. maxL), rows = {} }
+            haveLow = true
+        end
+    end
+    -- without that data the skill points below 80 are "any beast of that level", near you
+    if k.name == "Skinning" and not haveLow then
         local function Generic(lvl, label)
             list[#list + 1] = { name = "Any beast, level " .. label, req = FG.SkinSkillFor(lvl), sample = 0, zones = {}, item = 2318, rate = 0.65,
                                 levels = label, generic = true, rows = {} }
