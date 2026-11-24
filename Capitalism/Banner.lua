@@ -650,19 +650,41 @@ function FG:NavUpdate()
     local dest = nav.dest
     if not dest then return end
     local now = GetTime()
-    if OnTaxi() then
+    -- Riding something: a flight (the game says so), or a ship, zeppelin or ferry. On those the character stands still (speed 0) while
+    -- its position moves along the map: that is how a ride is recognised. The state is kept for a few seconds so it does not flicker.
+    local moved, dt = 0, 0
+    if C_Map and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition then
+        local pmap = C_Map.GetBestMapForUnit("player")
+        local ppos = pmap and C_Map.GetPlayerMapPosition(pmap, "player")
+        if ppos then
+            local px, py = ppos:GetXY()
+            local pc, pex, psy = self:NavPoint(pmap, px, py)
+            local last = nav.lastPos
+            if pc and last and last.cont == pc then
+                dt = now - last.t
+                moved = math.sqrt((pex - last.ex) ^ 2 + (psy - last.sy) ^ 2)
+            end
+            if pc then nav.lastPos = { cont = pc, ex = pex, sy = psy, t = now } end
+        end
+    end
+    local speed = GetUnitSpeed and GetUnitSpeed("player") or 0
+    if speed == 0 and dt > 0 and dt < 3 and moved / dt > 3 then nav.rideUntil = now + 4 end
+    local riding = OnTaxi() or (nav.rideUntil and now < nav.rideUntil)
+    if riding then
         if not nav.flying then
             local leg = nav.legs and nav.legs[1]
-            nav.flying = { to = takenNode or (leg and leg.toLabel) or "the next flight point", next = nav.legs and nav.legs[2] }
+            nav.flying = { kind = OnTaxi() and "fly" or ((leg and leg.kind ~= "walk") and leg.kind or "ride"), to = (OnTaxi() and takenNode) or (leg and leg.toLabel) or "the next stop",
+                           next = nav.legs and nav.legs[2] }
         end
+        local verb = ({ ship = "Sailing to ", ferry = "Crossing to ", zeppelin = "Riding the zeppelin to ", ride = "Travelling to " })[nav.flying.kind] or "Flying to "
         n.arrow:SetVertexColor(0.4, 0.8, 1)
-        n.name:SetText("|cff66ccffFlying to " .. nav.flying.to .. "|r")
-        n.info:SetText("Sit back: the route goes on when you land.")
+        n.name:SetText("|cff66ccff" .. verb .. nav.flying.to .. "|r")
+        n.info:SetText("Sit back: the route goes on when you arrive.")
         n.then_:SetText(nav.flying.next and ("|cff8a8a8aThen: " .. nav.flying.next.text .. "|r") or ("|cff8a8a8aThen: " .. dest.name .. "|r"))
         return
     elseif nav.flying then
-        nav.flying, takenNode = nil, nil
-        nav.planAt = nil                                    -- landed: plan again from here
+        nav.flying, takenNode, nav.rideUntil = nil, nil, nil
+        nav.planAt = nil                                    -- arrived: plan again from here
     end
     if nav.planDest ~= dest or not nav.planAt or now - nav.planAt > 1 then
         nav.planDest, nav.planAt = dest, now
