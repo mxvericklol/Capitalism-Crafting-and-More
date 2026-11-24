@@ -742,6 +742,15 @@ local function MobNodes(k)
             end
         end
     end
+    -- the data has no beasts below level 18 (skill 80), so those skill points are "any beast of that level", near you
+    if k.name == "Skinning" then
+        local function Generic(lvl, label)
+            list[#list + 1] = { name = "Any beast, level " .. label, req = FG.SkinSkillFor(lvl), sample = 0, zones = {}, item = 2318, rate = 0.65,
+                                levels = label, generic = true, rows = {} }
+        end
+        Generic(10, "1-10")
+        for lvl = 11, 17 do Generic(lvl, tostring(lvl)) end
+    end
     return list
 end
 
@@ -752,7 +761,9 @@ local function Nodes(key)
         local list = MobNodes(k)
         local maxSample = 1
         for _, n in ipairs(list) do maxSample = math.max(maxSample, n.sample) end
-        for _, n in ipairs(list) do n.weight = (maxSample / math.max(n.sample, 1)) ^ EFFORT_POWER end
+        for _, n in ipairs(list) do
+            n.weight = n.generic and 3.5 or (maxSample / math.max(n.sample, 1)) ^ EFFORT_POWER     -- real beasts win where there are any
+        end
         table.sort(list, function(a, b) return a.req < b.req end)
         cache[key] = list
         return list
@@ -815,7 +826,10 @@ local function OrePrice(self, id)
 end
 
 -- the plan from skill `from` up to `to`: { steps = { gather and train steps }, from, to, nodes, value, fees }
-function FG:GatherPlan(key, from, to)
+-- opts.scratch: plan as for a new character (learn the profession, every trainer step), whatever the player has now
+-- opts.fitLevel: only beasts the character level can handle (skinning), for the route banner
+function FG:GatherPlan(key, from, to, opts)
+    opts = opts or {}
     local k = KINDS[key]
     local nodes = Nodes(key)
     from = math.max(1, math.floor(from or 1))
@@ -833,7 +847,7 @@ function FG:GatherPlan(key, from, to)
         return { train = true, rank = rankIndex, rankName = RANK_NAMES[rankIndex] or ("Rank " .. rankIndex), cost = rk[4], minSkill = rk[2],
                  minLevel = rk[3], at = atSkill, trainer = t, zone = sp and sp.zone, s0 = atSkill, s1 = atSkill }
     end
-    if not rank and from <= 1 then
+    if (not rank or opts.scratch) and from <= 1 then
         local st = TrainStep(1, 1)
         if st then st.learn = true; steps[#steps + 1] = st end
     end
@@ -841,14 +855,14 @@ function FG:GatherPlan(key, from, to)
     local caps = { 75, 150, 225 }
     local function MaybeTrain(s)
         for i, cap in ipairs(caps) do
-            if s == cap and not (maxRank and maxRank > cap) then
+            if s == cap and (opts.scratch or not (maxRank and maxRank > cap)) then
                 local st = TrainStep(i + 1, cap)
                 if st then steps[#steps + 1] = st; cur = nil end
             end
         end
     end
 
-    local myLevel = (rank and UnitLevel and UnitLevel("player")) or nil     -- a learned profession: only beasts you can kill
+    local myLevel = (opts.fitLevel and rank and UnitLevel and UnitLevel("player")) or nil     -- a learned profession: only beasts you can kill
     for s = from, to - 1 do
         MaybeTrain(s)
         local best, bestKey, bestCh

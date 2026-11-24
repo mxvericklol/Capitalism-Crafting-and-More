@@ -157,6 +157,10 @@ local function BuildRoute(p)
         box.eb = eb
         return box
     end
+    R.full = M.Button(p, "Full path", 84, 26)
+    R.full:SetPoint("TOPRIGHT", p, "TOPRIGHT", -232, -64)
+    R.full.tip = "Show the whole route, skill 1 to 300, whatever skill you have now."
+    R.full:SetScript("OnClick", function() local st = P.st; st.from, st.to, st.sel = 1, 300, nil; R.Update() end)
     R.toBox = NumBox(-50, "to")
     local toL = M.Text(p, 12, "mute", "RIGHT")
     toL:SetPoint("RIGHT", R.toBox, "LEFT", -6, 0)
@@ -574,6 +578,10 @@ local function BuildGather(p)
         box.eb = eb
         return box
     end
+    G.full = M.Button(p, "Full path", 84, 26)
+    G.full:SetPoint("TOPRIGHT", p, "TOPRIGHT", -232, -64)
+    G.full.tip = "Show the whole route, skill 1 to 300, from learning the profession to the last trainer, whatever you have now."
+    G.full:SetScript("OnClick", function() local st = P.st; st.from, st.to, st.sel = 1, 300, nil; G.Update() end)
     G.toBox = NumBox(-50, "to")
     local toL = M.Text(p, 12, "mute", "RIGHT")
     toL:SetPoint("RIGHT", G.toBox, "LEFT", -6, 0)
@@ -776,7 +784,7 @@ local function BuildGather(p)
             local ore = FG:ItemName(n.item)
             D2.info2:SetText(("You get about %d x %s%s"):format(math.floor(step.ore + 0.5), ore,
                 step.value and ("  (worth " .. Money(step.value) .. ")") or ""))
-            D2.whereHead:SetText(n.levels and ("WHERE TO FIND THEM (level " .. n.levels .. ", most found first)") or "WHERE TO FIND IT (most found first)")
+            D2.whereHead:SetText(n.generic and "NO DATA FOR THESE LEVELS YET: ANY BEAST OF THE LEVEL, NEAR YOU" or n.levels and ("WHERE TO FIND THEM (level " .. n.levels .. ", most found first)") or "WHERE TO FIND IT (most found first)")
             local items = {}
             for i, z in ipairs(n.zones) do
                 items[#items + 1] = { text = FG:ZoneName(z), go = function() FG:ShowZonesOnMap({ z }, n.name) end }
@@ -815,7 +823,7 @@ local function BuildGather(p)
     function G.Update(light)
         local st = P.st
         if not light then
-            local ok, plan = pcall(FG.GatherPlan, FG, st.key, st.from, st.to)
+            local ok, plan = pcall(FG.GatherPlan, FG, st.key, st.from, st.to, { scratch = st.from <= 1 })
             if not ok then geterrorhandler()(plan); plan = nil end
             P.gplan = plan
             if plan then

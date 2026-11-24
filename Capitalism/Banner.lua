@@ -98,7 +98,7 @@ function FG:GatherRouteTasks(r)
     local rank = self:GatherRank(r.prof)
     local tasks = {}
     local function Add(t) t.stepKey = r.prof; tasks[#tasks + 1] = t end
-    local plan = self:GatherPlan(r.prof, rank or 1, r.to)
+    local plan = self:GatherPlan(r.prof, rank or 1, r.to, { fitLevel = true })
     if rank and rank >= r.to then return {}, r, rank, plan end
     local first
     for _, st in ipairs(plan.steps) do
@@ -128,13 +128,13 @@ function FG:GatherRouteTasks(r)
               dest = dest })
     elseif first and first.node then
         local n = first.node
-        local zones = self:ZoneList(n.zones, 3)
+        local zones = n.generic and "any zone near you" or self:ZoneList(n.zones, 3)
         local lvl = n.levels and ("  (level " .. n.levels .. ")") or ""
         Add({ key = "gather:" .. n.name .. ":" .. first.s0, kind = "gather", title = "Gather",
               text = ("%s %s until skill %d"):format(r.prof == "skinning" and "Skin" or "Gather", n.name .. lvl, first.s1),
               icon = self:ItemIcon(n.item),
               detail = ("About %d more %ss  -  %s"):format(first.count, k.noun, zones),
-              go = function() FG:ShowZonesOnMap(n.zones, n.name) end, goLabel = "Map" })
+              go = (not n.generic) and function() FG:ShowZonesOnMap(n.zones, n.name) end or nil, goLabel = "Map" })
     end
     return tasks, r, rank or 0, plan, (first and first.node) and first or nil
 end
