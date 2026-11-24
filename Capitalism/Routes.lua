@@ -10,9 +10,16 @@
 local ADDON, FG = ...
 local D = FG.Data
 
-local WALK_SPEED, RIDE_SPEED, FLY_SPEED = 7, 11, 28
+local WALK_SPEED, RIDE_SPEED, FLY_SPEED = 7, 11, 22
 local HOP_SECONDS = { ship = 330, zeppelin = 300, ferry = 150 }
-local FLY_OVERHEAD = 40
+local FLY_OVERHEAD = 60
+-- A straight line on the map is not a walk: cliffs, walls and water make the real way longer (about 40 percent on average, a lot more in
+-- the mountains), so walking takes longer than the map says. And the best way is not only the quickest: a flight can be left alone while
+-- you do something else, a walk cannot, so a flight counts as shorter than it is and a walk as longer. The times shown are the estimates of
+-- the real time; the bias only decides which way is chosen.
+local WALK_TERRAIN = 1.4
+local WALK_BIAS = 1.3
+local FLY_BIAS = 0.7
 local DOCK_NAMES = { ship = "boat", zeppelin = "zeppelin", ferry = "ferry" }
 
 ---------------------------------------------------------------------------
@@ -158,22 +165,27 @@ function FG:PlanTravel(dest)
     local speed = (IsMounted and IsMounted()) and RIDE_SPEED or ((UnitLevel and UnitLevel("player") or 1) >= 40 and RIDE_SPEED or WALK_SPEED)
 
     -- the cost of going from node a to node b, and how (nil if there is no link)
+    -- returns the cost used to choose, how, and the estimated seconds
     local function Edge(a, b)
         if a.kind == "start" or a.kind == "dest" or a.kind == "flight" or a.kind == "ship" or a.kind == "zeppelin" or a.kind == "ferry" then
             -- riding a ship or zeppelin (a dock to its arrival dock)
-            if HOP_SECONDS[a.kind] and a.arrive == b then return HOP_SECONDS[a.kind], a.kind end
+            if HOP_SECONDS[a.kind] and a.arrive == b then return HOP_SECONDS[a.kind] * FLY_BIAS, a.kind, HOP_SECONDS[a.kind] end
             if a.kind == "flight" and b.kind == "flight" and a.cont == b.cont and a ~= b then
-                return Dist(a, b) / FLY_SPEED + FLY_OVERHEAD, "fly"
+                local secs = Dist(a, b) / FLY_SPEED + FLY_OVERHEAD
+                return secs * FLY_BIAS, "fly", secs
             end
         end
-        if a.cont == b.cont and a ~= b then return Dist(a, b) / speed, "walk" end
+        if a.cont == b.cont and a ~= b then
+            local secs = Dist(a, b) * WALK_TERRAIN / speed
+            return secs * WALK_BIAS, "walk", secs
+        end
         return nil
     end
 
     -- Dijkstra (the graph is small)
-    local dist, prev, via, done = {}, {}, {}, {}
+    local dist, prev, via, done, real = {}, {}, {}, {}, {}
     for i = 1, N do dist[i] = math.huge end
-    dist[1] = 0
+    dist[1], real[1] = 0, 0
     for _ = 1, N do
         local u, best = nil, math.huge
         for i = 1, N do
@@ -184,9 +196,9 @@ function FG:PlanTravel(dest)
         if u == 2 then break end
         for v = 1, N do
             if not done[v] then
-                local cost, how = Edge(all[u], all[v])
+                local cost, how, secs = Edge(all[u], all[v])
                 if cost and dist[u] + cost < dist[v] then
-                    dist[v], prev[v], via[v] = dist[u] + cost, u, how
+                    dist[v], prev[v], via[v], real[v] = dist[u] + cost, u, how, real[u] + secs
                 end
             end
         end
@@ -196,7 +208,7 @@ function FG:PlanTravel(dest)
     local path = {}
     local v = 2
     while v and v ~= 1 do
-        table.insert(path, 1, { node = all[v], how = via[v], from = all[prev[v]], secs = dist[v] - dist[prev[v]] })
+        table.insert(path, 1, { node = all[v], how = via[v], from = all[prev[v]], secs = real[v] - real[prev[v]] })
         v = prev[v]
     end
     -- the legs, as short instructions: walking to a flight master or a dock and then using it is one leg ("Fly from Ironforge to
@@ -229,7 +241,7 @@ function FG:PlanTravel(dest)
             i = i + 1
         end
     end
-    local total = dist[2]
+    local total = real[2]
     -- walking straight there is not worth a "route": report it as a plain walk
     return legs, total
 end

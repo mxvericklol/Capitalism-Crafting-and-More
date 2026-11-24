@@ -104,8 +104,8 @@ end
 -- seconds to walk (or ride) that far
 function FG.NavSeconds(yards)
     local speed = 7
-    if IsMounted and IsMounted() then speed = 14 end
-    return yards / speed
+    if IsMounted and IsMounted() then speed = ((UnitLevel and UnitLevel("player") or 1) >= 60) and 14 or 11 end
+    return yards * 1.4 / speed                      -- 1.4: the way round cliffs and walls is longer than the straight line
 end
 
 -- "5 s", "2 min"
