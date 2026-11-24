@@ -110,7 +110,7 @@ local cache = {}
 -- The routes depend on the prices (a new scan or another price source), your measured kill speed, your finished runs (they correct the
 -- estimates) and the model itself (Farm.MODEL: raised whenever the way routes are worked out changes). Not on your bags: opening the window
 -- does not make the routes come out again.
-Farm.MODEL = 4
+Farm.MODEL = 5
 local function Stamp()
     local fs = FG.db.farm or {}
     local db = FG.db
@@ -150,8 +150,15 @@ local function GatherTargets(kind)
     end
     local list = {}
     for _, a in ipairs(order) do
-        -- stones and gems a node can give, from the item pages (they are not in the ore and herb data)
-        local extra = D.nodeExtra and D.nodeExtra[a.name]
+        -- the loot table of the node (its object page): every item with its chance and the size of the stack it comes in (most herbs give
+        -- 1 to 3). Without it, the older data: the herb or ore, and the stones and gems of the item pages.
+        local nl = D.nodeLoot and D.nodeLoot[a.name]
+        local extra = (not nl) and D.nodeExtra and D.nodeExtra[a.name]
+        if nl then
+            a.items = {}
+            local sample = nl[1]
+            for i = 2, #nl, 3 do a.items[nl[i]] = { id = nl[i], rs = nl[i + 1] * sample, s = sample, stack = nl[i + 2] } end
+        end
         if extra then
             for i = 1, #extra, 2 do
                 local id, rate = extra[i], extra[i + 1]
@@ -164,7 +171,7 @@ local function GatherTargets(kind)
         local value, chance, parts = 0, 0, {}
         for _, it in pairs(a.items) do
             local avg = it.rs / math.max(it.s, 1)
-            avg = avg * it.s / (it.s + 20) * (Farm.STACK[it.id] or 1)
+            avg = avg * it.s / (it.s + 20) * (it.stack or Farm.STACK[it.id] or 1)
             local unit = ItemValue(it.id)
             value = value + avg * unit
             if avg < 0.5 then chance = chance + avg * unit end
