@@ -624,6 +624,18 @@ local takenNode
 if hooksecurefunc and TakeTaxiNode then
     pcall(hooksecurefunc, "TakeTaxiNode", function(index)
         local name = TaxiNodeName and TaxiNodeName(index)
+        if (not name or name == "") and C_TaxiMap and C_TaxiMap.GetAllTaxiNodes then       -- the newer flight map: find the node by its slot
+            local maps = { 1414, 1415 }
+            local pm = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+            if pm then maps[#maps + 1] = pm end
+            for _, m in ipairs(maps) do
+                local ok, nodes = pcall(C_TaxiMap.GetAllTaxiNodes, m)
+                for _, node in ipairs(ok and nodes or {}) do
+                    if node.slotIndex == index and node.name then name = node.name end
+                end
+                if name then break end
+            end
+        end
         takenNode = name and name:gsub(",.*$", "") or nil
     end)
 end
