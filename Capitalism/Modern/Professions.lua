@@ -121,7 +121,11 @@ local function MatLines()
             end
         end
         local buy = math.max(m.qty - have, 0)
-        out[#out + 1] = { id = m.id, need = m.qty, have = have, buy = buy, price = price, total = price and price * buy or nil }
+        local crafted = false                            -- a tool you make yourself (a Runed rod) cannot be bought on the Auction House
+        for _, stp in ipairs(plan.steps) do
+            for _, t in ipairs(stp.tools or {}) do if t.id == m.id and t.crafted then crafted = true end end
+        end
+        out[#out + 1] = { id = m.id, need = m.qty, have = have, buy = buy, price = price, total = price and price * buy or nil, crafted = crafted }
     end
     table.sort(out, function(a, b) return (a.total or 0) > (b.total or 0) end)
     return out
@@ -526,7 +530,8 @@ local function BuildRoute(p)
                 row.need:SetText(tostring(l.need))
                 row.have:SetText((l.have >= l.need and "|cff55dd77" or "|cffffffff") .. l.have .. "|r")
                 row.cost:SetText(l.total and Money(l.total) or "|cff888888?|r")
-                row.btn:SetEnabled(l.buy > 0)
+                row.btn:SetLabel(l.crafted and "Make" or "Buy")
+                row.btn:SetEnabled(l.buy > 0 and not l.crafted)
                 row:Show()
             else
                 row.line = nil
