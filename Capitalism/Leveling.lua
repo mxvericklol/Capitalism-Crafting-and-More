@@ -935,7 +935,10 @@ function FG:GatherPlan(key, from, to, opts)
             local fits = true
             if k.mobs and myLevel and n.req > FG.SkinSkillFor(myLevel + 3) then fits = false end
             if ch > 0 and fits then
-                local key2 = n.weight / ch
+                -- gathering is free (crafting costs gold), so a yellow node is as good as an orange one: the choice only starts to
+                -- mind when the node turns green. The estimate of how many gathers it takes still uses the real chance.
+                local pch = (s < n.req + 50) and 1 or ch
+                local key2 = n.weight / pch
                 -- The zone where this race starts: people begin gathering there, so in the early levels it comes first by a wide margin
                 -- (the plants, veins and beasts are right at the start), and later only by a little.
                 if startZone and not n.generic then
@@ -948,6 +951,14 @@ function FG:GatherPlan(key, from, to, opts)
                 end
                 if not best or key2 < bestKey then best, bestKey, bestCh = n, key2, ch end
             end
+        end
+        -- stay with the node you are on while it is orange or yellow, up to the next skill cap (75, 150, 225): people quest
+        -- while they gather, and a cap is where a trainer visit and a new start come anyway
+        if cur and cur.node and cur.node ~= best and not (s == 75 or s == 150 or s == 225) then
+            local stay = cur.node
+            local chS = FG.GatherChance(stay, s)
+            local fitsS = not (k.mobs and myLevel and stay.req > FG.SkinSkillFor(myLevel + 3))
+            if chS > 0 and s < stay.req + 50 and stay.usable and fitsS then best, bestCh = stay, chS end
         end
         if best then
             if cur and cur.node == best then
