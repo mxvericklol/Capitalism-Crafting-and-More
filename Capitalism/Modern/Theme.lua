@@ -208,24 +208,69 @@ function M.Chip(parent, text, color)
     return c
 end
 
--- an on/off switch
+-- an on/off switch: an oval track with a round knob that slides over
+local CIRCLE = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"
+local function Pill(parent, w, h, level)
+    local pill = { w = w, h = h }
+    local function Cap(point, dx)
+        local t = parent:CreateTexture(nil, "ARTWORK", nil, level)
+        t:SetSize(h, h)
+        t:SetPoint(point, parent, point, dx, 0)
+        t:SetColorTexture(1, 1, 1, 1)
+        local m = parent:CreateMaskTexture()
+        m:SetTexture(CIRCLE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        m:SetAllPoints(t)
+        t:AddMaskTexture(m)
+        return t
+    end
+    pill.l, pill.r = Cap("LEFT", 0), Cap("RIGHT", 0)
+    pill.m = parent:CreateTexture(nil, "ARTWORK", nil, level)
+    pill.m:SetPoint("LEFT", parent, "LEFT", h / 2, 0)
+    pill.m:SetPoint("RIGHT", parent, "RIGHT", -h / 2, 0)
+    pill.m:SetHeight(h)
+    pill.m:SetColorTexture(1, 1, 1, 1)
+    function pill:SetColor(r, g, b)
+        self.l:SetVertexColor(r, g, b); self.r:SetVertexColor(r, g, b); self.m:SetVertexColor(r, g, b)
+    end
+    return pill
+end
+
 function M.Switch(parent, get, set)
-    local s = CreateFrame("Button", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    s:SetSize(40, 20)
-    s:SetBackdrop(FLAT)
-    s.knob = s:CreateTexture(nil, "OVERLAY")
+    local s = CreateFrame("Button", nil, parent)
+    s:SetSize(38, 20)
+    -- the border is a slightly bigger oval behind the fill
+    s.border = Pill(s, 38, 20, 0)
+    local inner = CreateFrame("Frame", nil, s)
+    inner:SetPoint("TOPLEFT", 1, -1); inner:SetPoint("BOTTOMRIGHT", -1, 1)
+    s.fill = Pill(inner, 36, 18, 1)
+    s.knob = inner:CreateTexture(nil, "OVERLAY", nil, 3)           -- on the inner frame: a frame above the border and the fill
     s.knob:SetSize(14, 14)
     s.knob:SetColorTexture(1, 1, 1, 1)
-    function s:Refresh()
-        local on = get()
-        self.knob:ClearAllPoints()
-        self.knob:SetPoint(on and "RIGHT" or "LEFT", on and -3 or 3, 0)
-        if on then self:SetBackdropColor(M.RGB("gold")); self:SetBackdropBorderColor(M.RGB("gold"))
-        else self:SetBackdropColor(M.RGB("track")); self:SetBackdropBorderColor(M.RGB("border")) end
-        self.knob:SetVertexColor(on and 0.14 or 0.6, on and 0.11 or 0.62, on and 0.02 or 0.7)
+    local km = inner:CreateMaskTexture()
+    km:SetTexture(CIRCLE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    km:SetAllPoints(s.knob)
+    s.knob:AddMaskTexture(km)
+    s.pos = nil                                           -- knob position: 0 off, 1 on
+    local function Place(v) s.knob:ClearAllPoints(); s.knob:SetPoint("LEFT", s, "LEFT", 3 + v * 18, 0) end
+    function s:Refresh(instant)
+        local on = get() and true or false
+        if on then
+            s.border:SetColor(M.RGB("gold")); s.fill:SetColor(M.RGB("gold")); s.knob:SetVertexColor(0.14, 0.11, 0.02)
+        else
+            s.border:SetColor(M.RGB("border")); s.fill:SetColor(M.RGB("track")); s.knob:SetVertexColor(0.62, 0.64, 0.72)
+        end
+        local to = on and 1 or 0
+        if instant or s.pos == nil or not s:IsVisible() then s.pos = to; Place(to) return end
+        if s.pos == to then return end
+        M.Animate(function(dt)
+            local d = to - s.pos
+            if math.abs(d) < 0.02 then s.pos = to; Place(to) return true end
+            s.pos = s.pos + d * math.min(1, dt * 14)
+            Place(s.pos)
+        end)
     end
     s:SetScript("OnClick", function(self2) set(not get()); self2:Refresh() end)
-    s:Refresh()
+    s:Refresh(true)
     return s
 end
 
@@ -273,12 +318,43 @@ function M.List(parent, w, h, rowH, create, fill)
         r:SetSize(w - 10, rowH - 2)
         f.rows[i] = r
     end
-    f.track = f:CreateTexture(nil, "BACKGROUND")
+    -- the scroll bar: click on the track to jump there, drag the thumb (the mouse wheel works too)
+    f.bar = CreateFrame("Button", nil, f)
+    f.bar:SetPoint("TOPRIGHT", 0, 0); f.bar:SetPoint("BOTTOMRIGHT", 0, 0); f.bar:SetWidth(10)
+    f.track = f.bar:CreateTexture(nil, "BACKGROUND")
     f.track:SetColorTexture(M.RGB("track"))
-    f.track:SetPoint("TOPRIGHT", 0, 0); f.track:SetPoint("BOTTOMRIGHT", 0, 0); f.track:SetWidth(4)
-    f.thumb = f:CreateTexture(nil, "ARTWORK")
+    f.track:SetPoint("TOPRIGHT", 0, 0); f.track:SetPoint("BOTTOMRIGHT", 0, 0); f.track:SetWidth(6)
+    f.thumb = f.bar:CreateTexture(nil, "ARTWORK")
     f.thumb:SetColorTexture(M.RGB("border"))
-    f.thumb:SetWidth(4)
+    f.thumb:SetWidth(6)
+    local function FromCursor(grab)
+        local total = #f.data
+        if total <= f.n then return end
+        local th = f.thumb:GetHeight()
+        local _, cy = GetCursorPosition()
+        local y = f.bar:GetTop() - cy / f.bar:GetEffectiveScale()            -- pixels from the top of the bar
+        local frac = (y - (grab or th / 2)) / math.max(1, h - th)
+        f.offset = math.floor(math.max(0, math.min(1, frac)) * (total - f.n) + 0.5)
+        f:Update()
+    end
+    f.bar:SetScript("OnMouseDown", function(bar)
+        local th = f.thumb:GetHeight()
+        local _, cy = GetCursorPosition()
+        local y = bar:GetTop() - cy / bar:GetEffectiveScale()
+        local top = (h - th) * f.offset / math.max(1, #f.data - f.n)
+        -- on the thumb: keep the point you grabbed; on the track: the thumb centres on the click
+        local grab = (y >= top and y <= top + th) and (y - top) or (th / 2)
+        f.grab = grab
+        FromCursor(grab)
+        bar:SetScript("OnUpdate", function() FromCursor(f.grab) end)
+        f.thumb:SetColorTexture(M.RGB("gold"))
+    end)
+    f.bar:SetScript("OnMouseUp", function(bar)
+        bar:SetScript("OnUpdate", nil)
+        f.thumb:SetColorTexture(M.RGB("mute"))
+    end)
+    f.bar:SetScript("OnEnter", function() if not f.bar:GetScript("OnUpdate") then f.thumb:SetColorTexture(M.RGB("mute")) end end)
+    f.bar:SetScript("OnLeave", function() if not f.bar:GetScript("OnUpdate") then f.thumb:SetColorTexture(M.RGB("border")) end end)
     function f:Update()
         local total = #self.data
         self.offset = math.max(0, math.min(self.offset, total - self.n))
@@ -287,7 +363,7 @@ function M.List(parent, w, h, rowH, create, fill)
             if d ~= nil then fill(r, d, self.offset + i); r:Show() else r:Hide() end
         end
         local show = total > self.n
-        self.track:SetShown(show); self.thumb:SetShown(show)
+        self.bar:SetShown(show)
         if show then
             local th = math.max(18, h * self.n / total)
             self.thumb:SetHeight(th)
