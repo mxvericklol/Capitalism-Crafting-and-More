@@ -779,6 +779,7 @@ local ZONE_LEVEL = {
     [490] = { 48, 55 }, [361] = { 48, 55 }, [46] = { 50, 58 }, [28] = { 51, 58 }, [139] = { 53, 60 }, [618] = { 53, 60 },
     [1377] = { 55, 60 },
 }
+FG.ZoneLevelTable = ZONE_LEVEL
 -- is this zone worth farming for this node? A zone with only a few spawns next to the main zone is not (23 dire wolves in Elwynn Forest
 -- against 220 in Duskwood): fewer than a fifth of the best zone's spawns, and under 100 in all. Nothing is known about a node without
 -- spawn data, so it counts.

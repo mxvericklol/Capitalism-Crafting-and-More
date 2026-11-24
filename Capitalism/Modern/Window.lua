@@ -309,7 +309,6 @@ local function Staged(key, label, icon, title, sub)
         return {}
     end)
 end
-Staged("gather", "Gather", ICON.gather, "Gather", "Where to farm, what it is worth.")
 Staged("profit", "Profit", ICON.profit, "Profit", "What sells, and what it is worth.")
 Staged("train", "Trainers", ICON.train, "Trainers", "Nearest trainers and the way there.")
 

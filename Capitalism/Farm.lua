@@ -1,0 +1,501 @@
+-- Capitalism!: farming routes and gold per hour (Mining, Herbalism, Skinning).
+-- For every zone it builds loops over the exact spawn points of the nodes (or beasts) worth gathering (Data_Farm.lua), and estimates how
+-- much gold an hour each loop makes:
+--   value of a stop  = what the things it gives sell for (your Auction House prices, after the cut; the vendor price when a price is not
+--                      a market price)
+--   time of a lap    = the walk (or ride) round the loop plus the time spent at each stop (cast and loot, or kill and skin)
+--   respawn          = a lap shorter than the respawn time finds only part of its nodes back, so the stops give less: the estimate
+--                      keeps the lap time and the value together (a bigger loop is worth it when a small one comes back empty)
+-- The estimates are starting values. The route runner (FarmRun.lua) measures the real thing (time per stop, kill time, respawn) and
+-- they replace the guesses.
+local ADDON, FG = ...
+local D = FG.Data
+
+local Farm = {}
+FG.Farm = Farm
+
+---------------------------------------------------------------------------
+-- Assumptions (seconds, yards per second)
+---------------------------------------------------------------------------
+Farm.RESPAWN = { mining = 600, herbalism = 300, skinning = 180 }       -- how long a node or a beast takes to come back
+Farm.RESPAWN_RARE = 900                                                 -- a beast with only a few spawns in the zone
+Farm.HANDLE = { mining = 5.5, herbalism = 4.5 }                         -- cast and loot at one node
+Farm.SKIN_TIME = 5                                                      -- skin and loot one beast
+Farm.PULL_TIME = 2                                                      -- walking to a beast and starting the fight
+Farm.DETOUR = 1.25                                                      -- paths are not straight lines
+Farm.RUN = 7
+Farm.STOP_RADIUS = 25                                                   -- spawn points this close are one stop
+
+-- health of a normal mob and damage per second of a player, by level (piecewise linear): the first guesses for the kill time
+local MOB_HP = { { 1, 45 }, { 10, 230 }, { 20, 620 }, { 30, 1250 }, { 40, 2300 }, { 50, 3700 }, { 60, 5600 }, { 70, 8500 } }
+local PLAYER_DPS = { { 1, 4 }, { 10, 22 }, { 20, 45 }, { 30, 75 }, { 40, 110 }, { 50, 150 }, { 60, 200 }, { 70, 260 } }
+
+local function Interp(tbl, x)
+    if x <= tbl[1][1] then return tbl[1][2] end
+    for i = 2, #tbl do
+        local a, b = tbl[i - 1], tbl[i]
+        if x <= b[1] then return a[2] + (b[2] - a[2]) * (x - a[1]) / (b[1] - a[1]) end
+    end
+    return tbl[#tbl][2]
+end
+
+local function Settings()
+    FG.db.farm = FG.db.farm or {}
+    return FG.db.farm
+end
+Farm.Settings = Settings
+
+-- seconds to kill a beast of this level (the measured value of the player replaces the guess once there is one)
+function Farm.KillSeconds(mobLevel, playerLevel)
+    local s = Settings()
+    local dps = Interp(PLAYER_DPS, playerLevel) * (s.dpsMul or 1)
+    return Interp(MOB_HP, mobLevel) / math.max(dps, 1)
+end
+
+-- the speed of a mount by player level (Classic): none, then 60 percent at 40, 100 percent at 60
+function Farm.MountSpeed(playerLevel)
+    if playerLevel >= 60 then return 14 end
+    if playerLevel >= 40 then return 11.2 end
+    return nil
+end
+
+---------------------------------------------------------------------------
+-- Points: packed as x * 1001 + y, both in tenths of a percent of the zone map
+---------------------------------------------------------------------------
+local function Unpack(p)
+    local xi = math.floor(p / 1001)
+    return xi / 10, (p - xi * 1001) / 10
+end
+Farm.Unpack = Unpack
+
+local zoneSize = {}
+local function ZoneYards(zone)
+    local z = zoneSize[zone]
+    if z == nil then
+        z = false
+        local map = FG.MapIDForZone and FG:MapIDForZone(zone)
+        local w, h
+        if map and FG.MapYards then w, h = FG.MapYards(map) end
+        if w then z = { map = map, w = w, h = h } end
+        zoneSize[zone] = z
+    end
+    return z or nil
+end
+Farm.ZoneYards = ZoneYards
+
+---------------------------------------------------------------------------
+-- What things are worth
+---------------------------------------------------------------------------
+-- copper one unit sells for: the Auction House price after the cut, or the vendor price when the price is not a market price
+local function SellValue(id)
+    local p = FG:GetPrice(id)
+    if not p then return 0 end
+    if FG:PriceTrust(id, nil) then return (FG:VendorSellPrice(id, nil) or 0) end
+    return p * (1 - FG.AH_CUT)
+end
+Farm.SellValue = SellValue
+
+---------------------------------------------------------------------------
+-- Targets: the kinds of node or beast of a profession, with the skill they need, what one gives, and where they are
+---------------------------------------------------------------------------
+local cache = {}
+
+local function Stamp()
+    local fs = FG.db.farm or {}
+    return (FG.PlanStamp and FG:PlanStamp() or "") .. "|" .. (fs.dpsMul or 1)
+end
+
+local function GatherTargets(kind)
+    local k = FG.GatherKinds[kind]
+    local acc, order = {}, {}
+    for _, entry in ipairs(D[k.data] or {}) do
+        local item = entry[1]
+        for _, n in ipairs(entry[2]) do
+            local name, req, zones, rate, sample = n[1], n[2], n[3], n[4], n[5]
+            local skip = false
+            for _, bad in ipairs(k.skip) do if name:find(bad, 1, true) then skip = true end end
+            if not skip and rate >= 0.3 and D.farmNodes and D.farmNodes[name] then
+                local a = acc[name]
+                if not a then a = { name = name, req = req, items = {}, sample = 0 }; acc[name] = a; order[#order + 1] = a end
+                local it = a.items[item]
+                if not it then it = { id = item, rs = 0, s = 0 }; a.items[item] = it end
+                it.rs, it.s = it.rs + rate * sample, it.s + sample
+                a.sample = a.sample + sample
+            end
+        end
+    end
+    local list = {}
+    for _, a in ipairs(order) do
+        local value, parts = 0, {}
+        for _, it in pairs(a.items) do
+            local avg = it.rs / math.max(it.s, 1)
+            local unit = SellValue(it.id)
+            value = value + avg * unit
+            parts[#parts + 1] = { id = it.id, rate = avg, unit = unit }
+        end
+        table.sort(parts, function(x, y) return x.rate * x.unit > y.rate * y.unit end)
+        list[#list + 1] = { name = a.name, req = a.req, value = value, parts = parts, handle = Farm.HANDLE[kind], respawn = Farm.RESPAWN[kind],
+                            points = D.farmNodes[a.name], icon = parts[1] and parts[1].id }
+    end
+    return list
+end
+
+local function MobTargets(kind)
+    local list = {}
+    local function Add(name, minL, maxL, value, parts, sample)
+        local pts = D.farmMobs and D.farmMobs[name]
+        if not pts then return end
+        local lvl = math.floor((minL + maxL) / 2 + 0.5)
+        list[#list + 1] = { name = name, req = FG.SkinSkillFor(lvl), level = lvl, levels = minL == maxL and tostring(minL) or (minL .. "-" .. maxL),
+                            value = value, parts = parts, respawn = Farm.RESPAWN.skinning, points = pts, mob = true, sample = sample,
+                            icon = parts[1] and parts[1].id }
+    end
+    for _, m in ipairs(D.mobs or {}) do
+        local name, minL, maxL, zones, class, sample = m[1], m[2], m[3], m[4], m[5], m[6]
+        local dungeon = false
+        for _, z in ipairs(zones) do if D.instances and D.instances[z] then dungeon = true end end
+        if class == 0 and not dungeon and sample >= 30 and not (list[name]) then
+            local ev = FG:EvalMob(m)
+            local parts = {}
+            for _, d in ipairs(ev.drops) do parts[#parts + 1] = { id = d.id, rate = d.rate * (d.stack or 1), unit = d.price * (1 - FG.AH_CUT) } end
+            if #parts > 0 then Add(name, minL, maxL, ev.ev, parts, sample) end
+        end
+    end
+    local have = {}
+    for _, t in ipairs(list) do have[t.name] = true end
+    for _, m in ipairs(D.mobsLow or {}) do               -- beasts of level 17 and under: a skin or two
+        local name, minL, maxL, zones, sample = m[1], m[2], m[3], m[4], m[5]
+        if not have[name] and sample >= 30 then
+            local unit = SellValue(2318)
+            Add(name, minL, maxL, 0.5 * unit, { { id = 2318, rate = 0.5, unit = unit } }, sample)
+        end
+    end
+    return list
+end
+
+function Farm.Targets(kind)
+    local stamp = Stamp()
+    local c = cache[kind]
+    if c and c.stamp == stamp then return c.list end
+    local list = (kind == "skinning") and MobTargets(kind) or GatherTargets(kind)
+    cache[kind] = { stamp = stamp, list = list }
+    return list
+end
+
+---------------------------------------------------------------------------
+-- Loops
+---------------------------------------------------------------------------
+local function Dist(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
+
+-- stops: the spawn points of the chosen targets in one zone, points closer than STOP_RADIUS are one stop
+local function MakeStops(zone, targets)
+    local zy = ZoneYards(zone)
+    if not zy then return nil end
+    local stops = {}
+    local cell = Farm.STOP_RADIUS
+    local grid = {}
+    for _, t in ipairs(targets) do
+        local pts = t.points[zone]
+        if pts then
+            for _, p in ipairs(pts) do
+                local px, py = Unpack(p)
+                local x, y = px / 100 * zy.w, py / 100 * zy.h
+                local gx, gy = math.floor(x / cell), math.floor(y / cell)
+                local found
+                for dx = -1, 1 do
+                    for dy = -1, 1 do
+                        local bucket = grid[(gx + dx) * 4096 + (gy + dy)]
+                        if bucket then
+                            for _, s in ipairs(bucket) do
+                                if (s.x - x) ^ 2 + (s.y - y) ^ 2 <= cell * cell then found = s break end
+                            end
+                        end
+                        if found then break end
+                    end
+                    if found then break end
+                end
+                if found then
+                    found.n = found.n + 1
+                    found.value = found.value + t.value
+                    found.work = found.work + t.work
+                    found.types[t.name] = (found.types[t.name] or 0) + 1
+                else
+                    local s = { x = x, y = y, px = px, py = py, n = 1, value = t.value, work = t.work, types = { [t.name] = 1 } }
+                    stops[#stops + 1] = s
+                    local key = gx * 4096 + gy
+                    grid[key] = grid[key] or {}
+                    table.insert(grid[key], s)
+                end
+            end
+        end
+    end
+    return stops, zy
+end
+
+-- a short closed tour: nearest neighbour, then 2-opt for a little while
+local function Tour(stops)
+    local n = #stops
+    if n <= 2 then return stops end
+    local order, used = {}, {}
+    local cur = 1
+    for i = 2, n do if stops[i].x < stops[cur].x then cur = i end end
+    for _ = 1, n do
+        order[#order + 1] = stops[cur]
+        used[cur] = true
+        local best, bd
+        local c = stops[cur]
+        for i = 1, n do
+            if not used[i] then
+                local d = (stops[i].x - c.x) ^ 2 + (stops[i].y - c.y) ^ 2
+                if not bd or d < bd then best, bd = i, d end
+            end
+        end
+        if not best then break end
+        cur = best
+    end
+    local start = debugprofilestop and debugprofilestop() or 0
+    local improved = true
+    local passes = 0
+    while improved and passes < 12 do
+        improved = false
+        passes = passes + 1
+        for i = 1, n - 2 do
+            local a, b = order[i], order[i + 1]
+            for j = i + 2, n do
+                local c, e = order[j], order[j % n + 1]
+                if a ~= e then
+                    local delta = Dist(a, c) + Dist(b, e) - Dist(a, b) - Dist(c, e)
+                    if delta < -1e-6 then
+                        local lo, hi = i + 1, j
+                        while lo < hi do order[lo], order[hi] = order[hi], order[lo]; lo = lo + 1; hi = hi - 1 end
+                        improved = true
+                        a, b = order[i], order[i + 1]
+                    end
+                end
+            end
+        end
+        if debugprofilestop and debugprofilestop() - start > 25 then break end
+    end
+    return order
+end
+
+-- seconds to get from one stop to the next
+local function Leg(d, mountSpeed)
+    d = d * Farm.DETOUR
+    if mountSpeed and d > 70 then return d / mountSpeed + 2 end         -- mount up for a long leg
+    return d / Farm.RUN
+end
+
+-- the numbers of a lap over `order`
+local function Evaluate(order, mountSpeed, respawn)
+    local n = #order
+    local travel, yards, value, work = 0, 0, 0, 0
+    for i = 1, n do
+        local d = Dist(order[i], order[i % n + 1])
+        yards = yards + d
+        travel = travel + Leg(d, mountSpeed)
+        value = value + order[i].value
+        work = work + order[i].work
+    end
+    -- respawn: a lap shorter than the respawn time finds only part of the stops back
+    local eff = 1
+    for _ = 1, 4 do
+        local t = travel + eff * work
+        eff = math.min(1, t / respawn)
+    end
+    local lap = travel + eff * work
+    return { lap = lap, travel = travel, work = work, yards = yards, value = value * eff, fullValue = value, eff = eff,
+             gph = lap > 0 and value * eff * 3600 / lap or 0 }
+end
+
+-- k-means of stops (weighted by value) for the regions of a zone
+local function Regions(stops, k)
+    if #stops < k * 6 then return nil end
+    local cent = {}
+    local sorted = {}
+    for i, s in ipairs(stops) do sorted[i] = s end
+    table.sort(sorted, function(a, b) return a.value > b.value end)
+    cent[1] = { x = sorted[1].x, y = sorted[1].y }
+    while #cent < k do
+        local best, bd
+        for _, s in ipairs(sorted) do
+            local d = math.huge
+            for _, c in ipairs(cent) do d = math.min(d, (s.x - c.x) ^ 2 + (s.y - c.y) ^ 2) end
+            if not bd or d > bd then best, bd = s, d end
+        end
+        cent[#cent + 1] = { x = best.x, y = best.y }
+    end
+    local groups
+    for _ = 1, 12 do
+        groups = {}
+        for i = 1, k do groups[i] = {} end
+        for _, s in ipairs(stops) do
+            local bi, bd
+            for i, c in ipairs(cent) do
+                local d = (s.x - c.x) ^ 2 + (s.y - c.y) ^ 2
+                if not bd or d < bd then bi, bd = i, d end
+            end
+            table.insert(groups[bi], s)
+        end
+        for i, g in ipairs(groups) do
+            if #g > 0 then
+                local sx, sy = 0, 0
+                for _, s in ipairs(g) do sx = sx + s.x; sy = sy + s.y end
+                cent[i] = { x = sx / #g, y = sy / #g }
+            end
+        end
+    end
+    local out = {}
+    for _, g in ipairs(groups) do if #g >= 5 then out[#out + 1] = g end end
+    return out
+end
+
+---------------------------------------------------------------------------
+-- Routes
+---------------------------------------------------------------------------
+-- opts: skill (nil = every node), level, mount ("auto" | "on" | "off"), kind
+local function Prepare(kind, opts)
+    local level = opts.level or (UnitLevel and UnitLevel("player")) or 60
+    local mount
+    if opts.mount ~= "off" then mount = Farm.MountSpeed(opts.mount == "on" and math.max(level, 60) or level) end
+    local targets = {}
+    local usable = FG.GatherUsableZones
+    for _, t in ipairs(Farm.Targets(kind)) do
+        if t.value > 0 and (not opts.skill or t.req <= opts.skill) and (not opts.fit or not t.mob or t.level <= level + 3) then
+            local copy = {}
+            for k2, v in pairs(t) do copy[k2] = v end
+            if t.mob then
+                copy.work = Farm.KillSeconds(t.level, level) + Farm.SKIN_TIME + Farm.PULL_TIME
+            else
+                copy.work = t.handle + (mount and 1.5 or 0)
+            end
+            targets[#targets + 1] = copy
+        end
+    end
+    local zones = {}
+    for _, t in ipairs(targets) do
+        for z in pairs(t.points) do zones[z] = zones[z] or {} ; table.insert(zones[z], t) end
+    end
+    return targets, zones, mount, level, usable
+end
+
+local function RouteFor(kind, zone, chosen, stopsList, mount)
+    local order = Tour(stopsList)
+    local respawn = chosen[1] and chosen[1].respawn or 300
+    -- a beast with few spawns in the zone is a rare: it takes longer to come back
+    if kind == "skinning" then
+        local few = true
+        for _, t in ipairs(chosen) do
+            local pts = t.points[zone]
+            if pts and #pts > 3 then few = false end
+        end
+        if few then respawn = Farm.RESPAWN_RARE end
+    end
+    local ev = Evaluate(order, mount, respawn)
+    ev.kind, ev.zone, ev.order, ev.respawn = kind, zone, order, respawn
+    ev.stops = #order
+    local nodes, types, byName = 0, {}, {}
+    for _, s in ipairs(order) do
+        for name, c in pairs(s.types) do
+            nodes = nodes + c
+            byName[name] = (byName[name] or 0) + c
+        end
+    end
+    ev.nodes = nodes
+    for name, c in pairs(byName) do
+        for _, t in ipairs(chosen) do
+            if t.name == name then types[#types + 1] = { name = name, count = c, value = t.value, req = t.req, icon = t.icon, parts = t.parts, level = t.levels } end
+        end
+    end
+    table.sort(types, function(a, b) return a.value * a.count > b.value * b.count end)
+    ev.types = types
+    ev.mount = mount
+    return ev
+end
+
+-- all the routes of a profession, best gold per hour first. It works through the zones a few at a time (so the game does not
+-- stall) and calls done(routes) at the end.
+function Farm.Build(kind, opts, done)
+    opts = opts or {}
+    local targets, zones, mount, level = Prepare(kind, opts)
+    local zoneList = {}
+    for z in pairs(zones) do
+        local ok = true
+        if opts.fit then
+            local zl = FG.ZoneLevelTable and FG.ZoneLevelTable[z]
+            if zl and zl[1] > level + 5 then ok = false end
+        end
+        local usableZones = FG.GatherUsableZones and FG:GatherUsableZones({ z }) or { z }
+        if #usableZones == 0 then ok = false end
+        if ok and ZoneYards(z) then zoneList[#zoneList + 1] = z end
+    end
+    table.sort(zoneList)
+    local routes = {}
+    local i = 1
+    local function Step()
+        local startT = debugprofilestop and debugprofilestop() or 0
+        while i <= #zoneList do
+            local z = zoneList[i]
+            i = i + 1
+            local ts = zones[z]
+            table.sort(ts, function(a, b) return a.value > b.value end)
+            local best
+            -- the best few kinds of target together (the most valuable first), the whole zone or just its best part
+            for cut = 1, math.min(#ts, 4) do
+                local chosen = {}
+                for c = 1, cut do chosen[c] = ts[c] end
+                local stops = MakeStops(z, chosen)
+                if stops and #stops >= 3 then
+                    local variants = { stops }
+                    for k = 2, 3 do
+                        local rg = Regions(stops, k)
+                        if rg then for _, g in ipairs(rg) do variants[#variants + 1] = g end end
+                    end
+                    for vi, v in ipairs(variants) do
+                        local r = RouteFor(kind, z, chosen, v, mount)
+                        r.part = vi > 1
+                        if r.nodes >= 5 and (not best or r.gph > best.gph) then best = r end
+                    end
+                end
+            end
+            if best then routes[#routes + 1] = best end
+            if debugprofilestop and debugprofilestop() - startT > 30 then break end
+        end
+        if i <= #zoneList then
+            C_Timer.After(0.02, Step)
+        else
+            table.sort(routes, function(a, b) return a.gph > b.gph end)
+            for rank, r in ipairs(routes) do
+                r.rank = rank
+                r.zoneName = FG:ZoneName(r.zone)
+            end
+            if done then done(routes) end
+        end
+    end
+    Step()
+end
+
+-- routes of a profession kept for as long as the prices and the settings stay the same
+local routeCache = {}
+function Farm.Routes(kind, opts, done)
+    local key = kind .. "|" .. tostring(opts.skill) .. "|" .. tostring(opts.fit) .. "|" .. tostring(opts.mount) .. "|" .. (opts.level or 0) .. "|" .. Stamp()
+    local c = routeCache[kind]
+    if c and c.key == key then
+        if c.routes then done(c.routes, true) return end
+        c.waiting[#c.waiting + 1] = done
+        return
+    end
+    c = { key = key, waiting = { done } }
+    routeCache[kind] = c
+    Farm.Build(kind, opts, function(routes)
+        if routeCache[kind] ~= c then return end
+        c.routes = routes
+        for _, cb in ipairs(c.waiting) do pcall(cb, routes, false) end
+        c.waiting = {}
+    end)
+end
+
+function Farm.Invalidate(kind)
+    if kind then routeCache[kind] = nil else routeCache = {} end
+    cache = {}
+end

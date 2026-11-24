@@ -39,6 +39,8 @@ local function MapYards(map)
     return w, h
 end
 
+FG.MapYards = MapYards                -- (also used by the farming estimates: the size of a zone map in yards)
+
 -- the destination on the map of the continent you are on (cached: it does not move)
 local destCache = {}
 local function DestOnContinent(dest, cont)
