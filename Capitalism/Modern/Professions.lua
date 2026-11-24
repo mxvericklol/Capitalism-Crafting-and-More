@@ -261,7 +261,7 @@ local function BuildRoute(p)
     d.range = M.Text(d, 11, "mute")
     d.range:SetPoint("TOPLEFT", d.title, "BOTTOMLEFT", 0, -5)
     d.mode = M.Segments(d, { { "step", "This step" }, { "whole", "Whole route" } },
-        function() return P.st.whole and "whole" or "step" end,
+        function() return P.st and P.st.whole and "whole" or "step" end,
         function(k) P.st.whole = (k == "whole"); R.Update(true) end, 160)
     d.mode:SetPoint("TOPRIGHT", -12, -12)
     d.info = M.Text(d, 11, "mute")

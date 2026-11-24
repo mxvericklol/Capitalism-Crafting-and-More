@@ -70,11 +70,11 @@ function M.Ensure()
     close:SetFrameLevel(content:GetFrameLevel() + 10)
 
     f.railButtons = {}
-    local y = -44
+    local y = -38
     for _, key in ipairs(M.order) do
         local pg = M.pages[key]
         local b = CreateFrame("Button", nil, rail)
-        b:SetSize(RAIL - 8, 62)
+        b:SetSize(RAIL - 8, 54)
         b:SetPoint("TOP", rail, "TOP", 0, y)
         b.bar = b:CreateTexture(nil, "OVERLAY")
         b.bar:SetColorTexture(M.RGB("gold"))
@@ -93,7 +93,7 @@ function M.Ensure()
         b:SetScript("OnLeave", function(s) if M.current ~= key then s.label:SetTextColor(M.RGB("mute")) end end)
         b:SetScript("OnClick", function() M.Show(key) end)
         f.railButtons[key] = b
-        y = y - 66
+        y = y - 56
     end
 
     local classic = M.Button(rail, "Classic", RAIL - 16, 22)
@@ -121,7 +121,15 @@ local function BuildPage(key)
         local b = M.Button(holder, "Open the Classic window", 200, 28, true)
         b:SetPoint("CENTER", 0, -16)
         b:SetScript("OnClick", M.OpenClassic)
-        if not ok then geterrorhandler()(res) end
+        if not ok then
+            pg.err = tostring(res)
+            FG:Print("|cffff6060Modern page error:|r " .. pg.err)
+            local e = M.Text(holder, 10, "dim", "CENTER")
+            e:SetPoint("TOP", t, "BOTTOM", 0, -60)
+            e:SetWidth(700); e:SetWordWrap(true)
+            e:SetText(pg.err)
+            geterrorhandler()(res)
+        end
     end
     return pg
 end
