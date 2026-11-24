@@ -551,6 +551,8 @@ local function BuildRoute(p)
                 -- a vendor item can still be bought on the Auction House (a trip to the vendor is a bother when it is about as cheap there)
                 local ahOk = l.ah ~= nil
                 row.vtag:SetText(l.tag == "vendor" and "(vendor)" or "")
+                row.vtag:ClearAllPoints()                                   -- right after the item name
+                row.vtag:SetPoint("LEFT", row, "LEFT", 24 + math.min(row.name:GetStringWidth(), 112) + 5, 0)
                 row.btn:SetLabel(l.crafted and "Make" or ((l.tag == "vendor" and not ahOk) and "Vendor" or "Buy"))
                 row.btn:SetEnabled(l.buy > 0 and not l.crafted and (l.tag ~= "vendor" or ahOk))
                 if l.vendor then
