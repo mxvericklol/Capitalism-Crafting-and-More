@@ -9,7 +9,7 @@ local ICONS = {
     cooking = "Interface\\Icons\\INV_Misc_Food_15", enchanting = "Interface\\Icons\\Trade_Engraving",
     engineering = "Interface\\Icons\\Trade_Engineering", ["first-aid"] = "Interface\\Icons\\Spell_Holy_SealOfSalvation",
     leatherworking = "Interface\\Icons\\Trade_LeatherWorking", mining = "Interface\\Icons\\Trade_Mining",
-    tailoring = "Interface\\Icons\\Trade_Tailoring", herbalism = "Interface\\Icons\\Trade_Herbalism",
+    tailoring = "Interface\\Icons\\Trade_Tailoring", herbalism = "Interface\\Icons\\Trade_Herbalism", skinning = "Interface\\Icons\\INV_Misc_Pelt_Wolf_01",
 }
 local STEP_COLOR = { orange = { 1, 0.54, 0.19 }, yellow = { 1, 0.88, 0.25 }, green = { 0.25, 0.85, 0.3 }, gray = { 0.5, 0.5, 0.5 } }
 local COLOR_TEXT = { orange = "|cffff8a30", yellow = "|cffffe040", green = "|cff40e040", gray = "|cff9a9a9a" }
@@ -527,6 +527,15 @@ local function BuildGather(p)
     G.back:SetPoint("TOPLEFT", 28, -20)
     G.back:SetScript("OnClick", function() P.ShowOverview() end)
 
+    G.follow = M.Button(p, "Follow route", 140, 30, true)
+    G.follow:SetPoint("TOPRIGHT", p, "TOPRIGHT", -50, -18)
+    G.follow.tip = "Shows a small banner at the top of the screen with what to do next: learn the profession, get the tool, which zone to gather in, and when to see the trainer."
+    G.follow:SetScript("OnClick", function()
+        local st = P.st
+        if FG:RouteActive(st.key) then FG:RouteStop() else FG:RouteStart(st.key, st.to or 300, {}) end
+        G.UpdateHeader()
+    end)
+
     G.icon = M.IconBox(p, 46, nil, "gold")
     G.icon:SetPoint("TOPLEFT", 28, -58)
     G.title = M.Text(p, 22, "text")
@@ -576,10 +585,10 @@ local function BuildGather(p)
 
     local hint = M.Text(p, 11, "dim")
     hint:SetPoint("TOPLEFT", 28, -118)
-    hint:SetText("Gathering levels this profession: no crafting. Node counts are estimates from how often each node is found.")
+    hint:SetText("Gathering levels this profession: no crafting. Counts are estimates from how often each one is found.")
 
     G.stats = {}
-    local defs = { { "Gathers", "INV_Pick_02" }, { "Ore worth", "INV_Misc_Coin_01" }, { "Trainer fees", "INV_Scroll_03" }, { "Skill points", "INV_Misc_Book_09" } }
+    local defs = { { "Gathers", "INV_Pick_02" }, { "Worth", "INV_Misc_Coin_01" }, { "Trainer fees", "INV_Scroll_03" }, { "Skill points", "INV_Misc_Book_09" } }
     local tw = (W - 3 * 12) / 4
     for i, d in ipairs(defs) do
         local t = M.Panel(p, "panel", "border")
@@ -767,7 +776,7 @@ local function BuildGather(p)
             local ore = FG:ItemName(n.item)
             D2.info2:SetText(("You get about %d x %s%s"):format(math.floor(step.ore + 0.5), ore,
                 step.value and ("  (worth " .. Money(step.value) .. ")") or ""))
-            D2.whereHead:SetText("WHERE TO FIND IT (most found first)")
+            D2.whereHead:SetText(n.levels and ("WHERE TO FIND THEM (level " .. n.levels .. ", most found first)") or "WHERE TO FIND IT (most found first)")
             local items = {}
             for i, z in ipairs(n.zones) do
                 items[#items + 1] = { text = FG:ZoneName(z), go = function() FG:ShowZonesOnMap({ z }, n.name) end }
@@ -793,9 +802,10 @@ local function BuildGather(p)
         if not G.fromBox.eb:HasFocus() then G.fromBox.eb:SetText(tostring(st.from)) end
         if not G.toBox.eb:HasFocus() then G.toBox.eb:SetText(tostring(st.to)) end
         G.fromBox:SetBackdropBorderColor(M.RGB("border")); G.toBox:SetBackdropBorderColor(M.RGB("border"))
+        G.follow:SetLabel(FG:RouteActive(st.key) and "Stop following" or "Follow route")
         if plan then
             G.stats[1].value:SetText("~" .. plan.nodes .. " " .. FG.GatherKinds[st.key].noun .. "s")
-            G.stats[2].label:SetText(st.key == "herbalism" and "HERBS WORTH" or "ORE WORTH")
+            G.stats[2].label:SetText(st.key == "herbalism" and "HERBS WORTH" or (st.key == "skinning" and "LEATHER WORTH" or "ORE WORTH"))
             G.stats[2].value:SetText(plan.value > 0 and Money(plan.value) or "|cff888888no price data|r")
             G.stats[3].value:SetText(plan.fees > 0 and Money(plan.fees) or "none")
             G.stats[4].value:SetText(tostring(plan.to - plan.from))
@@ -840,16 +850,24 @@ end
 
 local function BuildOverview(p)
     local O = { cards = {} }
-    local cw, ch, gap = 182, 138, 12
-    local profs = {}
-    for _, pr in ipairs(D.levelingProfs or {}) do profs[#profs + 1] = pr end
-    profs[#profs + 1] = { "herbalism", "Herbalism" }
+    local cw, ch, gap = 182, 120, 12
+    local profs = { { "mining", "Mining", "gather" }, { "herbalism", "Herbalism", "gather" }, { "skinning", "Skinning", "gather" } }
+    for _, pr in ipairs(D.levelingProfs or {}) do
+        if pr[1] ~= "mining" then profs[#profs + 1] = { pr[1], pr[2], "craft" } end      -- Mining is gathered, not crafted
+    end
+    O.titles = {}
+    for i, label in ipairs({ "GATHERING", "CRAFTING" }) do
+        local t = M.Text(p, 11, "gold")
+        t:SetText(label)
+        O.titles[i] = t
+    end
     for i, pr in ipairs(profs) do
         local key = pr[1]
         local c = CreateFrame("Button", nil, p, BackdropTemplateMixin and "BackdropTemplate" or nil)
         c:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
         c:SetSize(cw, ch)
         c.key = key
+        c.section = pr[3]
         c.icon = M.IconBox(c, 40, ICONS[key], "gold")
         c.icon:SetPoint("TOPLEFT", 14, -14)
         c.name = M.Text(c, 14, "text")
@@ -882,13 +900,21 @@ local function BuildOverview(p)
             order[#order + 1] = c
         end
         table.sort(order, function(a, b)
+            if a.section ~= b.section then return a.section == "gather" end
             if (a.rank ~= nil) ~= (b.rank ~= nil) then return a.rank ~= nil end
             return a.name:GetText() < b.name:GetText()
         end)
+        -- two sections, each starting on its own row under its own title
+        O.titles[1]:ClearAllPoints(); O.titles[1]:SetPoint("TOPLEFT", p, "TOPLEFT", 28, -92)
+        O.titles[2]:ClearAllPoints(); O.titles[2]:SetPoint("TOPLEFT", p, "TOPLEFT", 28, -92 + -(ch + gap) - 40)
+        local counts = { gather = 0, craft = 0 }
         local queue = {}
         for i, c in ipairs(order) do
             c:ClearAllPoints()
-            c:SetPoint("TOPLEFT", p, "TOPLEFT", 28 + ((i - 1) % 4) * (cw + gap), -96 - math.floor((i - 1) / 4) * (ch + gap))
+            local n = counts[c.section]
+            counts[c.section] = n + 1
+            local top = (c.section == "gather") and -112 or (-112 - (ch + gap) - 40)
+            c:SetPoint("TOPLEFT", p, "TOPLEFT", 28 + (n % 4) * (cw + gap), top - math.floor(n / 4) * (ch + gap))
             local learned = c.rank ~= nil
             c.learned = learned
             c:SetBackdropColor(M.RGB(learned and "panel" or "rail"))
@@ -1021,6 +1047,7 @@ for _, fn in ipairs({ "RouteStart", "RouteStop" }) do
         FG[fn] = function(...)
             local r = orig(...)
             if P.st and not P.st.gather and P.route and P.route:IsVisible() and P.R then P.R.UpdateHeader() end
+            if P.st and P.st.gather and P.gather and P.gather:IsVisible() and P.G then P.G.UpdateHeader() end
             return r
         end
     end

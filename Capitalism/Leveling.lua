@@ -690,7 +690,13 @@ end
 local KINDS = {
     mining = { name = "Mining", data = "ores", line = 186, noun = "node", skip = { "Amber" } },
     herbalism = { name = "Herbalism", data = "herbs", line = 182, noun = "plant", skip = {} },
+    skinning = { name = "Skinning", data = "mobs", line = 393, noun = "skin", skip = {}, mobs = true },
 }
+-- leather and hides: what a skinned beast gives (the data lists other drops of the same mobs)
+local SKIN_ITEMS = { [783] = true, [2318] = true, [2319] = true, [4232] = true, [4234] = true, [4235] = true, [4304] = true,
+                     [8169] = true, [8170] = true, [8171] = true, [15407] = true, [15408] = true, [15409] = true, [15410] = true,
+                     [15412] = true, [15414] = true, [15415] = true, [15416] = true, [15417] = true, [15419] = true, [15422] = true,
+                     [15423] = true, [17012] = true, [15564] = true, [8165] = true, [8167] = true, [8154] = true, [8172] = true }
 FG.GatherKinds = KINDS
 local RANK_NAMES = { "Apprentice", "Journeyman", "Expert", "Artisan" }
 local EFFORT_POWER = 0.35
@@ -714,9 +720,43 @@ end
 
 -- node list of one kind: { name, req, sample, zones, item, rate }
 local cache = {}
+-- skinning: one "node" per kind of beast. The skill needed to skin a beast depends on its level (FG.SkinSkillFor)
+local function MobNodes(k)
+    local list = {}
+    for _, m in ipairs(D[k.data] or {}) do
+        local name, minL, maxL, zones, class, sample, drops = m[1], m[2], m[3], m[4], m[5], m[6], m[7]
+        local dungeon = false
+        for _, z in ipairs(zones) do if D.instances and D.instances[z] then dungeon = true end end
+        if class == 0 and not dungeon and #zones > 0 and sample >= 30 then
+            local item, rate
+            for _, d in ipairs(drops) do
+                if SKIN_ITEMS[d[1]] and (not rate or d[2] > rate) then item, rate = d[1], d[2] end
+            end
+            local lvl = math.floor((minL + maxL) / 2 + 0.5)
+            local req = FG.SkinSkillFor(lvl)
+            if item and rate >= 0.1 and req <= 300 then
+                local seen, zs = {}, {}
+                for _, z in ipairs(zones) do if not seen[z] and #zs < 4 then seen[z] = true; zs[#zs + 1] = z end end
+                list[#list + 1] = { name = name, req = req, sample = sample, zones = zs, item = item, rate = rate,
+                                    levels = minL == maxL and tostring(minL) or (minL .. "-" .. maxL), rows = {} }
+            end
+        end
+    end
+    return list
+end
+
 local function Nodes(key)
     if cache[key] then return cache[key] end
     local k = KINDS[key]
+    if k.mobs then
+        local list = MobNodes(k)
+        local maxSample = 1
+        for _, n in ipairs(list) do maxSample = math.max(maxSample, n.sample) end
+        for _, n in ipairs(list) do n.weight = (maxSample / math.max(n.sample, 1)) ^ EFFORT_POWER end
+        table.sort(list, function(a, b) return a.req < b.req end)
+        cache[key] = list
+        return list
+    end
     local byName, list = {}, {}
     for _, entry in ipairs(D[k.data] or {}) do
         local item = entry[1]
@@ -808,12 +848,15 @@ function FG:GatherPlan(key, from, to)
         end
     end
 
+    local myLevel = (rank and UnitLevel and UnitLevel("player")) or nil     -- a learned profession: only beasts you can kill
     for s = from, to - 1 do
         MaybeTrain(s)
         local best, bestKey, bestCh
         for _, n in ipairs(nodes) do
             local ch = FG.GatherChance(n, s)
-            if ch > 0 then
+            local fits = true
+            if k.mobs and myLevel and n.req > FG.SkinSkillFor(myLevel + 3) then fits = false end
+            if ch > 0 and fits then
                 local key2 = n.weight / ch
                 if not best or key2 < bestKey then best, bestKey, bestCh = n, key2, ch end
             end

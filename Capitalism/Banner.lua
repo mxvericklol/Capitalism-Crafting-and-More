@@ -13,10 +13,12 @@ local current = { tasks = {}, rank = nil, route = nil, step = nil }
 
 local KIND_COLOR = {
     tool = { 0.35, 0.65, 1 }, learn = { 0.75, 0.45, 1 }, buy = { 1, 0.82, 0.25 }, craft = { 0.35, 0.9, 0.45 },
+    gather = { 0.95, 0.6, 0.25 },
 }
 local ICON = {
     tool = "Interface\\Icons\\INV_Hammer_20", learn = "Interface\\Icons\\INV_Misc_Book_09",
     buy = "Interface\\Icons\\INV_Misc_Coin_01", craft = "Interface\\Icons\\INV_Misc_Gear_01",
+    gather = "Interface\\Icons\\INV_Pick_02",
 }
 
 local function ItemCount(id)
@@ -28,6 +30,8 @@ local function ItemCount(id)
 end
 
 local function ProfName(key)
+    local gk = FG.GatherKinds and FG.GatherKinds[key]
+    if gk then return gk.name end
     for _, p in ipairs(D.levelingProfs or {}) do if p[1] == key then return p[2] end end
     return key
 end
@@ -85,9 +89,60 @@ local function Skipped(r, stepKey, taskKey)
     return r.skipped and r.skipped[stepKey] and r.skipped[stepKey][taskKey]
 end
 
+-- Gathering routes (Mining, Herbalism, Skinning): learn the profession, get the tool, gather until the skill the step ends at,
+-- train at the caps (75, 150, 225). Stateless like the crafting tasks: it starts from the skill you have right now.
+local GATHER_TOOLS = { mining = 2901, skinning = 7005 }          -- Mining Pick, Skinning Knife
+
+function FG:GatherRouteTasks(r)
+    local k = FG.GatherKinds[r.prof]
+    local rank = self:GatherRank(r.prof)
+    local tasks = {}
+    local function Add(t) t.stepKey = r.prof; tasks[#tasks + 1] = t end
+    local plan = self:GatherPlan(r.prof, rank or 1, r.to)
+    if rank and rank >= r.to then return {}, r, rank, plan end
+    local first
+    for _, st in ipairs(plan.steps) do
+        if not st.gap then first = st break end
+    end
+    if not rank then
+        local t = self:TrainerFor(k.name, 1)
+        local dest = t and NPCDest(t.id, t.name)
+        Add({ key = "learn:" .. r.prof, kind = "learn", title = "Learn the profession", text = "Learn " .. k.name,
+              detail = t and ("From %s%s - %s"):format(t.name, dest and dest.zone and (" in " .. dest.zone) or "", self.FormatMoney(10)) or "From your profession trainer",
+              dest = dest })
+    end
+    local toolId = GATHER_TOOLS[r.prof]
+    if toolId and ItemCount(toolId) == 0 then
+        local name = self:ItemName(toolId)
+        Add({ key = "tool:" .. toolId, kind = "tool", title = "Get a tool", text = "Get a " .. name, icon = self:ItemIcon(toolId),
+              detail = "From a vendor or the Auction House",
+              go = function()
+                  if FG.ahOpen then FG:PurchaseItem(toolId, 1) else FG:Print("Open the Auction House to buy a " .. name .. ", or buy one from a trade vendor.") end
+              end, goLabel = "Buy" })
+    end
+    if first and first.train then
+        local t = first.trainer
+        local dest = t and NPCDest(t.id, t.name)
+        Add({ key = "train:" .. first.rank, kind = "learn", title = "Train", text = "Train " .. first.rankName .. " " .. k.name,
+              detail = t and ("From %s%s - %s"):format(t.name, dest and dest.zone and (" in " .. dest.zone) or "", self.FormatMoney(first.cost)) or "From your profession trainer",
+              dest = dest })
+    elseif first and first.node then
+        local n = first.node
+        local zones = self:ZoneList(n.zones, 3)
+        local lvl = n.levels and ("  (level " .. n.levels .. ")") or ""
+        Add({ key = "gather:" .. n.name .. ":" .. first.s0, kind = "gather", title = "Gather",
+              text = ("%s %s until skill %d"):format(r.prof == "skinning" and "Skin" or "Gather", n.name .. lvl, first.s1),
+              icon = self:ItemIcon(n.item),
+              detail = ("About %d more %ss  -  %s"):format(first.count, k.noun, zones),
+              go = function() FG:ShowZonesOnMap(n.zones, n.name) end, goLabel = "Map" })
+    end
+    return tasks, r, rank or 0, plan, (first and first.node) and first or nil
+end
+
 function FG:RouteTasks()
     local r = self.db and self.db.route
     if not r then return nil end
+    if self.IsGatherKey and self.IsGatherKey(r.prof) then return self:GatherRouteTasks(r) end
     local rank = self:LevelProfessionRank(r.prof)
     if not rank then return nil, r end
     if rank >= r.to then return {}, r, rank end
