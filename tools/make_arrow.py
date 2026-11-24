@@ -1,4 +1,4 @@
-"""Draws Capitalism/Modern/arrow_v3.tga: the navigation arrow, pointing up (the game rotates it). A slim arrowhead with a shallow notch and soft
+"""Draws Capitalism/Modern/arrow_v4.tga: the navigation arrow, pointing up (the game rotates it). A slim arrowhead with a shallow notch and soft
 corners, two-tone (the left side lighter) with a light-to-dark shade from the tip to the back, and a thin even outline. The colours are in the
 image (emerald green); the game does not tint it."""
 import os
@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-OUT = os.path.join(HERE, "..", "Capitalism", "Modern", "arrow_v3.tga")
+OUT = os.path.join(HERE, "..", "Capitalism", "Modern", "arrow_v4.tga")
 S, N = 8, 128
 W = N * S
 
@@ -23,7 +23,7 @@ def rounded(mask, radius):
     return (b > 127).astype(np.uint8) * 255
 
 
-tip, rw, notch, lw = (64, 10), (103, 114), (64, 87), (25, 114)
+tip, rw, notch, lw = (64, 10), (109, 114), (64, 86), (19, 114)
 shape = rounded(poly([tip, rw, notch, lw]), 9)
 d = int(3.2 * S)                                        # the outline: an even ring round the shape
 ring = cv2.dilate(shape, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * d + 1, 2 * d + 1)))
