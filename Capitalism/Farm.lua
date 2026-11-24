@@ -476,6 +476,13 @@ function Farm.Build(kind, opts, done)
         if i <= #zoneList then
             C_Timer.After(0.02, Step)
         else
+            -- what your own runs of this profession made against the estimate corrects every route of it
+            local cal, calRuns = 1, 0
+            if FG.FarmRun and FG.FarmRun.Calibration then cal, calRuns = FG.FarmRun.Calibration(kind) end
+            for _, r in ipairs(routes) do
+                r.rawGph = r.gph
+                if calRuns > 0 then r.gph, r.cal, r.calRuns = r.gph * cal, cal, calRuns end
+            end
             table.sort(routes, function(a, b) return a.gph > b.gph end)
             for rank, r in ipairs(routes) do
                 r.rank = rank

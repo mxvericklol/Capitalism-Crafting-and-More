@@ -1,8 +1,423 @@
--- Capitalism!: the farming route runner and its run window (filled in step 2).
+-- Capitalism!: the farming route runner and its run window.
+-- Start a route on the Gather page and the window closes; a small window you can drag anywhere takes its place. It points at the next
+-- stop (an arrow and the distance), moves on to the next one when the node is picked (or the beast is skinned), and keeps count: time,
+-- gold made, things harvested, kills, laps and the gold per hour you are really making next to the estimate. Getting to the start of
+-- the route (another zone, a boat, a flight) is done by the route assistant's navigation. Every finished run is kept, and the estimates
+-- of that profession are corrected by what your runs really made (Farm.Calibration).
 local ADDON, FG = ...
+local D = FG.Data
+
 local Run = {}
 FG.FarmRun = Run
 
+local RADIUS = 18                  -- yards: close enough to harvest
+local WAIT_AFTER = 3.5             -- seconds to wait for another node of the same stop after one is picked
+local GIVE_UP = 9                  -- seconds at a stop where nothing was picked (it has not respawned): on to the next one
+
+local state                        -- the run in progress, or nil
+local hud
+
+local function M() return FG.M end
+
+local function Clock(s)
+    s = math.floor(s + 0.5)
+    local h = math.floor(s / 3600)
+    local m = math.floor((s % 3600) / 60)
+    if h > 0 then return ("%d:%02d:%02d"):format(h, m, s % 60) end
+    return ("%d:%02d"):format(m, s % 60)
+end
+
+local function Money(c) return FG.FormatMoney(c or 0) end
+
+---------------------------------------------------------------------------
+-- Calibration: what the runs of a profession really made against the estimate
+---------------------------------------------------------------------------
+function Run.Calibration(kind)
+    local runs = FG.db and FG.db.farmRuns
+    if not runs then return 1, 0 end
+    local sum, n = 0, 0
+    for i = #runs, 1, -1 do
+        local r = runs[i]
+        if r.kind == kind and r.seconds >= 600 and (r.estimate or 0) > 0 then
+            sum = sum + math.min(3, (r.gold * 3600 / r.seconds) / r.estimate)
+            n = n + 1
+            if n >= 5 then break end
+        end
+    end
+    if n == 0 then return 1, 0 end
+    return math.max(0.25, math.min(2, sum / n)), n
+end
+
+---------------------------------------------------------------------------
+-- Counting
+---------------------------------------------------------------------------
+local HARVEST = {}                 -- spell names that count as a harvest: Mining, Herb Gathering, Skinning
+local function HarvestNames()
+    if next(HARVEST) then return HARVEST end
+    for _, id in ipairs({ 2575, 2576, 3564, 10248, 29354, 2366, 2368, 3570, 11993, 28695, 8613, 8617, 8618, 10768 }) do
+        local name = GetSpellInfo and GetSpellInfo(id)
+        if name then HARVEST[name] = true end
+    end
+    return HARVEST
+end
+
+local function Pattern(fmt)
+    local p = fmt:gsub("([%(%)%.%[%]%*%+%-%?%^%$])", "%%%1")
+    p = p:gsub("%%s", "(.+)")
+    p = p:gsub("%%d", "(%%d+)")
+    return p
+end
+
+local lootPatterns
+local function LootPatterns()
+    if lootPatterns then return lootPatterns end
+    lootPatterns = {}
+    if LOOT_ITEM_SELF_MULTIPLE then lootPatterns[#lootPatterns + 1] = { Pattern(LOOT_ITEM_SELF_MULTIPLE), true } end
+    if LOOT_ITEM_SELF then lootPatterns[#lootPatterns + 1] = { Pattern(LOOT_ITEM_SELF), false } end
+    return lootPatterns
+end
+
+local function CoinFromMessage(msg)
+    local total = 0
+    local g = GOLD_AMOUNT and msg:match((GOLD_AMOUNT:gsub("%%d", "(%%d+)")))
+    local s = SILVER_AMOUNT and msg:match((SILVER_AMOUNT:gsub("%%d", "(%%d+)")))
+    local c = COPPER_AMOUNT and msg:match((COPPER_AMOUNT:gsub("%%d", "(%%d+)")))
+    total = (tonumber(g) or 0) * 10000 + (tonumber(s) or 0) * 100 + (tonumber(c) or 0)
+    return total
+end
+
+local function OnLoot(msg)
+    if not state or state.paused then return end
+    for _, p in ipairs(LootPatterns()) do
+        local link, qty = msg:match("^" .. p[1] .. "$")
+        if link then
+            local id = tonumber(link:match("item:(%d+)"))
+            if id then
+                qty = p[2] and tonumber(qty) or 1
+                local e = state.items[id]
+                if not e then e = { id = id, n = 0, gold = 0 }; state.items[id] = e; state.itemList[#state.itemList + 1] = e end
+                local unit = FG.Farm.SellValue(id)
+                if unit == 0 then unit = FG:VendorSellPrice(id, nil) or 0 end
+                e.n = e.n + qty
+                e.gold = e.gold + unit * qty
+                state.gold = state.gold + unit * qty
+            end
+            return
+        end
+    end
+end
+
+local function OnHarvest()
+    if not state or state.paused then return end
+    state.harvests = state.harvests + 1
+    local st = state.stop
+    if st then st.got = (st.got or 0) + 1; st.lastGot = GetTime() end
+end
+
+local ev = CreateFrame("Frame")
+for _, name in ipairs({ "UNIT_SPELLCAST_SUCCEEDED", "CHAT_MSG_LOOT", "CHAT_MSG_MONEY", "CHAT_MSG_COMBAT_XP_GAIN" }) do pcall(ev.RegisterEvent, ev, name) end
+ev:SetScript("OnEvent", function(_, event, a, b, c)
+    if not state then return end
+    if event == "UNIT_SPELLCAST_SUCCEEDED" then
+        if a == "player" then
+            local name = GetSpellInfo and c and GetSpellInfo(c)
+            if name and HarvestNames()[name] then OnHarvest() end
+        end
+    elseif event == "CHAT_MSG_LOOT" then
+        OnLoot(a)
+    elseif event == "CHAT_MSG_MONEY" then
+        if not state.paused then
+            local coin = CoinFromMessage(a)
+            state.coin = state.coin + coin
+            state.gold = state.gold + coin
+        end
+    elseif event == "CHAT_MSG_COMBAT_XP_GAIN" then
+        -- "X dies, you gain N experience": a kill of yours (the combat log events are closed to add-ons in this client)
+        if not state.paused then state.kills = state.kills + 1 end
+    end
+end)
+
+---------------------------------------------------------------------------
+-- The stops
+---------------------------------------------------------------------------
+local function StopDest(route, stop)
+    local zy = FG.Farm.ZoneYards(route.zone)
+    return { map = zy.map, x = stop.px, y = stop.py, name = route.zoneName .. ", stop", zone = route.zoneName }
+end
+
+local function Relative(route, stop)
+    local dest = stop.dest
+    if not dest then dest = StopDest(route, stop); stop.dest = dest end
+    return FG:NavRelative(dest)
+end
+
+-- the order the stops are walked in, starting at the one nearest to the player when they are in the zone
+local function Rotate(route)
+    local order = route.order
+    local n = #order
+    local best, bd = 1, nil
+    for i, s in ipairs(order) do
+        local east, south = Relative(route, s)
+        if east then
+            local d = east * east + south * south
+            if not bd or d < bd then best, bd = i, d end
+        end
+    end
+    local out = {}
+    for i = 0, n - 1 do
+        local s = order[(best - 1 + i) % n + 1]
+        s.got, s.lastGot, s.arrived = nil, nil, nil
+        out[#out + 1] = s
+    end
+    return out, bd and math.sqrt(bd) or nil
+end
+
+local function Advance()
+    local s = state
+    s.idx = s.idx + 1
+    if s.idx > #s.stops then
+        s.idx = 1
+        s.laps = s.laps + 1
+        s.lapTimes[#s.lapTimes + 1] = s.active - s.lapStart
+        s.lapStart = s.active
+    end
+    s.stop = s.stops[s.idx]
+    s.stop.got, s.stop.lastGot, s.stop.arrived = nil, nil, nil
+    s.cleared = false
+end
+
+---------------------------------------------------------------------------
+-- The run window
+---------------------------------------------------------------------------
+local function BuildHud()
+    if hud then return hud end
+    local m = M()
+    local f = m.Panel(UIParent, "bg", "frame")
+    f:SetSize(264, 250)
+    f:SetFrameStrata("HIGH")
+    f:SetToplevel(true)
+    f:SetClampedToScreen(true)
+    f:SetMovable(true)
+    f:EnableMouse(true)
+    f:RegisterForDrag("LeftButton")
+    f:SetScript("OnDragStart", f.StartMoving)
+    f:SetScript("OnDragStop", function(s)
+        s:StopMovingOrSizing()
+        local p, _, rp, x, y = s:GetPoint()
+        FG.db.farmPos = { p, rp, x, y }
+    end)
+    local pos = FG.db.farmPos
+    if pos then f:SetPoint(pos[1], UIParent, pos[2], pos[3], pos[4]) else f:SetPoint("RIGHT", UIParent, "RIGHT", -40, 60) end
+
+    f.icon = m.IconBox(f, 32, nil, "gold")
+    f.icon:SetPoint("TOPLEFT", 10, -10)
+    f.title = m.Text(f, 13, "text")
+    f.title:SetPoint("TOPLEFT", f.icon, "TOPRIGHT", 8, -1)
+    f.title:SetWidth(180)
+    f.sub = m.Text(f, 10, "mute")
+    f.sub:SetPoint("TOPLEFT", f.title, "BOTTOMLEFT", 0, -3)
+    f.sub:SetWidth(180)
+    f.close = m.Button(f, "x", 20, 20)
+    f.close:SetPoint("TOPRIGHT", -6, -6)
+    f.close.tip = "Stop the route"
+    f.close:SetScript("OnClick", function() Run.Stop() end)
+
+    -- the arrow and the distance
+    local nav = CreateFrame("Frame", nil, f)
+    nav:SetPoint("TOPLEFT", 10, -52)
+    nav:SetSize(244, 46)
+    local bg = nav:CreateTexture(nil, "BACKGROUND")
+    bg:SetAllPoints(); bg:SetColorTexture(m.RGB("panel"))
+    f.arrow = nav:CreateTexture(nil, "ARTWORK")
+    f.arrow:SetSize(30, 30)
+    f.arrow:SetPoint("LEFT", 8, 0)
+    f.arrow:SetTexture("Interface\\Minimap\\ROTATING-MINIMAPARROW")
+    f.next = m.Text(nav, 12, "text")
+    f.next:SetPoint("TOPLEFT", f.arrow, "TOPRIGHT", 10, 1)
+    f.next:SetWidth(190)
+    f.dist = m.Text(nav, 10, "mute")
+    f.dist:SetPoint("TOPLEFT", f.next, "BOTTOMLEFT", 0, -3)
+    f.dist:SetWidth(190)
+
+    -- the numbers
+    f.stats = {}
+    local labels = { "TIME", "GOLD MADE", "GOLD / HOUR", "ESTIMATE" }
+    for i, l in ipairs(labels) do
+        local col, row = (i - 1) % 2, math.floor((i - 1) / 2)
+        local t = m.Panel(f, "panel", "border")
+        t:SetSize(120, 38)
+        t:SetPoint("TOPLEFT", 10 + col * 124, -106 - row * 42)
+        t.label = m.Text(t, 9, "mute"); t.label:SetPoint("TOPLEFT", 7, -5); t.label:SetText(l)
+        t.value = m.Text(t, 13, "text"); t.value:SetPoint("BOTTOMLEFT", 7, 5)
+        f.stats[i] = t
+    end
+    f.counts = m.Text(f, 11, "mute")
+    f.counts:SetPoint("TOPLEFT", 12, -194)
+    f.counts:SetWidth(240)
+
+    f.pause = m.Button(f, "Pause", 74, 22)
+    f.pause:SetPoint("BOTTOMLEFT", 10, 10)
+    f.pause:SetScript("OnClick", function() Run.Pause() end)
+    f.skip = m.Button(f, "Skip stop", 74, 22)
+    f.skip:SetPoint("LEFT", f.pause, "RIGHT", 6, 0)
+    f.skip.tip = "Go on to the next stop"
+    f.skip:SetScript("OnClick", function() if state and state.phase == "loop" then Advance() end end)
+    f.stopBtn = m.Button(f, "Stop", 74, 22, true)
+    f.stopBtn:SetPoint("LEFT", f.skip, "RIGHT", 6, 0)
+    f.stopBtn:SetScript("OnClick", function() Run.Stop() end)
+
+    f:Hide()
+    hud = f
+    return f
+end
+
+local function Draw()
+    local s = state
+    if not (s and hud and hud:IsShown()) then return end
+    local f = hud
+    local route = s.route
+    local first = route.types[1]
+    f.title:SetText(first and first.name or "Route")
+    f.sub:SetText(route.zoneName .. (s.paused and "   |cffffd100paused|r" or ""))
+    if first and first.icon then f.icon:SetIcon(FG:ItemIcon(first.icon)) end
+    f.stats[1].value:SetText(Clock(s.active))
+    f.stats[2].value:SetText(Money(s.gold))
+    local rate = s.active > 60 and s.gold * 3600 / s.active or nil
+    f.stats[3].value:SetText(rate and Money(rate) or "...")
+    if rate then f.stats[3].value:SetTextColor(FG.M.RGB(rate >= route.gph and "green" or "text")) else f.stats[3].value:SetTextColor(FG.M.RGB("mute")) end
+    f.stats[4].value:SetText(Money(route.gph))
+    local noun = route.kind == "skinning" and "skinned" or "harvested"
+    local line = ("%d %s"):format(s.harvests, noun)
+    if route.kind == "skinning" then line = line .. ("   %d kills"):format(s.kills) end
+    line = line .. ("   lap %d"):format(s.laps + 1)
+    if #s.lapTimes > 0 then
+        local sum = 0
+        for _, t in ipairs(s.lapTimes) do sum = sum + t end
+        line = line .. ("  (avg %s)"):format(Clock(sum / #s.lapTimes))
+    end
+    f.counts:SetText(line)
+    f.pause:SetLabel(s.paused and "Resume" or "Pause")
+    if s.phase == "travel" then
+        f.next:SetText("Heading to the route")
+        f.dist:SetText("Follow the arrow panel at the top")
+        f.arrow:SetVertexColor(0.6, 0.6, 0.6)
+    end
+end
+
+---------------------------------------------------------------------------
+-- The loop
+---------------------------------------------------------------------------
+local acc = 0
+local function Update(_, dt)
+    local s = state
+    if not s then return end
+    acc = acc + dt
+    if acc < 0.1 then return end
+    local step = acc
+    acc = 0
+    if s.paused then Draw() return end
+    s.active = s.active + step
+    if s.phase == "loop" then
+        local stop = s.stop
+        local east, south = Relative(s.route, stop)
+        local yards = east and math.sqrt(east * east + south * south)
+        local f = hud
+        if yards then
+            local facing = GetPlayerFacing and GetPlayerFacing()
+            if facing then
+                local turn = FG.NavTurn(east, south, facing)
+                f.arrow:SetRotation(-turn)
+                f.arrow:SetVertexColor(FG.NavColor(turn))
+            end
+            f.next:SetText(("Stop %d of %d"):format(s.idx, #s.stops))
+            local what = ""
+            for name, c in pairs(stop.types) do what = what .. (what ~= "" and ", " or "") .. name .. (c > 1 and (" x" .. c) or "") end
+            f.dist:SetText(("%d yards  -  %s"):format(math.floor(yards + 0.5), what))
+            local now = GetTime()
+            if yards <= RADIUS and not stop.arrived then stop.arrived = now end
+            if stop.arrived then
+                local inCombat = UnitAffectingCombat and UnitAffectingCombat("player")
+                local picked = stop.got or 0
+                local want = math.max(1, math.floor(stop.n * (s.route.kind == "skinning" and 1 or 1)))
+                if not inCombat then
+                    if picked >= want and now - (stop.lastGot or now) > 1.2 then Advance()
+                    elseif picked > 0 and now - (stop.lastGot or now) > WAIT_AFTER then Advance()
+                    elseif picked == 0 and now - stop.arrived > GIVE_UP then Advance() end
+                end
+            end
+        else
+            f.next:SetText("Stop " .. s.idx .. " of " .. #s.stops)
+            f.dist:SetText("No position (are you in the zone of the route?)")
+            f.arrow:SetVertexColor(0.6, 0.6, 0.6)
+        end
+    end
+    Draw()
+end
+
+local driver = CreateFrame("Frame")
+driver:SetScript("OnUpdate", Update)
+
+---------------------------------------------------------------------------
+-- Start, pause, stop
+---------------------------------------------------------------------------
+local function BeginLoop()
+    if not state then return end
+    state.phase = "loop"
+    FG:NavClear()
+    state.stop = state.stops[state.idx]
+    state.stop.got, state.stop.lastGot, state.stop.arrived = nil, nil, nil
+    FG:Print("Route started: " .. state.route.zoneName .. ". Follow the arrow.")
+end
+
+function Run.Active() return state ~= nil end
+
 function Run.Start(route)
-    FG:Print("The route runner is not built yet.")
+    if not (route and route.order and #route.order > 0) then return end
+    if state then Run.Stop(true) end
+    local m = M()
+    if m and m.frame then m.frame:Hide() end
+    local stops, near = Rotate(route)
+    state = { route = route, stops = stops, idx = 1, phase = "travel", active = 0, lapStart = 0, laps = 0, lapTimes = {},
+              items = {}, itemList = {}, gold = 0, coin = 0, harvests = 0, kills = 0, startedAt = time(), paused = false }
+    state.stop = stops[1]
+    BuildHud():Show()
+    -- already there: start at once; otherwise the route assistant's navigation takes the player to the first stop
+    local here = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+    local zy = FG.Farm.ZoneYards(route.zone)
+    if zy and here == zy.map and near and near < 600 then
+        BeginLoop()
+    else
+        local dest = StopDest(route, stops[1])
+        dest.name = "Start of the route: " .. route.zoneName
+        dest.loopNext = BeginLoop
+        FG:SetWaypoint(dest.map, dest.x, dest.y, dest.name)
+        FG:NavSet(dest)
+        FG:Print("Heading to the start of the route in " .. route.zoneName .. ".")
+    end
+    Draw()
+end
+
+function Run.Pause()
+    if not state then return end
+    state.paused = not state.paused
+    Draw()
+end
+
+function Run.Stop(silent)
+    local s = state
+    if not s then return end
+    state = nil
+    if hud then hud:Hide() end
+    FG:NavClear()
+    if s.active >= 60 then
+        FG.db.farmRuns = FG.db.farmRuns or {}
+        table.insert(FG.db.farmRuns, { kind = s.route.kind, zone = s.route.zone, seconds = math.floor(s.active), gold = s.gold, harvests = s.harvests,
+                                       kills = s.kills, laps = s.laps, estimate = s.route.rawGph or s.route.gph, at = s.startedAt })
+        while #FG.db.farmRuns > 60 do table.remove(FG.db.farmRuns, 1) end
+    end
+    if not silent then
+        local rate = s.active > 0 and s.gold * 3600 / s.active or 0
+        FG:Print(("Route finished: %s in %s, %s made (%s an hour), %d %s."):format(s.route.zoneName, Clock(s.active), Money(s.gold), Money(rate),
+            s.harvests, s.route.kind == "skinning" and "skinned" or "harvested"))
+    end
 end
