@@ -675,3 +675,178 @@ function FG:LevelPlan(key, from, to, opts)
     self.levelOwned = nil
     return plan
 end
+
+---------------------------------------------------------------------------
+-- Capitalism!: gathering professions (Mining, Herbalism) are levelled by gathering, not by crafting. This plans such a route:
+-- which node to gather at each skill level, where, and when to go to the trainer.
+--
+-- A node (Copper Vein, Peacebloom...) has a skill requirement R and gives a skill-up with the same odds model as a recipe:
+--     always while skill < R + 25 (orange), then falling through yellow (R + 25) and green (R + 50) to nothing at R + 100 (gray).
+-- Several nodes qualify at most skill levels, so the choice is by effort: the expected number of nodes per skill point
+-- (1 / chance) times how hard the node is to find. The data has how many of each node were seen (Data_Gathering.lua), and
+-- effort grows as (rarest / this node) ^ 0.35, so a node that is on every hillside beats a rare one with a slightly better chance.
+-- Trainer steps come at the skill caps of the ranks (75, 150, 225): that is where gathering stops until the next rank is learned.
+
+local KINDS = {
+    mining = { name = "Mining", data = "ores", line = 186, noun = "node", skip = { "Amber" } },
+    herbalism = { name = "Herbalism", data = "herbs", line = 182, noun = "plant", skip = {} },
+}
+FG.GatherKinds = KINDS
+local RANK_NAMES = { "Apprentice", "Journeyman", "Expert", "Artisan" }
+local EFFORT_POWER = 0.35
+
+function FG.IsGatherKey(key) return KINDS[key] ~= nil end
+
+-- skill and the highest skill the player's rank allows (75, 150...), or nil when the profession is not learned
+function FG:GatherRank(key)
+    local k = KINDS[key]
+    if not (k and GetProfessions and GetProfessionInfo) then return nil end
+    local ok, a, b, c, d, e = pcall(GetProfessions)
+    if not ok then return nil end
+    for _, idx in pairs({ a, b, c, d, e }) do
+        if idx then
+            local _, _, rank, maxRank, _, _, line = GetProfessionInfo(idx)
+            if line == k.line then return rank or 0, maxRank or 75 end
+        end
+    end
+    return nil
+end
+
+-- node list of one kind: { name, req, sample, zones, item, rate }
+local cache = {}
+local function Nodes(key)
+    if cache[key] then return cache[key] end
+    local k = KINDS[key]
+    local byName, list = {}, {}
+    for _, entry in ipairs(D[k.data] or {}) do
+        local item = entry[1]
+        for _, n in ipairs(entry[2]) do
+            local name, req, zones, rate, sample = n[1], n[2], n[3], n[4], n[5]
+            local skip = false
+            for _, bad in ipairs(k.skip) do if name:find(bad, 1, true) then skip = true end end
+            if rate >= 0.5 and req <= 300 and not skip then
+                local id = name .. ":" .. req
+                local node = byName[id]
+                if not node then
+                    node = { name = name, req = req, sample = 0, zones = {}, item = item, rate = rate, rows = {} }
+                    byName[id] = node
+                    list[#list + 1] = node
+                end
+                node.sample = node.sample + sample
+                node.rows[#node.rows + 1] = { zones = zones, sample = sample }
+            end
+        end
+    end
+    local maxSample = 1
+    for _, n in ipairs(list) do
+        table.sort(n.rows, function(a, b) return a.sample > b.sample end)
+        local seen = {}
+        for _, r in ipairs(n.rows) do
+            for _, z in ipairs(r.zones) do
+                if not seen[z] and #n.zones < 4 then seen[z] = true; n.zones[#n.zones + 1] = z end
+            end
+        end
+        maxSample = math.max(maxSample, n.sample)
+    end
+    for _, n in ipairs(list) do n.weight = (maxSample / math.max(n.sample, 1)) ^ EFFORT_POWER end
+    table.sort(list, function(a, b) return a.req < b.req end)
+    cache[key] = list
+    return list
+end
+
+-- chance that a gather at skill s raises the skill
+function FG.GatherChance(node, s)
+    local R = node.req
+    if s < R then return 0 end
+    if s < R + 25 then return 1 end
+    if s >= R + 100 then return 0 end
+    return (R + 100 - s) / 75
+end
+
+function FG.GatherColor(node, s)
+    local R = node.req
+    if s < R + 25 then return "orange" elseif s < R + 50 then return "yellow" elseif s < R + 100 then return "green" end
+    return "gray"
+end
+
+local function OrePrice(self, id)
+    local p = self.ReagentPrice and self:ReagentPrice(id)
+    return p
+end
+
+-- the plan from skill `from` up to `to`: { steps = { gather and train steps }, from, to, nodes, value, fees }
+function FG:GatherPlan(key, from, to)
+    local k = KINDS[key]
+    local nodes = Nodes(key)
+    from = math.max(1, math.floor(from or 1))
+    to = math.min(300, math.floor(to or 300))
+    local rank, maxRank = self:GatherRank(key)
+    local steps, cur = {}, nil
+
+    -- the trainer steps: learning the profession first, then the next rank at each cap the route reaches
+    local training = D.training and D.training[k.name] or {}
+    local function TrainStep(rankIndex, atSkill)
+        local rk = training[rankIndex]
+        if not rk then return nil end
+        local t = self:TrainerFor(k.name, rk[2])
+        local sp = t and self:NPCSpots(t.id)[1]
+        return { train = true, rank = rankIndex, rankName = RANK_NAMES[rankIndex] or ("Rank " .. rankIndex), cost = rk[4], minSkill = rk[2],
+                 minLevel = rk[3], at = atSkill, trainer = t, zone = sp and sp.zone, s0 = atSkill, s1 = atSkill }
+    end
+    if not rank and from <= 1 then
+        local st = TrainStep(1, 1)
+        if st then st.learn = true; steps[#steps + 1] = st end
+    end
+
+    local caps = { 75, 150, 225 }
+    local function MaybeTrain(s)
+        for i, cap in ipairs(caps) do
+            if s == cap and not (maxRank and maxRank > cap) then
+                local st = TrainStep(i + 1, cap)
+                if st then steps[#steps + 1] = st; cur = nil end
+            end
+        end
+    end
+
+    for s = from, to - 1 do
+        MaybeTrain(s)
+        local best, bestKey, bestCh
+        for _, n in ipairs(nodes) do
+            local ch = FG.GatherChance(n, s)
+            if ch > 0 then
+                local key2 = n.weight / ch
+                if not best or key2 < bestKey then best, bestKey, bestCh = n, key2, ch end
+            end
+        end
+        if best then
+            if cur and cur.node == best then
+                cur.s1 = s + 1
+                cur.expected = cur.expected + 1 / bestCh
+            else
+                cur = { node = best, s0 = s, s1 = s + 1, expected = 1 / bestCh }
+                steps[#steps + 1] = cur
+            end
+        else
+            cur = nil
+            local last = steps[#steps]
+            if last and last.gap then last.s1 = s + 1 else steps[#steps + 1] = { gap = true, s0 = s, s1 = s + 1 } end
+        end
+    end
+
+    local total, value, fees = 0, 0, 0
+    for _, st in ipairs(steps) do
+        if st.train then
+            fees = fees + (st.cost or 0)
+        elseif st.node then
+            st.count = math.ceil(st.expected - 1e-9)
+            st.color0, st.color1 = FG.GatherColor(st.node, st.s0), FG.GatherColor(st.node, st.s1 - 1)
+            st.chance0, st.chance1 = FG.GatherChance(st.node, st.s0), FG.GatherChance(st.node, st.s1 - 1)
+            st.ore = st.expected * st.node.rate
+            local price = OrePrice(self, st.node.item)
+            st.value = price and st.ore * price or nil
+            total = total + st.count
+            value = value + (st.value or 0)
+        end
+    end
+    return { steps = steps, from = from, to = to, nodes = total, value = value, fees = fees, kind = key }
+end

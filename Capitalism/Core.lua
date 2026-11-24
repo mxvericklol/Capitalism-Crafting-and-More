@@ -584,6 +584,13 @@ SlashCmdList["CAPITALISM"] = function(msg)
         if FG.ApplyPortraitCamera then FG:ApplyPortraitCamera() end
         FG:Print(("Portrait camera: distance %s, x %s, y %s, z %s  (/cap model alone resets it)"):format(
             tostring(c.scale or 1.55), tostring(c.x or 0), tostring(c.y or 0), tostring(c.z or 0)))
+    elseif msg:find("^gather") then
+        local key = msg:match("^gather%s+(%S+)") or "mining"
+        local plan = FG.GatherPlan and FG:GatherPlan(key, 1, 300)
+        local rows = FG.Data[key == "herbalism" and "herbs" or "ores"]
+        local first = rows and rows[1] and rows[1][2] and rows[1][2][1]
+        FG:Print(("gather %s: nodes=%s steps=%d rows=%s first=%s req=%s rate=%s"):format(key, tostring(plan and plan.nodes), plan and #plan.steps or -1,
+            tostring(rows and #rows), tostring(first and first[1]), tostring(first and first[2]), tostring(first and first[4])))
     elseif msg == "setup" or msg == "style" then
         if FG.ShowSetup then FG:ShowSetup() end
     elseif msg == "reset" then
