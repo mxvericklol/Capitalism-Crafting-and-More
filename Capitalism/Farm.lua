@@ -114,7 +114,7 @@ local cache = {}
 -- The routes depend on the prices (a new scan or another price source), your measured kill speed, your finished runs (they correct the
 -- estimates) and the model itself (Farm.MODEL: raised whenever the way routes are worked out changes). Not on your bags: opening the window
 -- does not make the routes come out again.
-Farm.MODEL = 6
+Farm.MODEL = 7
 local function Stamp()
     local fs = FG.db.farm or {}
     local db = FG.db
@@ -528,7 +528,55 @@ local function Prune(order, mount, respawn)
     return order
 end
 
-local function RouteFor(kind, zone, chosen, stopsList, mount)
+-- On the way: the loop is planned for the most valuable kinds, but it passes other spots (a vein of another kind next to the path, a lesser
+-- herb in the middle of the loop). Those are picked up as well: a spot within a stop's reach joins that stop, a spot a short step off the
+-- path becomes a stop of its own when what it gives pays better than half of what the loop earns per second.
+Farm.ON_THE_WAY_YARDS = 60
+local function Absorb(order, rest, mount, respawn)
+    local out = {}
+    for _, s2 in ipairs(order) do
+        local types = {}
+        for k2, v in pairs(s2.types) do types[k2] = v end
+        out[#out + 1] = { x = s2.x, y = s2.y, px = s2.px, py = s2.py, n = s2.n, value = s2.value, work = s2.work, types = types }
+    end
+    if not rest or #rest == 0 or #out < 2 then return out end
+    local ev = Evaluate(out, mount, respawn)
+    local rate = ev.value / math.max(ev.lap, 1)
+    for _, r in ipairs(rest) do
+        if r.value > 0 then
+            local merged
+            for _, o in ipairs(out) do
+                if (o.x - r.x) ^ 2 + (o.y - r.y) ^ 2 <= Farm.STOP_RADIUS ^ 2 then merged = o break end
+            end
+            if merged then
+                merged.n = merged.n + r.n
+                merged.value = merged.value + r.value
+                merged.work = merged.work + r.work
+                for k2, v in pairs(r.types) do merged.types[k2] = (merged.types[k2] or 0) + v end
+            else
+                local n = #out
+                local bi, bd
+                for i = 1, n do
+                    local a, b = out[i], out[i % n + 1]
+                    local d = Dist(a, r) + Dist(r, b) - Dist(a, b)
+                    if not bd or d < bd then bi, bd = i, d end
+                end
+                if bd and bd <= Farm.ON_THE_WAY_YARDS then
+                    local a, b = out[bi], out[bi % n + 1]
+                    local detour = Leg(Dist(a, r), mount) + Leg(Dist(r, b), mount) - Leg(Dist(a, b), mount)
+                    if r.value >= 0.5 * rate * (detour + r.work) then
+                        local types = {}
+                        for k2, v in pairs(r.types) do types[k2] = v end
+                        table.insert(out, bi + 1, { x = r.x, y = r.y, px = r.px, py = r.py, n = r.n, value = r.value, work = r.work, types = types })
+                    end
+                end
+            end
+        end
+    end
+    return out
+end
+
+local function RouteFor(kind, zone, chosen, stopsList, mount, restStops, rest)
     local order = Tour(stopsList)
     local respawn, wsum, rsum = 300, 0, 0
     for _, t in ipairs(chosen) do                 -- the respawn of the mix: weighted by what each kind is worth in the loop
@@ -546,6 +594,7 @@ local function RouteFor(kind, zone, chosen, stopsList, mount)
         if few then respawn = Farm.RESPAWN_RARE end
     end
     order = Prune(order, mount, respawn)
+    order = Absorb(order, restStops, mount, respawn)
     local ev = Evaluate(order, mount, respawn)
     ev.kind, ev.zone, ev.order, ev.respawn = kind, zone, order, respawn
     ev.stops = #order
@@ -559,8 +608,10 @@ local function RouteFor(kind, zone, chosen, stopsList, mount)
     ev.nodes = math.floor(nodes + 0.5)
     for name, c in pairs(byName) do
         c = math.floor(c + 0.5)
-        for _, t in ipairs(chosen) do
-            if t.name == name and c > 0 then types[#types + 1] = { name = name, count = c, value = t.value, chance = t.chance, req = t.req, icon = t.icon, parts = t.parts, level = t.levels } end
+        for _, list in ipairs({ chosen, rest or {} }) do
+            for _, t in ipairs(list) do
+                if t.name == name and c > 0 then types[#types + 1] = { name = name, count = c, value = t.value, chance = t.chance, req = t.req, icon = t.icon, parts = t.parts, level = t.levels } end
+            end
         end
     end
     table.sort(types, function(a, b) return a.value * a.count > b.value * b.count end)
@@ -632,13 +683,16 @@ function Farm.Build(kind, opts, done)
             local z = zoneList[i]
             i = i + 1
             local ts = zones[z]
-            table.sort(ts, function(a, b) return a.value > b.value end)
+            table.sort(ts, function(a, b) if a.value ~= b.value then return a.value > b.value end return a.name < b.name end)
             local best
             -- the best few kinds of target together (the most valuable first), the whole zone or just its best part
             for cut = 1, math.min(#ts, 4) do
                 local chosen = {}
                 for c = 1, cut do chosen[c] = ts[c] end
                 local stops = MakeStops(z, chosen)
+                local rest = {}
+                for c = cut + 1, #ts do rest[#rest + 1] = ts[c] end
+                local restStops = #rest > 0 and MakeStops(z, rest) or nil
                 if stops and #stops >= 3 then
                     local variants = { { stops = stops, k = 1, g = 1 } }
                     for k = 2, 5 do
@@ -648,7 +702,7 @@ function Farm.Build(kind, opts, done)
                     local names = {}
                     for c = 1, cut do names[c] = chosen[c].name end
                     for vi, v in ipairs(variants) do
-                        local r = RouteFor(kind, z, chosen, v.stops, mount)
+                        local r = RouteFor(kind, z, chosen, v.stops, mount, restStops, rest)
                         r.part = vi > 1
                         r.spec = { zone = z, names = names, k = v.k, g = v.g }          -- how to make the same loop again (Farm.Materialize)
                         r.opts = { skill = opts.skill, fit = opts.fit, mount = opts.mount, level = opts.level }
@@ -757,8 +811,16 @@ function Farm.Materialize(r)
     local targets, _, mount = Prepare(r.kind, r.opts or {})
     local byName = {}
     for _, t in ipairs(targets) do byName[t.name] = t end
-    local chosen = {}
-    for _, nm in ipairs(spec.names) do if byName[nm] then chosen[#chosen + 1] = byName[nm] end end
+    local chosen, inChosen = {}, {}
+    for _, nm in ipairs(spec.names) do
+        if byName[nm] then chosen[#chosen + 1] = byName[nm]; inChosen[nm] = true end
+    end
+    local rest = {}                                    -- the other kinds of the zone: the same list, in the same order, as when the route was made
+    for _, t in ipairs(targets) do
+        if t.points[spec.zone] and not inChosen[t.name] then rest[#rest + 1] = t end
+    end
+    table.sort(rest, function(a, b) if a.value ~= b.value then return a.value > b.value end return a.name < b.name end)
+    local restStops = #rest > 0 and MakeStops(spec.zone, rest) or nil
     local stops = MakeStops(spec.zone, chosen)
     if not stops then return r end
     local group = stops
@@ -766,7 +828,7 @@ function Farm.Materialize(r)
         local rg = Regions(stops, spec.k)
         group = rg and rg[spec.g] or stops
     end
-    local made = RouteFor(r.kind, spec.zone, chosen, group, mount)
+    local made = RouteFor(r.kind, spec.zone, chosen, group, mount, restStops, rest)
     r.order = made.order
     return r
 end
