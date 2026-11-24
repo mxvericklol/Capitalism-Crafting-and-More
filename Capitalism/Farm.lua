@@ -25,6 +25,7 @@ Farm.PULL_TIME = 2                                                      -- walki
 Farm.DETOUR = 1.25                                                      -- paths are not straight lines
 Farm.RUN = 7
 Farm.STOP_RADIUS = 25
+Farm.MAX_LAP_YARDS = 7000                                               -- a loop longer than this loses pay in the choice of route
 -- rare nodes: the data lists every place the node can be, but only a few of them have one at a time
 Farm.RARE = { ["Black Lotus"] = { active = 0.12, respawn = 2700 }, ["Hakkari Thorium Vein"] = { active = 0.3, respawn = 1800 },
               -- Mount Hyjal: Demonsage and Marefoil share their spawn points with Mountain Silversage, and players report very low spawn rates
@@ -379,7 +380,7 @@ end
 
 -- k-means of stops (weighted by value) for the regions of a zone
 local function Regions(stops, k)
-    if #stops < k * 6 then return nil end
+    if #stops < k * 5 then return nil end
     local cent = {}
     local sorted = {}
     for i, s in ipairs(stops) do sorted[i] = s end
@@ -452,6 +453,27 @@ local function Prepare(kind, opts)
     return targets, zones, mount, level, usable
 end
 
+-- Tighten a loop: a stop that costs more time than it earns (a spot far off the way, or one where a node is rarely up) is dropped while
+-- that makes the loop pay more per hour. The loop stays closed and in order, so nothing has to be walked again.
+local function Prune(order, mount, respawn)
+    local best = Evaluate(order, mount, respawn)
+    while #order > 6 do
+        local n = #order
+        local worst, wr
+        for i = 1, n do
+            local prev, cur, nxt = order[(i - 2) % n + 1], order[i], order[i % n + 1]
+            local saved = Leg(Dist(prev, cur), mount) + Leg(Dist(cur, nxt), mount) - Leg(Dist(prev, nxt), mount)
+            local ratio = cur.value / math.max(saved + cur.work, 0.1)
+            if not wr or ratio < wr then worst, wr = i, ratio end
+        end
+        local trial = {}
+        for i = 1, n do if i ~= worst then trial[#trial + 1] = order[i] end end
+        local ev = Evaluate(trial, mount, respawn)
+        if ev.gph > best.gph * 1.001 then order, best = trial, ev else break end
+    end
+    return order
+end
+
 local function RouteFor(kind, zone, chosen, stopsList, mount)
     local order = Tour(stopsList)
     local respawn, wsum, rsum = 300, 0, 0
@@ -469,6 +491,7 @@ local function RouteFor(kind, zone, chosen, stopsList, mount)
         end
         if few then respawn = Farm.RESPAWN_RARE end
     end
+    order = Prune(order, mount, respawn)
     local ev = Evaluate(order, mount, respawn)
     ev.kind, ev.zone, ev.order, ev.respawn = kind, zone, order, respawn
     ev.stops = #order
@@ -526,14 +549,16 @@ function Farm.Build(kind, opts, done)
                 local stops = MakeStops(z, chosen)
                 if stops and #stops >= 3 then
                     local variants = { stops }
-                    for k = 2, 3 do
+                    for k = 2, 5 do
                         local rg = Regions(stops, k)
                         if rg then for _, g in ipairs(rg) do variants[#variants + 1] = g end end
                     end
                     for vi, v in ipairs(variants) do
                         local r = RouteFor(kind, z, chosen, v, mount)
                         r.part = vi > 1
-                        if r.nodes >= 5 and (not best or r.gph > best.gph) then best = r end
+                        -- a loop over Farm.MAX_LAP_YARDS is a long walk to plan: it competes with its pay cut by how much too long it is
+                        r.score = r.gph / math.max(1, r.yards / Farm.MAX_LAP_YARDS) ^ 1.5
+                        if r.nodes >= 5 and (not best or r.score > best.score) then best = r end
                     end
                 end
             end
