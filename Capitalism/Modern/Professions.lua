@@ -42,8 +42,12 @@ local function Opts(db) return { vendor = db.vendor, drops = db.drops, ah = db.a
 
 local P = { costs = {} }           -- state of the page
 local function Cfg()
-    FG.db.mprof = FG.db.mprof or { vendor = false, drops = false, ah = false }
-    return FG.db.mprof
+    local c = FG.db.mprof
+    if not c or c.v ~= 2 then                      -- vendor and drop recipes are on by default
+        c = { v = 2, vendor = true, drops = true, ah = c and c.ah or false }
+        FG.db.mprof = c
+    end
+    return c
 end
 
 ---------------------------------------------------------------------------
