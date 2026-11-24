@@ -328,9 +328,12 @@ M.AddPage("economy", "Economy", M.ICON.gold, function(p)
         h:SetScript("OnClick", function(s)
             local v = P.view
             if not (v and v.cols[s.index]) then return end
-            local cur = FG.db.ui.sort[v.key] or v.defaultSort
-            if cur.col == s.index then FG.db.ui.sort[v.key] = { col = s.index, desc = not cur.desc }
-            else FG.db.ui.sort[v.key] = { col = s.index, desc = not v.cols[s.index].asc } end
+            -- three clicks: the column's first direction, the other direction, then back to the list's own order (no sort chosen)
+            local cur = FG.db.ui.sort[v.key]
+            local first = not v.cols[s.index].asc
+            if not cur or cur.col ~= s.index then FG.db.ui.sort[v.key] = { col = s.index, desc = first }
+            elseif cur.desc == first then FG.db.ui.sort[v.key] = { col = s.index, desc = not first }
+            else FG.db.ui.sort[v.key] = nil end
             P.Refresh(false)
         end)
         P.heads[i] = h
@@ -445,9 +448,10 @@ M.AddPage("economy", "Economy", M.ICON.gold, function(p)
             if c then holder.key = c.key; holder.text:SetText(c.label); holder.sw:Refresh(); holder:Show() else holder.key = nil; holder:Hide() end
         end
         P.Layout(v)
-        local s = FG.db.ui.sort[v.key] or v.defaultSort
+        local chosen = FG.db.ui.sort[v.key]
+        local s = chosen or v.defaultSort
         for i, col in ipairs(v.cols) do
-            local on = (s.col == i)
+            local on = chosen and (s.col == i)
             P.heads[i].text:SetText(col.label:upper() .. (on and (s.desc and "  v" or "  ^") or ""))
             P.heads[i].text:SetTextColor(M.RGB(on and "gold" or "mute"))
         end
