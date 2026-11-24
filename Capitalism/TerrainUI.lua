@@ -134,7 +134,7 @@ local function Build()
     local rt = m.Text(f, 12, "text")
     rt:SetPoint("LEFT", f.rec, "RIGHT", 8, 0)
     rt:SetText("Record the ground I walk (in the background, always)")
-    f.heat = m.Switch(f, function() return FG.db.terrainHeat end, function(v) FG.db.terrainHeat = v; if UI.HeatRefresh then UI.HeatRefresh() end end)
+    f.heat = m.Switch(f, function() return FG.db.terrainHeat ~= false end, function(v) FG.db.terrainHeat = v; if UI.HeatRefresh then UI.HeatRefresh() end end)
     f.heat:SetPoint("TOPLEFT", 20, -96)
     local ht = m.Text(f, 12, "text")
     ht:SetPoint("LEFT", f.heat, "RIGHT", 8, 0)
@@ -235,9 +235,11 @@ local function Overlay()
     return overlay
 end
 
+local legend
 local function HideHeat()
     for _, t in ipairs(HEAT.runs) do t:Hide() end
     for _, t in ipairs(HEAT.dots) do t:Hide() end
+    if legend then legend:Hide() end
 end
 
 -- the spawn points of the zones that are on a map
@@ -252,7 +254,7 @@ local function PointsOfMap(map)
 end
 
 function UI.HeatRefresh()
-    if not (FG.db and FG.db.terrainHeat and WorldMapFrame and WorldMapFrame:IsShown()) then HideHeat() return end
+    if not (FG.db and FG.db.terrainHeat ~= false and WorldMapFrame and WorldMapFrame:IsShown()) then HideHeat() return end
     local ok, map = pcall(WorldMapFrame.GetMapID, WorldMapFrame)
     if not (ok and map) then HideHeat() return end
     local f = Overlay()
@@ -266,7 +268,9 @@ function UI.HeatRefresh()
     for i in pairs(own) do idx[#idx + 1] = i end
     for i in pairs(shipped) do if not own[i] then idx[#idx + 1] = i end end
     table.sort(idx)
+    local ratio = UIParent:GetEffectiveScale() / math.max(f:GetEffectiveScale(), 0.01)
     local cw, ch = w / GRID, h / GRID
+    local minSize = 3 * ratio                       -- a cell is a few pixels on a map: keep every one visible
     local n = 0
     local i = 1
     while i <= #idx and n < 3500 do
@@ -280,16 +284,16 @@ function UI.HeatRefresh()
         if not t then t = f:CreateTexture(nil, "OVERLAY", nil, 1); HEAT.runs[n] = t end
         t:ClearAllPoints()
         t:SetPoint("TOPLEFT", f, "TOPLEFT", col * cw, -row * ch)
-        t:SetSize(len * cw, ch)
+        t:SetSize(math.max(len * cw, minSize), math.max(ch, minSize))
         if ownRun then t:SetColorTexture(0.2, 0.9, 0.35, 0.40) else t:SetColorTexture(0.3, 0.6, 1, 0.35) end
         t:Show()
         i = i + len
     end
     for k = n + 1, #HEAT.runs do HEAT.runs[k]:Hide() end
     -- the spawn points that have no known ground near them
-    local ratio = UIParent:GetEffectiveScale() / math.max(f:GetEffectiveScale(), 0.01)
-    local d = 0
+    local d, total = 0, 0
     for _, p in ipairs(PointsOfMap(map)) do
+        total = total + 1
         if d < 900 and not T.Near(map, p[1], p[2], 2) then
             d = d + 1
             local t = HEAT.dots[d]
@@ -302,6 +306,18 @@ function UI.HeatRefresh()
         end
     end
     for k = d + 1, #HEAT.dots do HEAT.dots[k]:Hide() end
+    if not legend then
+        legend = f:CreateFontString(nil, "OVERLAY")
+        legend:SetFont(FG.M.FONT, 14, "OUTLINE")
+        legend:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -10)
+        legend:SetJustifyH("LEFT")
+    end
+    local own_n, ship_n = 0, 0
+    for _ in pairs(own) do own_n = own_n + 1 end
+    for _ in pairs(shipped) do ship_n = ship_n + 1 end
+    local needs = total > 0 and (" |cffff4030" .. d .. " of " .. total .. " spawn points need data (red)|r") or " |cff9aa0b0(no farm spawn points here)|r"
+    legend:SetText(("|cff33e066Map data|r  your ground: %d cells (green)   shipped: %d (blue)  %s"):format(own_n, ship_n, needs))
+    legend:Show()
 end
 
 local function MakeButton()
@@ -314,7 +330,7 @@ local function MakeButton()
     button.tip = "Show or hide the ground the add-on knows (green: yours, blue: shipped) and the spawn points that still need data (red). Shift-click: the map data window."
     button:SetScript("OnClick", function()
         if IsShiftKeyDown() then UI.Open() return end
-        FG.db.terrainHeat = not FG.db.terrainHeat
+        FG.db.terrainHeat = not (FG.db.terrainHeat ~= false)
         UI.HeatRefresh()
         if win then win.heat:Refresh(true) end
     end)
@@ -330,7 +346,7 @@ local function HookMap()
         pcall(hooksecurefunc, WorldMapFrame, "OnMapChanged", function() C_Timer.After(0.1, UI.HeatRefresh) end)
     end
     C_Timer.NewTicker(3, function()
-        if FG.db and FG.db.terrainHeat and WorldMapFrame and WorldMapFrame:IsShown() then UI.HeatRefresh() end
+        if FG.db and FG.db.terrainHeat ~= false and WorldMapFrame and WorldMapFrame:IsShown() then UI.HeatRefresh() end
     end)
 end
 
