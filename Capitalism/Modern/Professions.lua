@@ -203,10 +203,10 @@ local function BuildRoute(p)
     end
 
     -- the route strip: one coloured piece per step, as wide as the skill points it covers
-    Label("YOUR ROUTE", 10, "mute", 28, -218)
+    R.routeLabel = Label("YOUR ROUTE", 10, "mute", 28, -224)
     R.strip = M.Panel(p, "track", "border")
     R.strip:SetSize(W, 16)
-    R.strip:SetPoint("TOPLEFT", p, "TOPLEFT", 28, -232)
+    R.strip:SetPoint("TOPLEFT", p, "TOPLEFT", 28, -242)
     R.segs = {}
 
     -- body: steps on the left, the selected step on the right
@@ -251,23 +251,23 @@ local function BuildRoute(p)
             r.dot:SetColorTexture(c[1], c[2], c[3])
         end
     end)
-    R.list:SetPoint("TOPLEFT", p, "TOPLEFT", 28, -262)
+    R.list:SetPoint("TOPLEFT", p, "TOPLEFT", 28, -268)
 
     local d = M.Panel(p, "panel", "border")
     d:SetSize(W - 330 - 14, 296)
-    d:SetPoint("TOPLEFT", p, "TOPLEFT", 28 + 330 + 14, -262)
+    d:SetPoint("TOPLEFT", p, "TOPLEFT", 28 + 330 + 14, -268)
     R.detail = d
     d.icon = M.IconBox(d, 44, nil, "gold")
     d.icon:SetPoint("TOPLEFT", 14, -12)
     d.title = M.Text(d, 16, "text")
     d.title:SetPoint("TOPLEFT", d.icon, "TOPRIGHT", 12, -2)
-    d.title:SetWidth(210)
+    d.title:SetWidth(330)
     d.range = M.Text(d, 11, "mute")
     d.range:SetPoint("TOPLEFT", d.title, "BOTTOMLEFT", 0, -5)
-    d.mode = M.Segments(d, { { "step", "This step" }, { "whole", "Whole route" } },
+    d.mode = M.Segments(p, { { "step", "This step" }, { "whole", "Whole route" } },
         function() return P.st and P.st.whole and "whole" or "step" end,
         function(k) P.st.whole = (k == "whole"); R.Update(true) end, 160)
-    d.mode:SetPoint("TOPRIGHT", -12, -12)
+    d.mode:SetPoint("TOPRIGHT", p, "TOPRIGHT", -28, -210)
     d.info = M.Text(d, 11, "mute")
     d.info:SetPoint("TOPLEFT", 14, -66)
     d.tools = M.Text(d, 11, "mute")
@@ -317,9 +317,9 @@ local function BuildRoute(p)
     d.more = M.Text(d, 10, "dim")
     d.more:SetPoint("TOPLEFT", 14, hy - 14 - MAT_ROWS * 22 - 1)
     d.total = M.Text(d, 12, "text")
-    d.total:SetPoint("BOTTOMLEFT", 14, 44)
+    d.total:SetPoint("BOTTOMLEFT", 14, 62)
     d.after = M.Text(d, 12, "text")
-    d.after:SetPoint("BOTTOMLEFT", 14, 28)
+    d.after:SetPoint("BOTTOMLEFT", 14, 42)
     d.addStep = M.Button(d, "Queue this step", 130, 24)
     d.addStep:SetPoint("BOTTOMLEFT", 14, 8)
     d.addStep:SetScript("OnClick", function()
@@ -485,6 +485,8 @@ local function BuildRoute(p)
         R.list:SetShown(not none)
         R.detail:SetShown(not none)
         R.strip:SetShown(not none)
+        R.routeLabel:SetShown(not none)
+        R.detail.mode:SetShown(not none)
         R.empty:SetShown(none)
         R.emptyHint:SetShown(none)
         if none then
