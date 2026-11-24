@@ -1208,3 +1208,31 @@ function FG:GatherPlan(key, from, to, opts)
     end
     return { steps = steps, from = from, to = to, nodes = total, value = value, fees = fees, kind = key }
 end
+
+---------------------------------------------------------------------------
+-- The nearest vendor that sells an item, for the player's faction (Data_Spawns.lua: vendorSellers)
+---------------------------------------------------------------------------
+-- vendorSellers[itemId] = { { npcId, name, { zoneIds }, reaction of the Alliance, reaction of the Horde }, ... }   (reaction: -1 hostile)
+-- Not a vendor of the other faction (hostile to you, or in its home zones), then the one that takes the least time to reach (the travel
+-- planner of Routes.lua: walking, boats, flights); without a position for you, the first one with a known place.
+function FG:NearestVendor(itemId)
+    local list = D.vendorSellers and D.vendorSellers[itemId]
+    if not list then return nil end
+    local f = self:EffectiveFaction()
+    local best, bestSecs
+    for _, v in ipairs(list) do
+        local reactA, reactH = v[4], v[5]
+        local react = (f == 2) and reactH or ((f == 1) and reactA or 1)
+        local zoneOk = (#v[3] == 0) or (#UsableZones(self, v[3]) > 0)
+        if react and react >= 0 and zoneOk then
+            local sp = self:NPCSpots(v[1])[1]
+            if sp then
+                local dest = { map = sp.mapID, x = sp.x, y = sp.y, name = v[2], zone = sp.zone, npcId = v[1] }
+                local ok, legs, total = pcall(self.PlanTravel, self, dest)
+                local secs = (ok and legs and total) or 1e9
+                if not best or secs < bestSecs then best, bestSecs = dest, secs end
+            end
+        end
+    end
+    return best, bestSecs
+end

@@ -159,5 +159,21 @@ lines.append("FG.Data.mobsLow = {")
 for m in low:
     lines.append("{%s,%d,%d,{%s},%d}," % (json.dumps(m["name"]), m["min"], m["max"], ",".join(str(z) for z in m["zones"][:4]), m["outof"]))
 lines.append("}")
+# vendors that sell the items the planner buys from vendors (Wowhead "sold by" lists)
+vfile = os.path.join(DATA, "Capitalism_vendor_sellers.json")
+if os.path.exists(vfile):
+    vs = json.load(open(vfile, encoding="utf8"))
+    lines.append("-- vendorSellers[itemId] = { {npcId, name, {zoneIds}, reaction of the Alliance, reaction of the Horde (false: none)}, ... }")
+    lines.append("FG.Data.vendorSellers = {")
+    for item in sorted(vs, key=int):
+        rows = []
+        for v in vs[item] or []:
+            zones = [z for z in (v.get("loc") or []) if z > 0]
+            react = v.get("react") or [None, None]
+            def r(x):
+                return "false" if x is None else str(int(x))
+            rows.append("{%d,%s,{%s},%s,%s}" % (v["id"], json.dumps(v["name"]), ",".join(str(z) for z in zones[:3]), r(react[0]), r(react[1])))
+        lines.append("[%s]={%s}," % (item, ",".join(rows)))
+    lines.append("}")
 open(OUT, "w", encoding="utf8", newline="\n").write("\n".join(lines) + "\n")
 print("nodes:", len(byName), "hot spots:", count, "low-level beasts:", len(low))

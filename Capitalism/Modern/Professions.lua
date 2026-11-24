@@ -372,6 +372,37 @@ local function BuildRoute(p)
         row.cost = M.Text(row, 11, "text", "RIGHT"); row.cost:SetPoint("LEFT", 232, 0); row.cost:SetWidth(70)
         row.vtag = M.Text(row, 9, "dim")                       -- "(vendor)": the cost shown is the vendor's price
         row.vtag:SetPoint("LEFT", 306, 0)
+        -- a small map icon next to "(vendor)": the nearest vendor that sells it, for your faction
+        row.compass = CreateFrame("Button", nil, row)
+        row.compass:SetSize(14, 14)
+        row.compass.tex = row.compass:CreateTexture(nil, "ARTWORK")
+        row.compass.tex:SetAllPoints()
+        row.compass.tex:SetTexture("Interface\\Icons\\INV_Misc_Map_01")
+        row.compass.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        row.compass:SetScript("OnEnter", function(s)
+            local l = row.line
+            if not l then return end
+            GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
+            local v = FG:NearestVendor(l.id)
+            GameTooltip:AddLine("Nearest vendor", 1, 0.82, 0)
+            if v then
+                GameTooltip:AddLine(v.name .. (v.zone and ("  |cff9a9a9a" .. v.zone .. "|r") or ""), 1, 1, 1)
+                GameTooltip:AddLine("Click to set a waypoint and get directions.", 0.7, 0.7, 0.7, true)
+            else
+                GameTooltip:AddLine("No vendor with a known position for your faction.", 1, 0.5, 0.4, true)
+            end
+            GameTooltip:Show()
+        end)
+        row.compass:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        row.compass:SetScript("OnClick", function()
+            local l = row.line
+            local v = l and FG:NearestVendor(l.id)
+            if v then
+                if not FG:ShowNPC(v.npcId, v.name) then FG:Print("No position known for " .. v.name .. ".") end
+            else
+                FG:Print("No vendor with a known position for that item.")
+            end
+        end)
         row.btn = M.Button(row, "Buy", 44, 20)
         row.btn:SetPoint("RIGHT", 0, 0)
         row.btn.tip = "Opens this item in the Auction House with the quantity set. Nothing is bought until you click Buy there."
@@ -553,6 +584,9 @@ local function BuildRoute(p)
                 row.vtag:SetText(l.tag == "vendor" and "(vendor)" or "")
                 row.vtag:ClearAllPoints()                                   -- right after the item name
                 row.vtag:SetPoint("LEFT", row, "LEFT", 24 + math.min(row.name:GetStringWidth(), 112) + 5, 0)
+                row.compass:ClearAllPoints()
+                row.compass:SetPoint("LEFT", row.vtag, "RIGHT", 4, 0)
+                row.compass:SetShown(l.tag == "vendor")
                 row.btn:SetLabel(l.crafted and "Make" or ((l.tag == "vendor" and not ahOk) and "Vendor" or "Buy"))
                 row.btn:SetEnabled(l.buy > 0 and not l.crafted and (l.tag ~= "vendor" or ahOk))
                 if l.vendor then
