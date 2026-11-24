@@ -195,6 +195,11 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
         if r and FG.FarmRun and FG.FarmRun.ShowOnMap then FG.FarmRun.ShowOnMap(r, true)
         elseif r and FG.ShowZonesOnMap then FG:ShowZonesOnMap({ r.zone }, r.types[1] and r.types[1].name or "Route") end
     end)
+    -- the ground the add-on knows (recorded from the players' walks): the window to see, share and merge it
+    local md = M.Button(p, "Map data", 96, 24)
+    md:SetPoint("TOPRIGHT", p, "TOPRIGHT", -28, -52)
+    md.tip = "The ground the add-on knows from where players walked: routes use it to go round mountains. Share yours and import others."
+    md:SetScript("OnClick", function() if FG.TerrainUI then FG.TerrainUI.Open() end end)
     d.rebuild = M.Button(d, "Recalculate", 190, 26)
     d.rebuild:SetPoint("TOPRIGHT", d, "TOPRIGHT", -12, -86)
     d.rebuild.tip = "Work the routes out again from the current prices."

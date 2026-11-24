@@ -14,6 +14,7 @@ Data_Gathering.lua
 Data_Spawns.lua
 Data_Farm.lua
 FarmRun.lua
+Terrain.lua
 Data_Sources.lua
 Data_RecipeNames.lua
 Data_Crates.lua
@@ -51,4 +52,5 @@ Modern\Professions.lua
 Modern\Economy.lua
 Modern\CraftQueue.lua
 Modern\Gather.lua
+TerrainUI.lua
 Modern\Setup.lua
