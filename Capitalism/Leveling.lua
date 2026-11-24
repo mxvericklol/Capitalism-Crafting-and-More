@@ -52,6 +52,9 @@ local function Prepare(key)
     for _, r in ipairs(D.leveling and D.leveling[key] or {}) do
         local L, Y, G, Z = r[3], r[5], r[6], r[7]
         if r[2] == "Smelt Copper" then L, Y = 1, math.max(Y, 25) end        -- Wowhead lists it as learned at 25
+        -- no learn skill in the data (1) for a recipe that turns yellow late: its real requirement is not known, so it is only
+        -- used from its yellow threshold on, never earlier (Smelt Elementium, for one, needs skill 300)
+        if L <= 1 and Y > 30 then L = Y end
         Y = math.max(Y, L)
         G = math.max(G, Y)
         Z = math.max(Z, G)
