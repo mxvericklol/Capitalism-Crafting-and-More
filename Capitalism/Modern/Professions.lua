@@ -516,7 +516,20 @@ local function BuildRoute(p)
         D2.mode:Refresh()
 
         local learnMode = (st.selLearn or st.selTool) and step and not step.gap and not st.whole
-        local lines = learnMode and {} or MatLines()
+        local lines
+        if learnMode and st.selTool and st.selTool.crafted then
+            -- a tool you make: the parts of its recipe, each with where to get it (vendor or the Auction House)
+            lines = {}
+            for _, m in ipairs(FG:ToolMaterials(st.selTool)) do
+                local have = ItemCount(m.id)
+                local price, tag = FG:ReagentPrice(m.id)
+                local buy = math.max(m.qty - have, 0)
+                lines[#lines + 1] = { id = m.id, need = m.qty, have = have, buy = buy, price = price, tag = tag,
+                                      total = price and price * buy or nil }
+            end
+        else
+            lines = learnMode and {} or MatLines()
+        end
         local off = math.min(P.matOffset or 0, math.max(0, #lines - MAT_ROWS))
         P.matOffset = off
         local buyTotal = 0
@@ -530,16 +543,23 @@ local function BuildRoute(p)
                 row.need:SetText(tostring(l.need))
                 row.have:SetText((l.have >= l.need and "|cff55dd77" or "|cffffffff") .. l.have .. "|r")
                 row.cost:SetText(l.total and Money(l.total) or "|cff888888?|r")
-                row.btn:SetLabel(l.crafted and "Make" or "Buy")
-                row.btn:SetEnabled(l.buy > 0 and not l.crafted)
+                row.btn:SetLabel(l.crafted and "Make" or (l.tag == "vendor" and "Vendor" or "Buy"))
+                row.btn:SetEnabled(l.buy > 0 and not l.crafted and l.tag ~= "vendor")
                 row:Show()
             else
                 row.line = nil
                 row:Hide()
             end
         end
-        D2.more:SetText(learnMode and "Nothing to buy for this row: its cost is in the route total." or (#lines > MAT_ROWS and "scroll for more materials" or ""))
-        D2.total:SetText(learnMode and (st.selTool and ("Tool: " .. Money(st.selTool.price)) or ("Recipe: " .. Money(step.fee))) or ("To buy: " .. Money(buyTotal)))
+        local toolMats = learnMode and st.selTool and st.selTool.crafted
+        D2.more:SetText(toolMats and "Vendor items are bought from a vendor, the rest on the Auction House." or learnMode and "Nothing to buy for this row: its cost is in the route total." or (#lines > MAT_ROWS and "scroll for more materials" or ""))
+        if toolMats then
+            local fee = st.selTool.makeRec and st.selTool.makeRec.fee or 0
+            local known = FG.IsRecipeKnown and st.selTool.makeRec and FG.IsRecipeKnown(st.selTool.makeRec)
+            D2.total:SetText("To buy: " .. Money(buyTotal) .. ((fee > 0 and not known) and ("   + recipe " .. Money(fee)) or ""))
+        else
+            D2.total:SetText(learnMode and (st.selTool and ("Tool: " .. Money(st.selTool.price)) or ("Recipe: " .. Money(step.fee))) or ("To buy: " .. Money(buyTotal)))
+        end
         local vV, aV, fee
         if st.whole then vV, aV, fee = plan and plan.vendorValue or 0, plan and plan.ahValue or 0, plan and plan.fees or 0
         elseif step and not step.gap then vV, aV, fee = step.vendorValue or 0, step.ahValue or 0, step.fee or 0 end

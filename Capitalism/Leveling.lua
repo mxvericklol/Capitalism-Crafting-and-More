@@ -310,6 +310,25 @@ local function MadeCost(self, id, depth)
     return (cost + CRAFT_EFFORT) / (rec.yield or 1) + fee, rec
 end
 
+-- what to bring to make a tool: the materials of its recipe, with parts nobody sells (the Copper Rod without an Auction House price)
+-- broken down into their own materials: { { id, qty }, ... }
+function FG:ToolMaterials(t)
+    local raw = {}
+    local function add(id, qty, depth)
+        if self:ReagentPrice(id) or depth > 3 then raw[id] = (raw[id] or 0) + qty return end
+        local rec = ProductRec(id)
+        if not rec then raw[id] = (raw[id] or 0) + qty return end
+        for _, g in ipairs(rec.reagents) do add(g[1], qty * g[2] / (rec.yield or 1), depth + 1) end
+    end
+    if t and t.makeRec then
+        for _, g in ipairs(t.makeRec.reagents) do add(g[1], g[2], 1) end
+    end
+    local out = {}
+    for id, q in pairs(raw) do out[#out + 1] = { id = id, qty = math.ceil(q - 1e-9) } end
+    table.sort(out, function(a, b) return a.id < b.id end)
+    return out
+end
+
 -- tools a recipe needs that the player does not carry: { { id, name, price, crafted, how }, ... } (price is nil for a tool we cannot price)
 function FG:LevelMissingTools(rec)
     local out = {}
