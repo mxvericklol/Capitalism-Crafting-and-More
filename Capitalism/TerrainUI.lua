@@ -231,7 +231,7 @@ local function Overlay()
     if not canvas then return nil end
     overlay = CreateFrame("Frame", nil, canvas)
     overlay:SetAllPoints(canvas)
-    overlay:SetFrameLevel(canvas:GetFrameLevel() + 30)
+    overlay:SetFrameLevel(canvas:GetFrameLevel() + 60)
     return overlay
 end
 
@@ -239,7 +239,7 @@ local legend
 local function HideHeat()
     for _, t in ipairs(HEAT.runs) do t:Hide() end
     for _, t in ipairs(HEAT.dots) do t:Hide() end
-    if legend then legend:Hide() end
+    if legend then legend:Hide(); if legend.holder then legend.holder:Hide() end end
 end
 
 -- the spawn points of the zones that are on a map
@@ -254,13 +254,18 @@ local function PointsOfMap(map)
 end
 
 function UI.HeatRefresh()
-    if not (FG.db and FG.db.terrainHeat ~= false and WorldMapFrame and WorldMapFrame:IsShown()) then HideHeat() return end
+    local dbg = { at = GetTime and GetTime() or 0 }
+    FG.db.terrainDebug = dbg
+    if not (FG.db and FG.db.terrainHeat ~= false and WorldMapFrame and WorldMapFrame:IsShown()) then dbg.stage = "off or map hidden" HideHeat() return end
     local ok, map = pcall(WorldMapFrame.GetMapID, WorldMapFrame)
-    if not (ok and map) then HideHeat() return end
+    dbg.map = map
+    if not (ok and map) then dbg.stage = "no map id" HideHeat() return end
     local f = Overlay()
-    if not f then return end
+    if not f then dbg.stage = "no overlay" return end
     local w, h = f:GetWidth(), f:GetHeight()
-    if not w or w <= 0 then return end
+    dbg.w, dbg.h = w, h
+    if not w or w <= 0 then dbg.stage = "no width" return end
+    dbg.stage = "drawing"
     local own, shipped = T.ZoneCells(map)
     local GRID = T.GRID
     -- the known cells as runs along a row
@@ -307,17 +312,24 @@ function UI.HeatRefresh()
     end
     for k = d + 1, #HEAT.dots do HEAT.dots[k]:Hide() end
     if not legend then
-        legend = f:CreateFontString(nil, "OVERLAY")
-        legend:SetFont(FG.M.FONT, 14, "OUTLINE")
-        legend:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -10)
+        -- on the map window itself, not on the canvas (the canvas can be bigger than what you see)
+        local holder = CreateFrame("Frame", nil, WorldMapFrame)
+        holder:SetFrameStrata("FULLSCREEN_DIALOG")
+        holder:SetAllPoints(WorldMapFrame)
+        legend = holder:CreateFontString(nil, "OVERLAY")
+        legend:SetFont(FG.M.FONT, 13, "OUTLINE")
+        legend:SetPoint("TOPLEFT", WorldMapFrame, "TOPLEFT", 60, -70)
         legend:SetJustifyH("LEFT")
+        legend.holder = holder
     end
+    legend.holder:Show()
     local own_n, ship_n = 0, 0
     for _ in pairs(own) do own_n = own_n + 1 end
     for _ in pairs(shipped) do ship_n = ship_n + 1 end
     local needs = total > 0 and (" |cffff4030" .. d .. " of " .. total .. " spawn points need data (red)|r") or " |cff9aa0b0(no farm spawn points here)|r"
     legend:SetText(("|cff33e066Map data|r  your ground: %d cells (green)   shipped: %d (blue)  %s"):format(own_n, ship_n, needs))
     legend:Show()
+    dbg.runs, dbg.dots, dbg.own, dbg.legend = n, d, own_n, legend:GetText()
 end
 
 local function MakeButton()
