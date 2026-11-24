@@ -60,7 +60,7 @@ end
 local function Compute()
     local st = P.st
     local cfg = Cfg()
-    local ok, plan = pcall(FG.LevelPlan, FG, st.key, st.from, st.to, Opts(cfg))
+    local ok, plan = pcall(FG.LevelPlanCached, FG, st.key, st.from, st.to, Opts(cfg))
     if not ok then geterrorhandler()(plan); plan = nil end
     P.plan = plan
     if plan then
@@ -1022,10 +1022,25 @@ end
 ---------------------------------------------------------------------------
 -- The overview: every profession
 ---------------------------------------------------------------------------
-local function PlanTotal(key, rank)
+-- the cost to 300 shown on the overview cards: kept in the saved variables for as long as the prices stay the same, so opening the
+-- window does not make the planner run for every profession each time
+local function CardStamp()
     local cfg = Cfg()
-    local ok, plan = pcall(FG.LevelPlan, FG, key, rank or 1, 300, Opts(cfg))
-    return ok and plan and plan.total or nil
+    return FG:PlanStamp():gsub("|%d+$", "") .. "|" .. (cfg.vendor and 1 or 0) .. (cfg.drops and 1 or 0)
+end
+
+local function PlanTotal(key, rank)
+    FG.db.cardCosts = FG.db.cardCosts or {}
+    local cc = FG.db.cardCosts
+    local stamp = CardStamp()
+    if cc.stamp ~= stamp then cc = { stamp = stamp }; FG.db.cardCosts = cc end
+    local k = key .. ":" .. (rank or 1)
+    if cc[k] then return cc[k], true end
+    local cfg = Cfg()
+    local ok, plan = pcall(FG.LevelPlanCached, FG, key, rank or 1, 300, Opts(cfg))
+    local total = ok and plan and plan.total or nil
+    if total then cc[k] = total end
+    return total
 end
 
 local function BuildOverview(p)
@@ -1126,7 +1141,7 @@ local function BuildOverview(p)
             local c = table.remove(queue, 1)
             if not c then return end
             local text
-            local total
+            local total, fromCache
             if FG.IsGatherKey(c.key) then
                 local ok, gp = pcall(FG.GatherPlan, FG, c.key, c.rank and c.rank < 300 and c.rank or 1, 300)
                 if ok and gp then
@@ -1135,7 +1150,7 @@ local function BuildOverview(p)
                 end
                 if not text then text = "|cff888888No data|r" end
             else
-                total = PlanTotal(c.key, c.rank and c.rank < 300 and c.rank or 1)
+                total, fromCache = PlanTotal(c.key, c.rank and c.rank < 300 and c.rank or 1)
             end
             if text then
             elseif c.rank and c.rank >= 300 then text = "|cff55dd77Nothing left to level.|r"
@@ -1143,9 +1158,9 @@ local function BuildOverview(p)
             else text = "|cff888888No price data yet|r" end
             P.costs[c.key] = { text = text }
             c.cost:SetText(text)
-            C_Timer.After(0.08, Next)
+            C_Timer.After((fromCache or FG.IsGatherKey(c.key) and false) and 0.01 or 0.35, Next)
         end
-        C_Timer.After(0.1, Next)
+        C_Timer.After(0.05, Next)
     end
     return O
 end
@@ -1206,6 +1221,32 @@ M.AddPage("professions", "Professions", M.ICON.gather, function(p)
     P.obj = obj
     return obj
 end, 2)
+
+-- A while after login the costs of the overview cards are worked out in the background, one profession every few seconds (out of
+-- combat), so that the first time the window opens they are already there.
+local warm = CreateFrame("Frame")
+warm:RegisterEvent("PLAYER_ENTERING_WORLD")
+warm:SetScript("OnEvent", function(self)
+    self:UnregisterAllEvents()
+    C_Timer.After(30, function()
+        local keys = {}
+        for _, pr in ipairs(D.levelingProfs or {}) do
+            if pr[1] ~= "mining" then keys[#keys + 1] = pr[1] end
+        end
+        local function Step()
+            local key = table.remove(keys, 1)
+            if not key then return end
+            if InCombatLockdown and InCombatLockdown() then
+                table.insert(keys, 1, key)
+            elseif FG.db then
+                local rank = FG:LevelProfessionRank(key)
+                pcall(PlanTotal, key, rank and rank < 300 and rank or 1)
+            end
+            C_Timer.After(4, Step)
+        end
+        Step()
+    end)
+end)
 
 -- changes in the bags or item names refresh the route view
 local ev = CreateFrame("Frame")

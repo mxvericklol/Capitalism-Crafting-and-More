@@ -1236,3 +1236,29 @@ function FG:NearestVendor(itemId)
     end
     return best, bestSecs
 end
+
+---------------------------------------------------------------------------
+-- Plans are kept for a while: making one takes 15 to 275 ms (the whole route 1-300 of a crafting profession), and the same plan is
+-- asked for again and again (the overview, then the route view of the same profession). A plan stays valid until the prices change
+-- (a new scan, another price source), the bags change, or two minutes have passed.
+---------------------------------------------------------------------------
+local planCache, planCacheStamp = {}, nil
+local bagEv = CreateFrame("Frame")
+pcall(bagEv.RegisterEvent, bagEv, "BAG_UPDATE_DELAYED")
+bagEv:SetScript("OnEvent", function() FG.bagStamp = (FG.bagStamp or 0) + 1 end)
+
+function FG:PlanStamp()
+    return tostring(self.db and self.db.scanTime or 0) .. "|" .. tostring(self.db and self.db.source or "") .. "|" .. (FG.bagStamp or 0)
+end
+
+function FG:LevelPlanCached(key, from, to, opts)
+    opts = opts or {}
+    local stamp = self:PlanStamp()
+    if stamp ~= planCacheStamp then planCache, planCacheStamp = {}, stamp end
+    local k = ("%s:%d:%d:%d%d%d"):format(key, from or 1, to or 300, opts.vendor and 1 or 0, opts.drops and 1 or 0, opts.ah and 1 or 0)
+    local hit = planCache[k]
+    if hit and GetTime() - hit.t < 120 then return hit.plan end
+    local plan = self:LevelPlan(key, from, to, opts)
+    planCache[k] = { plan = plan, t = GetTime() }
+    return plan
+end

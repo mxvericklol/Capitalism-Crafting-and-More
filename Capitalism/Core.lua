@@ -645,6 +645,30 @@ SlashCmdList["CAPITALISM"] = function(msg)
         end
         FG.db.guideCmp = out
         FG:Print("guidecmp done: /reload to write CapitalismDB.guideCmp to disk.")
+    elseif msg == "perf" then
+        -- how long the planner takes (milliseconds), cold and warm: written to CapitalismDB.perf (read it after /reload)
+        local out = {}
+        local function T(label, fn)
+            local t0 = debugprofilestop()
+            local ok, err = pcall(fn)
+            out[#out + 1] = ("%-34s %7.1f ms%s"):format(label, debugprofilestop() - t0, ok and "" or (" ERROR " .. tostring(err)))
+        end
+        for _, pr in ipairs(FG.Data.levelingProfs or {}) do
+            local key = pr[1]
+            T("recipes " .. key, function() FG:LevelRecipes(key) end)
+        end
+        for _, pr in ipairs(FG.Data.levelingProfs or {}) do
+            local key = pr[1]
+            T("plan cold " .. key, function() FG:LevelPlan(key, 1, 300, { vendor = true, drops = true }) end)
+            T("plan warm " .. key, function() FG:LevelPlan(key, 1, 300, { vendor = true, drops = true }) end)
+        end
+        for _, key in ipairs({ "mining", "herbalism", "skinning" }) do
+            T("gather cold " .. key, function() FG:GatherPlan(key, 1, 300, { scratch = true }) end)
+            T("gather warm " .. key, function() FG:GatherPlan(key, 1, 300, { scratch = true }) end)
+        end
+        if FG.M and FG.M.Ensure then T("modern window build", function() FG.M.Ensure() end) end
+        FG.db.perf = out
+        FG:Print("perf done: /reload to write CapitalismDB.perf to disk.")
     elseif msg == "priceaudit" then
         -- where the costs of the leveling routes come from: written to CapitalismDB.priceAudit (read it after /reload)
         local out = { scanAgeHours = FG.db.scanTime and (time() - FG.db.scanTime) / 3600 or -1, source = FG.db.source, items = 0 }
