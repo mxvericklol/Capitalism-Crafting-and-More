@@ -712,7 +712,8 @@ local RACE_START = { Human = 12, Dwarf = 1, Gnome = 1, NightElf = 141, Orc = 14,
 FG.ZoneFactionTable = ZONE_FACTION
 
 -- races and their faction, for trying the routes of another race (/cap simall); the real race and faction are used otherwise
-local RACE_FACTION = { Human = 1, Dwarf = 1, Gnome = 1, NightElf = 1, Orc = 2, Troll = 2, Tauren = 2, Scourge = 2, Undead = 2 }
+local RACE_FACTION = { Human = 1, Dwarf = 1, Gnome = 1, NightElf = 1, Orc = 2, Troll = 2, Tauren = 2, Scourge = 2, Undead = 2,
+                       SkyborneAlliance = 1, SkyborneHorde = 2 }      -- (a Skyborne player picks a faction; these two are for /cap simall)
 local NEUTRAL_START = 16593        -- Zephras Isle: the start zone of a race this addon does not know (both factions can be there)
 
 function FG:EffectiveFaction()
@@ -728,6 +729,7 @@ function FG:StartZone()
         raceFile = r
     end
     if not raceFile then return nil end
+    if raceFile:lower():find("skyborne", 1, true) then return NEUTRAL_START end      -- High Order and Windshaper Skyborne
     return RACE_START[raceFile] or RACE_START[(raceFile:gsub("^%l", string.upper))] or NEUTRAL_START
 end
 
