@@ -133,9 +133,14 @@ local function Finish(self, ok, msg)
         end
         self.db.scanTime = time()
         self.db.scanKind = s.kind
-        self:Print(("Scan finished - %d item prices updated."):format(n))
-        self:SetStatus(("Scan finished: %d items"):format(n))
-    elseif msg then
+        if s.external then
+            self:Print(("Another addon's full scan was read too - %d item prices updated."):format(n))
+            self:SetStatus(("Full scan (from another addon): %d items"):format(n))
+        else
+            self:Print(("Scan finished - %d item prices updated."):format(n))
+            self:SetStatus(("Scan finished: %d items"):format(n))
+        end
+    elseif msg and not (s and s.external) then
         self:Print(msg)
         self:SetStatus(msg)
     end
@@ -179,9 +184,35 @@ function FG:StartFullScan()
     QueryAuctionItems("", nil, nil, 0, false, -1, true)
 end
 
+-- A full scan that another addon (Auctionator and the like) asked for: the game answers every ReplicateItems call with the same list, so
+-- the add-on reads it as well and keeps its prices up to date without a second request (the server allows one every 15 minutes).
+-- It is noticed in two ways: the call itself (hooked, so the status shows at once) and the answer (REPLICATE_ITEM_LIST_UPDATE with no
+-- scan of ours waiting, in case the call was missed).
+local function ForeignScan(state, n)
+    if FG.scan or not FG.ahOpen or not FG.modernAH then return end
+    FG.db.lastReplicate = time()
+    FG.scan = { kind = "full", mode = "modern", state = state, t0 = GetTime(), result = {}, external = true, n = n, i = 0 }
+    FG.updater:Show()
+    if state == "reading" then FG:SetStatus(("Reading %d auctions from another addon's full scan..."):format(n))
+    else FG:SetStatus("Another addon is running a full scan - reading it too...") end
+end
+
+if hooksecurefunc and C_AuctionHouse and C_AuctionHouse.ReplicateItems then
+    pcall(hooksecurefunc, C_AuctionHouse, "ReplicateItems", function() ForeignScan("waiting") end)
+end
+
 function FG:OnReplicateUpdate()
     local s = self.scan
-    if not s or s.mode ~= "modern" or s.kind ~= "full" or s.state ~= "waiting" then return end
+    if not s then
+        local n = C_AuctionHouse.GetNumReplicateItems and C_AuctionHouse.GetNumReplicateItems()
+        local recent = self.db.scanTime and (time() - self.db.scanTime) < 60
+        if n and n >= 200 and not recent and (not self.lastForeign or GetTime() - self.lastForeign > 30) then
+            self.lastForeign = GetTime()
+            ForeignScan("reading", n)
+        end
+        return
+    end
+    if s.mode ~= "modern" or s.kind ~= "full" or s.state ~= "waiting" then return end
     local n = C_AuctionHouse.GetNumReplicateItems()
     if n and n > 0 then
         s.state = "reading"
@@ -313,6 +344,12 @@ updater:SetScript("OnUpdate", function()
     if s.kind == "full" then
         if s.state == "waiting" then
             if GetTime() - s.t0 > FULL_TIMEOUT then
+                if s.external then                     -- another addon's scan that never answered: nothing to say
+                    FG.scan = nil
+                    updater:Hide()
+                    FG:SetStatus("")
+                    return
+                end
                 FG.db.lastReplicate = nil
                 Finish(FG, false, "No answer from the server for the full scan. If Auctionator (or another addon) already did a full scan in the last 15 minutes, the server ignores a second one - try 'Scan Tab', or set Prices to Auctionator.")
             end
