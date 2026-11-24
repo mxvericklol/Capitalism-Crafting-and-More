@@ -616,6 +616,20 @@ end
 -- are: walk, a boat or zeppelin between docks, or a flight; the arrow points at the start of the current leg.
 local KIND_TEXT_COLOR = { walk = "|cffffffff", ship = "|cff66ccff", zeppelin = "|cff66ccff", ferry = "|cff66ccff", fly = "|cff66ccff" }
 
+-- Flights. Taking a flight is the step "Fly from A to B": when the player takes it (the game says so through TakeTaxiNode, and
+-- UnitOnTaxi turns true) the step counts as done, the panel says where the flight goes, and the plan is not made again while in the
+-- air - from up there the nearest flight point is not where the route goes, and the old plan would point back at the start. When the
+-- player lands, the plan is made from the new position and the route goes on with the next step.
+local takenNode
+if hooksecurefunc and TakeTaxiNode then
+    pcall(hooksecurefunc, "TakeTaxiNode", function(index)
+        local name = TaxiNodeName and TaxiNodeName(index)
+        takenNode = name and name:gsub(",.*$", "") or nil
+    end)
+end
+
+local function OnTaxi() return UnitOnTaxi and UnitOnTaxi("player") end
+
 function FG:NavUpdate()
     local f = assistant
     if not (f and f.nav:IsShown()) then return end
@@ -624,6 +638,20 @@ function FG:NavUpdate()
     local dest = nav.dest
     if not dest then return end
     local now = GetTime()
+    if OnTaxi() then
+        if not nav.flying then
+            local leg = nav.legs and nav.legs[1]
+            nav.flying = { to = takenNode or (leg and leg.toLabel) or "the next flight point", next = nav.legs and nav.legs[2] }
+        end
+        n.arrow:SetVertexColor(0.4, 0.8, 1)
+        n.name:SetText("|cff66ccffFlying to " .. nav.flying.to .. "|r")
+        n.info:SetText("Sit back: the route goes on when you land.")
+        n.then_:SetText(nav.flying.next and ("|cff8a8a8aThen: " .. nav.flying.next.text .. "|r") or ("|cff8a8a8aThen: " .. dest.name .. "|r"))
+        return
+    elseif nav.flying then
+        nav.flying, takenNode = nil, nil
+        nav.planAt = nil                                    -- landed: plan again from here
+    end
     if nav.planDest ~= dest or not nav.planAt or now - nav.planAt > 1 then
         nav.planDest, nav.planAt = dest, now
         local ok, legs, total = pcall(self.PlanTravel, self, dest)
