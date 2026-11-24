@@ -370,6 +370,8 @@ local function BuildRoute(p)
         row.need = M.Text(row, 11, "text", "CENTER"); row.need:SetPoint("LEFT", 146, 0); row.need:SetWidth(40)
         row.have = M.Text(row, 11, "text", "CENTER"); row.have:SetPoint("LEFT", 190, 0); row.have:SetWidth(40)
         row.cost = M.Text(row, 11, "text", "RIGHT"); row.cost:SetPoint("LEFT", 232, 0); row.cost:SetWidth(70)
+        row.vtag = M.Text(row, 9, "dim")                       -- "(vendor)": the cost shown is the vendor's price
+        row.vtag:SetPoint("LEFT", 306, 0)
         row.btn = M.Button(row, "Buy", 44, 20)
         row.btn:SetPoint("RIGHT", 0, 0)
         row.btn.tip = "Opens this item in the Auction House with the quantity set. Nothing is bought until you click Buy there."
@@ -548,6 +550,7 @@ local function BuildRoute(p)
                 row.cost:SetText(l.total and Money(l.total) or "|cff888888?|r")
                 -- a vendor item can still be bought on the Auction House (a trip to the vendor is a bother when it is about as cheap there)
                 local ahOk = l.ah ~= nil
+                row.vtag:SetText(l.tag == "vendor" and "(vendor)" or "")
                 row.btn:SetLabel(l.crafted and "Make" or ((l.tag == "vendor" and not ahOk) and "Vendor" or "Buy"))
                 row.btn:SetEnabled(l.buy > 0 and not l.crafted and (l.tag ~= "vendor" or ahOk))
                 if l.vendor then
