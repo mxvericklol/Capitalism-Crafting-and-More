@@ -45,4 +45,5 @@ UI.lua
 Modern\Theme.lua
 Modern\Window.lua
 Modern\Professions.lua
+Modern\Economy.lua
 Modern\Setup.lua

@@ -245,7 +245,7 @@ M.AddPage("home", "Home", ICON.home, function(p)
     Heading(p, "Welcome to Capitalism!", "Everything you need to level professions and make gold, in one place.")
     local tiles = {
         { "professions", "Professions", ICON.gather, "Plan the cheapest way to level any profession, step by step." },
-        { "gold", "Make Gold", ICON.gold, "The best things to craft and sell right now." },
+        { "economy", "Economy", ICON.gold, "Prices, profits and recipe costs: gathering, crafting, vendor flips and every item." },
         { "shop", "Shopping", ICON.cart, "Everything to buy for your route, in one list." },
     }
     for i, t in ipairs(tiles) do
@@ -291,7 +291,6 @@ local function Staged(key, label, icon, title, sub)
         return {}
     end)
 end
-Staged("gold", "Make Gold", ICON.gold, "Make gold", "The best crafts to sell, recipes worth learning, flips and writs.")
 Staged("shop", "Shopping", ICON.cart, "Shopping list", "Everything to buy for your route, in one place.")
 Staged("gather", "Gather", ICON.gather, "Gather", "Where to farm, what it is worth.")
 Staged("profit", "Profit", ICON.profit, "Profit", "What sells, and what it is worth.")
