@@ -145,7 +145,7 @@ local function GatherTargets(kind)
             parts[#parts + 1] = { id = it.id, rate = avg, unit = unit }
         end
         table.sort(parts, function(x, y) return x.rate * x.unit > y.rate * y.unit end)
-        list[#list + 1] = { name = a.name, req = a.req, value = value, chance = chance, parts = parts, handle = Farm.HANDLE[kind], respawn = Farm.RESPAWN[kind],
+        list[#list + 1] = { kind = kind, name = a.name, req = a.req, value = value, chance = chance, parts = parts, handle = Farm.HANDLE[kind], respawn = Farm.RESPAWN[kind],
                             points = D.farmNodes[a.name], icon = parts[1] and parts[1].id }
     end
     return list
@@ -157,7 +157,7 @@ local function MobTargets(kind)
         local pts = D.farmMobs and D.farmMobs[name]
         if not pts then return end
         local lvl = math.floor((minL + maxL) / 2 + 0.5)
-        list[#list + 1] = { name = name, req = FG.SkinSkillFor(lvl), level = lvl, levels = minL == maxL and tostring(minL) or (minL .. "-" .. maxL),
+        list[#list + 1] = { kind = kind, name = name, req = FG.SkinSkillFor(lvl), level = lvl, levels = minL == maxL and tostring(minL) or (minL .. "-" .. maxL),
                             value = value, chance = chance or 0, parts = parts, respawn = Farm.RESPAWN.skinning, points = pts, mob = true, sample = sample,
                             icon = parts[1] and parts[1].id }
     end
@@ -198,6 +198,57 @@ function Farm.Targets(kind)
 end
 
 ---------------------------------------------------------------------------
+-- Shared spawn points. In the data many kinds of ore sit on exactly the same spots (99 percent of the Gold, Silver, Truesilver and Dark Iron
+-- spots are also the spot of another vein; Mithril 84, Thorium 82, Tin 77, Iron 69). A spot like that is one place where one of several
+-- veins is up at a time, so a vein of one kind is only there part of the time: 1 / (the kinds that share the spot). It counts all the
+-- kinds of the spot, also those you cannot mine: they take their turns too. Herbs share far less (Earthroot 19 percent, most under 10).
+---------------------------------------------------------------------------
+local POOL_R = 0.35                    -- percent of the zone map
+local poolCache = {}
+
+function Farm.Pool(kind, zone)
+    local key = kind .. ":" .. zone
+    local hit = poolCache[key]
+    if hit then return hit end
+    local all = {}
+    for _, t in ipairs(Farm.Targets(kind)) do if t.points[zone] then all[#all + 1] = t end end
+    local grid, pts = {}, {}
+    for ti, t in ipairs(all) do
+        for i, p in ipairs(t.points[zone]) do
+            local x, y = Unpack(p)
+            local gx, gy = math.floor(x / POOL_R), math.floor(y / POOL_R)
+            local e = { x = x, y = y, t = ti, i = i }
+            pts[#pts + 1] = e
+            local k2 = gx * 4096 + gy
+            grid[k2] = grid[k2] or {}
+            table.insert(grid[k2], e)
+        end
+    end
+    local out = {}
+    for _, t in ipairs(all) do out[t.name] = {} end
+    for _, e in ipairs(pts) do
+        local gx, gy = math.floor(e.x / POOL_R), math.floor(e.y / POOL_R)
+        local others, n = {}, 1
+        for dx = -1, 1 do
+            for dy = -1, 1 do
+                local bucket = grid[(gx + dx) * 4096 + (gy + dy)]
+                if bucket then
+                    for _, o in ipairs(bucket) do
+                        if o.t ~= e.t and not others[o.t] and (o.x - e.x) ^ 2 + (o.y - e.y) ^ 2 < POOL_R * POOL_R then
+                            others[o.t] = true
+                            n = n + 1
+                        end
+                    end
+                end
+            end
+        end
+        out[all[e.t].name][e.i] = n
+    end
+    poolCache[key] = out
+    return out
+end
+
+---------------------------------------------------------------------------
 -- Loops
 ---------------------------------------------------------------------------
 local function Dist(a, b) return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2) end
@@ -212,8 +263,11 @@ local function MakeStops(zone, targets)
     for _, t in ipairs(targets) do
         local pts = t.points[zone]
         if pts then
-            for _, p in ipairs(pts) do
+            local pool = (not t.mob) and Farm.Pool(t.kind, zone)[t.name] or nil
+            for pi, p in ipairs(pts) do
                 local px, py = Unpack(p)
+                local share = pool and (1 / (pool[pi] or 1)) or 1
+                if t.active and t.active < share then share = t.active end
                 local x, y = px / 100 * zy.w, py / 100 * zy.h
                 local gx, gy = math.floor(x / cell), math.floor(y / cell)
                 local found
@@ -230,12 +284,12 @@ local function MakeStops(zone, targets)
                     if found then break end
                 end
                 if found then
-                    found.n = found.n + 1
-                    found.value = found.value + t.value
-                    found.work = found.work + t.work
-                    found.types[t.name] = (found.types[t.name] or 0) + 1
+                    found.n = found.n + share
+                    found.value = found.value + t.value * share
+                    found.work = found.work + t.work * share
+                    found.types[t.name] = (found.types[t.name] or 0) + share
                 else
-                    local s = { x = x, y = y, px = px, py = py, n = 1, value = t.value, work = t.work, types = { [t.name] = 1 } }
+                    local s = { x = x, y = y, px = px, py = py, n = share, value = t.value * share, work = t.work * share, types = { [t.name] = share } }
                     stops[#stops + 1] = s
                     local key = gx * 4096 + gy
                     grid[key] = grid[key] or {}
@@ -386,8 +440,7 @@ local function Prepare(kind, opts)
             end
             local rare = Farm.RARE[t.name]
             if rare then
-                copy.value, copy.work, copy.respawn = t.value * rare.active, copy.work * rare.active, rare.respawn
-                copy.fullValue, copy.active = t.value, rare.active
+                copy.respawn, copy.active = rare.respawn, rare.active          -- MakeStops scales the stops by it
             end
             targets[#targets + 1] = copy
         end
@@ -426,10 +479,11 @@ local function RouteFor(kind, zone, chosen, stopsList, mount)
             byName[name] = (byName[name] or 0) + c
         end
     end
-    ev.nodes = nodes
+    ev.nodes = math.floor(nodes + 0.5)
     for name, c in pairs(byName) do
+        c = math.floor(c + 0.5)
         for _, t in ipairs(chosen) do
-            if t.name == name then types[#types + 1] = { name = name, count = c, value = t.value, chance = t.chance, req = t.req, icon = t.icon, parts = t.parts, level = t.levels } end
+            if t.name == name and c > 0 then types[#types + 1] = { name = name, count = c, value = t.value, chance = t.chance, req = t.req, icon = t.icon, parts = t.parts, level = t.levels } end
         end
     end
     table.sort(types, function(a, b) return a.value * a.count > b.value * b.count end)
