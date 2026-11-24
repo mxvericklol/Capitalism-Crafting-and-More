@@ -924,6 +924,7 @@ function FG:GatherPlan(key, from, to, opts)
     for s = from, to - 1 do
         MaybeTrain(s)
         local best, bestKey, bestCh
+        local green, greenKey, greenCh                           -- green nodes: a last resort, only when nothing orange or yellow fits
         for _, n in ipairs(nodes) do
             local ch = FG.GatherChance(n, s)
             if n.usable == nil or n.usableFor ~= faction then
@@ -949,9 +950,14 @@ function FG:GatherPlan(key, from, to, opts)
                     local comfy = 5 + s / 5
                     if n.lvl > comfy then key2 = key2 * (1 + (n.lvl - comfy) * 0.6) end
                 end
-                if not best or key2 < bestKey then best, bestKey, bestCh = n, key2, ch end
+                if s < n.req + 50 then
+                    if not best or key2 < bestKey then best, bestKey, bestCh = n, key2, ch end
+                elseif not green or key2 < greenKey then
+                    green, greenKey, greenCh = n, key2, ch
+                end
             end
         end
+        if not best then best, bestCh = green, greenCh end
         -- stay with the node you are on while it is orange or yellow, up to the next skill cap (75, 150, 225): people quest
         -- while they gather, and a cap is where a trainer visit and a new start come anyway
         if cur and cur.node and cur.node ~= best and not (s == 75 or s == 150 or s == 225) then
