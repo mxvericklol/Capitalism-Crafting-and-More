@@ -230,6 +230,28 @@ local function Rotate(route)
         end
         local ok, _, _, from = pcall(FG.PlanTravel, FG, { map = zy.map, x = mid.px, y = mid.py, name = "route" })
         if ok and from and from.cont == mid.cont and from.ex then anchor = { x = from.ex, y = from.sy } end
+        -- Someone who is somewhere else gets there by flying, and starts at a flight master. If the plan does not end at one (the flight
+        -- point is not known yet, or it is a walk), the flight master of the zone nearest to the middle of the loop is where they start.
+        local east, south = Relative(route, mid)
+        local far = not east or (east * east + south * south) > 1500 * 1500
+        if far and not (from and from.kind == "flight") then
+            local fac = UnitFactionGroup and UnitFactionGroup("player")
+            local bestF, bd
+            for _, f in ipairs(FG.Data.flights or {}) do
+                local who = f[6]
+                if who == "B" or fac == nil or (who == "A" and fac == "Alliance") or (who == "H" and fac == "Horde") then
+                    local map = FG:MapIDForName(f[3])
+                    if map then
+                        local c, ex, sy = FG:NavPoint(map, f[4] / 100, f[5] / 100)
+                        if c == mid.cont then
+                            local d = (ex - mx) ^ 2 + (sy - my) ^ 2
+                            if d < 4000 ^ 2 and (not bd or d < bd) then bestF, bd = { x = ex, y = sy }, d end      -- one in or next to the zone
+                        end
+                    end
+                end
+            end
+            if bestF then anchor = bestF end
+        end
     end
     local best, forward = 1, true
     if anchor then
