@@ -26,6 +26,9 @@ Farm.TAPS = { mining = 3 }
 Farm.TAP_TIME = 3.5                         -- cast and loot at one node
 Farm.SKIN_TIME = 5                                                      -- skin and loot one beast
 Farm.PULL_TIME = 2                                                      -- walking to a beast and starting the fight
+-- Nobody farms with perfect efficiency: a mob that joins in, a player of the other faction, a pause to check the bags, a missed node, a wrong
+-- turn. Every walk and every gather takes this many times as long as the clean numbers say (the value of a lap is not changed).
+Farm.DOWNTIME = 2
 Farm.DETOUR = 1.1                                                       -- paths are not straight lines (the ground cost of the map is in the distances too)
 Farm.RUN = 7
 Farm.STOP_RADIUS = 25
@@ -114,7 +117,7 @@ local cache = {}
 -- The routes depend on the prices (a new scan or another price source), your measured kill speed, your finished runs (they correct the
 -- estimates) and the model itself (Farm.MODEL: raised whenever the way routes are worked out changes). Not on your bags: opening the window
 -- does not make the routes come out again.
-Farm.MODEL = 10
+Farm.MODEL = 11
 local function Stamp()
     local fs = FG.db.farm or {}
     local db = FG.db
@@ -357,11 +360,11 @@ local function MakeStops(zone, targets)
                 if found then
                     found.n = found.n + share
                     found.value = found.value + t.value * share
-                    found.work = found.work + t.work * share
+                    found.work = found.work + t.work * share * Farm.DOWNTIME
                     found.types[t.name] = (found.types[t.name] or 0) + share
                 else
                     stopKey = stopKey + 1
-                    local s = { x = x, y = y, px = px, py = py, n = share, value = t.value * share, work = t.work * share, types = { [t.name] = share },
+                    local s = { x = x, y = y, px = px, py = py, n = share, value = t.value * share, work = t.work * share * Farm.DOWNTIME, types = { [t.name] = share },
                                 k = stopKey, field = field }
                     stops[#stops + 1] = s
                     local key = gx * 4096 + gy
@@ -425,8 +428,8 @@ end
 -- seconds to get from one stop to the next
 local function Leg(d, mountSpeed)
     d = d * Farm.DETOUR
-    if mountSpeed and d > 70 then return d / mountSpeed + 2 end         -- mount up for a long leg
-    return d / Farm.RUN
+    if mountSpeed and d > 70 then return (d / mountSpeed + 2) * Farm.DOWNTIME end         -- mount up for a long leg
+    return d / Farm.RUN * Farm.DOWNTIME
 end
 
 -- the numbers of a lap over `order`

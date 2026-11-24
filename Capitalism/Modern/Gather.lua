@@ -243,6 +243,7 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
         end
         -- short: the long wording does not fit under the targets
         local parts = { ("%d stops, %d yards, %s"):format(route.stops, math.floor(route.yards), route.mount and "mounted" or "on foot") }
+        parts[#parts + 1] = ("times include %dx downtime"):format(Farm.DOWNTIME or 1)
         if route.eff < 0.95 then parts[#parts + 1] = ("only ~%d%% of the stops are back by the next lap"):format(math.floor(route.eff * 100 + 0.5)) end
         if route.sat and route.sat < 0.98 then parts[#parts + 1] = ("selling this much lowers prices (values cut to %d%%)"):format(math.floor(route.sat * 100 + 0.5)) end
         if route.cal then parts[#parts + 1] = ("corrected by your last %d runs (x%.2f)"):format(route.calRuns, route.cal) end
