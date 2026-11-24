@@ -24,7 +24,9 @@ Farm.SKIN_TIME = 5                                                      -- skin 
 Farm.PULL_TIME = 2                                                      -- walking to a beast and starting the fight
 Farm.DETOUR = 1.25                                                      -- paths are not straight lines
 Farm.RUN = 7
-Farm.STOP_RADIUS = 25                                                   -- spawn points this close are one stop
+Farm.STOP_RADIUS = 25
+-- rare nodes: the data lists every place the node can be, but only a few of them have one at a time
+Farm.RARE = { ["Black Lotus"] = { active = 0.12, respawn = 2700 }, ["Hakkari Thorium Vein"] = { active = 0.3, respawn = 1800 } }                                                   -- spawn points this close are one stop
 
 -- health of a normal mob and damage per second of a player, by level (piecewise linear): the first guesses for the kill time
 local MOB_HP = { { 1, 45 }, { 10, 230 }, { 20, 620 }, { 30, 1250 }, { 40, 2300 }, { 50, 3700 }, { 60, 5600 }, { 70, 8500 } }
@@ -369,6 +371,11 @@ local function Prepare(kind, opts)
             else
                 copy.work = t.handle + (mount and 1.5 or 0)
             end
+            local rare = Farm.RARE[t.name]
+            if rare then
+                copy.value, copy.work, copy.respawn = t.value * rare.active, copy.work * rare.active, rare.respawn
+                copy.fullValue, copy.active = t.value, rare.active
+            end
             targets[#targets + 1] = copy
         end
     end
@@ -381,7 +388,12 @@ end
 
 local function RouteFor(kind, zone, chosen, stopsList, mount)
     local order = Tour(stopsList)
-    local respawn = chosen[1] and chosen[1].respawn or 300
+    local respawn, wsum, rsum = 300, 0, 0
+    for _, t in ipairs(chosen) do                 -- the respawn of the mix: weighted by what each kind is worth in the loop
+        local w = t.value * #(t.points[zone] or {})
+        wsum, rsum = wsum + w, rsum + w * t.respawn
+    end
+    if wsum > 0 then respawn = rsum / wsum end
     -- a beast with few spawns in the zone is a rare: it takes longer to come back
     if kind == "skinning" then
         local few = true

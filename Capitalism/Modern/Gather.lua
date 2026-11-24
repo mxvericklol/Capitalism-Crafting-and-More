@@ -84,7 +84,7 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
     P.skillText = M.Text(p, 11, "text")
     P.skillText:SetPoint("LEFT", P.skillSw, "RIGHT", 8, 0)
     local mountText = M.Text(p, 11, "mute")
-    mountText:SetPoint("TOPRIGHT", p, "TOPRIGHT", -250, -140)
+    mountText:SetPoint("TOPRIGHT", p, "TOPRIGHT", -262, -140)
     mountText:SetText("Travel")
     P.mount = M.Segments(p, { { "auto", "By level" }, { "off", "On foot" }, { "on", "Mounted" } },
         function() return Cfg().mount end, function(v) Cfg().mount = v; Cfg().sel = nil; P.Refresh() end, 228)
@@ -154,7 +154,7 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
 
     ---------------------------------------------------------------- the selected route
     local d = M.Panel(p, "panel", "border")
-    d:SetSize(W, 156)
+    d:SetSize(W, 148)
     d:SetPoint("TOPLEFT", p, "TOPLEFT", 28, -404)
     P.detail = d
     d.tiles = {}
@@ -256,6 +256,8 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
         end
         token = token + 1
         local mine = token
+        P.list:SetData({}, false)
+        P.detail:Hide()
         P.empty:SetText("Working out the routes...")
         P.empty:Show()
         P.status:SetText("Prices: " .. FG:SourceDescription())
