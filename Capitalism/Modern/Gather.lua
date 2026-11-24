@@ -320,7 +320,16 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
         P.empty:Show()
         P.status:SetText("Prices: " .. FG:SourceDescription())
         if force then Farm.Invalidate(kind.key) end
+        local ticker
+        ticker = C_Timer.NewTicker(0.4, function()
+            local pr = Farm.progress
+            if mine ~= token then ticker:Cancel() return end
+            if pr and pr.kind == kind.key then
+                P.empty:SetText(("Working out the routes...  %d of %d zones"):format(pr.done, pr.total))
+            end
+        end)
         Farm.Routes(kind.key, Opts(), function(routes)
+            ticker:Cancel()
             if mine ~= token or not p:IsVisible() then return end
             P.Show(routes)
         end)

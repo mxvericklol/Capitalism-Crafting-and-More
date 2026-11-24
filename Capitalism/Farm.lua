@@ -114,7 +114,7 @@ local cache = {}
 -- The routes depend on the prices (a new scan or another price source), your measured kill speed, your finished runs (they correct the
 -- estimates) and the model itself (Farm.MODEL: raised whenever the way routes are worked out changes). Not on your bags: opening the window
 -- does not make the routes come out again.
-Farm.MODEL = 9
+Farm.MODEL = 10
 local function Stamp()
     local fs = FG.db.farm or {}
     local db = FG.db
@@ -402,6 +402,7 @@ local function Tour(stops)
         improved = false
         passes = passes + 1
         for i = 1, n - 2 do
+            if debugprofilestop and debugprofilestop() - start > 25 then improved = false break end
             local a, b = order[i], order[i + 1]
             for j = i + 2, n do
                 local c, e = order[j], order[j % n + 1]
@@ -609,7 +610,8 @@ local function Absorb(order, rest, mount, respawn)
                 local bi, bd
                 for i = 1, n do
                     local a, b = out[i], out[i % n + 1]
-                    local d = Dist(a, r) + Dist(r, b) - Dist(a, b)
+                    -- straight distances only: a spot worth picking up is next to the path, and this is the cheap way to find which leg
+                    local d = math.sqrt((a.x - r.x) ^ 2 + (a.y - r.y) ^ 2) + math.sqrt((r.x - b.x) ^ 2 + (r.y - b.y) ^ 2) - math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
                     if not bd or d < bd then bi, bd = i, d end
                 end
                 if bd and bd <= Farm.ON_THE_WAY_YARDS then
@@ -727,30 +729,38 @@ function Farm.Build(kind, opts, done)
     end
     table.sort(zoneList)
     local routes = {}
-    local i = 1
-    local function Step()
-        local startT = debugprofilestop and debugprofilestop() or 0
-        while i <= #zoneList do
-            local z = zoneList[i]
-            i = i + 1
+    Farm.progress = { kind = kind, done = 0, total = #zoneList }
+    local sliceStart = 0
+    -- the work yields after every candidate loop once its time slice (8 ms) is used, so the game keeps drawing
+    local function Yield()
+        if debugprofilestop and debugprofilestop() - sliceStart > 8 then coroutine.yield() end
+    end
+    local function Work()
+        for zi, z in ipairs(zoneList) do
+            Farm.progress.done = zi - 1
             local ts = zones[z]
             if FG.Terrain then FG.Terrain.Field(z).pairs = {} end                      -- the line costs of the zone before: not needed any more
             table.sort(ts, function(a, b) if a.value ~= b.value then return a.value > b.value end return a.name < b.name end)
             local best
             -- the best few kinds of target together (the most valuable first), the whole zone or just its best part
-            for cut = 1, math.min(#ts, 4) do
+            for cut = 1, math.min(#ts, 3) do
                 local chosen = {}
                 for c = 1, cut do chosen[c] = ts[c] end
                 local stops = MakeStops(z, chosen)
+                Yield()
                 local rest = {}
                 for c = cut + 1, #ts do rest[#rest + 1] = ts[c] end
                 local restStops = #rest > 0 and MakeStops(z, rest) or nil
+                Yield()
                 if stops and #stops >= 3 then
                     local variants = { { stops = stops, k = 1, g = 1 } }
-                    for k = 2, 5 do
-                        local rg = Regions(stops, k)
-                        if rg then for gi, g in ipairs(rg) do variants[#variants + 1] = { stops = g, k = k, g = gi } end end
+                    if #stops >= 24 then                                  -- a small zone is one loop: no regions to choose from
+                        for k = 2, 4 do
+                            local rg = Regions(stops, k)
+                            if rg then for gi, g in ipairs(rg) do variants[#variants + 1] = { stops = g, k = k, g = gi } end end
+                        end
                     end
+                    Yield()
                     local names = {}
                     for c = 1, cut do names[c] = chosen[c].name end
                     for vi, v in ipairs(variants) do
@@ -761,32 +771,45 @@ function Farm.Build(kind, opts, done)
                         -- a loop over Farm.MAX_LAP_YARDS is a long walk to plan: it competes with its pay cut by how much too long it is
                         r.score = r.gph / math.max(1, r.yards / Farm.MAX_LAP_YARDS) ^ 1.5
                         if r.nodes >= 5 and (not best or r.score > best.score) then best = r end
+                        Yield()
                     end
                 end
             end
             if best then routes[#routes + 1] = best end
-            if debugprofilestop and debugprofilestop() - startT > 8 then break end
         end
-        if i <= #zoneList then
-            C_Timer.After(0.03, Step)
+        Farm.progress.done = #zoneList
+    end
+    local co = coroutine.create(Work)
+    local function Finish()
+        -- what your own runs of this profession made against the estimate corrects every route of it
+        local cal, calRuns = 1, 0
+        if FG.FarmRun and FG.FarmRun.Calibration then cal, calRuns = FG.FarmRun.Calibration(kind) end
+        for _, r in ipairs(routes) do
+            Saturation(r)
+            r.rawGph = r.gph
+            if calRuns > 0 then r.gph, r.cal, r.calRuns = r.gph * cal, cal, calRuns end
+        end
+        table.sort(routes, function(a, b) return a.gph > b.gph end)
+        for rank, r in ipairs(routes) do
+            r.rank = rank
+            r.zoneName = FG:ZoneName(r.zone)
+        end
+        Farm.progress = nil
+        if done then done(routes) end
+    end
+    local function Pump()
+        sliceStart = debugprofilestop and debugprofilestop() or 0
+        local ok, err = coroutine.resume(co)
+        if not ok then
+            if geterrorhandler then geterrorhandler()(err) end
+            Finish()
+        elseif coroutine.status(co) == "dead" then
+            Finish()
         else
-            -- what your own runs of this profession made against the estimate corrects every route of it
-            local cal, calRuns = 1, 0
-            if FG.FarmRun and FG.FarmRun.Calibration then cal, calRuns = FG.FarmRun.Calibration(kind) end
-            for _, r in ipairs(routes) do
-                Saturation(r)
-                r.rawGph = r.gph
-                if calRuns > 0 then r.gph, r.cal, r.calRuns = r.gph * cal, cal, calRuns end
-            end
-            table.sort(routes, function(a, b) return a.gph > b.gph end)
-            for rank, r in ipairs(routes) do
-                r.rank = rank
-                r.zoneName = FG:ZoneName(r.zone)
-            end
-            if done then done(routes) end
+            C_Timer.After(0.03, Pump)
         end
     end
-    Step()
+    Pump()
 end
 
 -- routes of a profession kept for as long as the prices and the settings stay the same
