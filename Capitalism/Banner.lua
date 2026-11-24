@@ -668,7 +668,16 @@ function FG:NavUpdate()
         end
     end
     local speed = GetUnitSpeed and GetUnitSpeed("player") or 0
-    if speed == 0 and dt > 0 and dt < 3 and moved / dt > 3 then nav.rideUntil = now + 4 end
+    -- only while the plan is on a ship, zeppelin or ferry leg: walking (or running, mounted) with the route on foot is never a ride, and
+    -- two quick moves in a row are needed (one jump of the position is not enough)
+    local planLeg = nav.legs and nav.legs[1]
+    local transportLeg = planLeg and (planLeg.kind == "ship" or planLeg.kind == "zeppelin" or planLeg.kind == "ferry")
+    if transportLeg and speed == 0 and dt > 0 and dt < 3 and moved / dt > 4 then
+        nav.fastMoves = (nav.fastMoves or 0) + 1
+        if nav.fastMoves >= 2 then nav.rideUntil = now + 4 end
+    elseif not (speed == 0 and dt > 0 and moved / math.max(dt, 0.01) > 4) then
+        nav.fastMoves = 0
+    end
     local riding = OnTaxi() or (nav.rideUntil and now < nav.rideUntil)
     if riding then
         if not nav.flying then
