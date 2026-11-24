@@ -730,6 +730,19 @@ function FG:StartZone()
     return RACE_START[raceFile] or NEUTRAL_START
 end
 
+-- the continent of a zone (for "near the start zone"), cached
+local zoneContinent = {}
+local function ZoneContinent(self, z)
+    local c = zoneContinent[z]
+    if c == nil then
+        c = false
+        local map = self.MapIDForZone and self:MapIDForZone(z)
+        if map and self.ContinentOf then c = self.ContinentOf(map) or false end
+        zoneContinent[z] = c
+    end
+    return c or nil
+end
+
 -- the zones of a node this player can use: not the other faction's home zones
 local function UsableZones(self, zones)
     local f = self:EffectiveFaction()
@@ -954,6 +967,7 @@ function FG:GatherPlan(key, from, to, opts)
 
     local faction = self:EffectiveFaction() or 0
     local startZone = self:StartZone()
+    local startCont = startZone and ZoneContinent(self, startZone) or nil
     local myLevel = (opts.fitLevel and rank and UnitLevel and UnitLevel("player")) or nil     -- a learned profession: only beasts you can kill
     for s = from, to - 1 do
         MaybeTrain(s)
@@ -977,7 +991,14 @@ function FG:GatherPlan(key, from, to, opts)
                 -- The zone where this race starts: people begin gathering there, so in the early levels it comes first by a wide margin
                 -- (the plants, veins and beasts are right at the start), and later only by a little.
                 if startZone and not n.generic then
-                    for _, z in ipairs(n.usableZones) do if z == startZone then key2 = key2 * (s < 100 and 0.3 or 0.8) break end end
+                    local inStart = false
+                    for _, z in ipairs(n.usableZones) do if z == startZone then key2 = key2 * (s < 100 and 0.3 or 0.8); inStart = true break end end
+                    -- not in the start zone itself (Teldrassil has no ore): somewhere else on the same continent is still near
+                    if not inStart and startCont and s < 100 then
+                        for _, z in ipairs(n.usableZones) do
+                            if ZoneContinent(self, z) == startCont then key2 = key2 * 0.6 break end
+                        end
+                    end
                 end
                 -- early on, stay with beasts a new character can kill: the "comfortable" level grows with the skill
                 if k.mobs and n.lvl and s < 100 then
