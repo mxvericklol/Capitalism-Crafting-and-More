@@ -152,7 +152,7 @@ local function ItemsView(filter)
         if listed then GameTooltip:AddDoubleLine("Listed:", tostring(listed)) end
         local perDay = FG:SoldPerDay(e.id)
         GameTooltip:AddDoubleLine("Sold per day:", perDay and FG.FormatPerDay(perDay) or "not enough scans yet")
-        local _, _, _, _, _, _, _, _, _, _, sell = GetItemInfo(e.id)
+        local _, _, _, _, _, _, _, _, _, _, sell = FG.ItemInfo(e.id)
         if sell and sell > 0 then GameTooltip:AddDoubleLine("Vendors pay:", FG.FormatMoney(sell)) end
         local vb = D.vendorBuy and D.vendorBuy[e.id]
         if vb then GameTooltip:AddDoubleLine("Vendors sell for:", FG.FormatMoney(vb)) end

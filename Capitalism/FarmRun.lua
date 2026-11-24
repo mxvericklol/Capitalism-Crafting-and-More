@@ -214,6 +214,7 @@ end
 local function Advance()
     local s = state
     s.idx = s.idx + 1
+    if Run.MapRefresh then C_Timer.After(0, Run.MapRefresh) end
     if s.idx > #s.stops then
         s.idx = 1
         s.laps = s.laps + 1
@@ -484,6 +485,7 @@ function Run.Start(route)
     wipe(h.loot.rows)
     h.loot:Hide()
     h:Show()
+    Run.ShowOnMap(route, false)                      -- the loop is on the world map as soon as it is opened on this zone
     -- already there: start at once; otherwise the route assistant's navigation takes the player to the first stop
     local here = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
     local zy = FG.Farm.ZoneYards(route.zone)
@@ -511,6 +513,7 @@ function Run.Stop(silent)
     if not s then return end
     state = nil
     if hud then hud:Hide(); if hud.loot then hud.loot:Hide() end end
+    if Run.ClearMap then Run.ClearMap() end
     FG:NavClear()
     if s.active >= 60 then
         FG.db.farmRuns = FG.db.farmRuns or {}
@@ -523,4 +526,135 @@ function Run.Stop(silent)
         FG:Print(("Route finished: %s in %s, %s made (%s an hour), %d %s."):format(s.route.zoneName, Clock(s.active), Money(s.gold), Money(rate),
             s.harvests, s.route.kind == "skinning" and "skinned" or "harvested"))
     end
+end
+
+---------------------------------------------------------------------------
+-- The route on the world map: the loop as a line, an icon on every spawn (the item the spot gives), the stop you are heading for ringed
+-- in gold. It shows while the world map is on the zone of the route, for a running route and for the preview of the Gather page.
+---------------------------------------------------------------------------
+local MAP = { lines = {}, pins = {}, dots = {} }
+local DOT_TEX = "Interface\\AddOns\\Capitalism\\Modern\\circle.tga"
+local RING_TEX = "Interface\\AddOns\\Capitalism\\Modern\\ring.tga"
+local PALETTE = { { 1, 0.82, 0.25 }, { 0.35, 0.9, 0.5 }, { 0.4, 0.7, 1 }, { 0.95, 0.5, 0.35 }, { 0.8, 0.5, 1 }, { 0.9, 0.9, 0.9 } }
+
+local function MapCanvas()
+    if not WorldMapFrame then return nil end
+    if WorldMapFrame.GetCanvas then return WorldMapFrame:GetCanvas() end
+    return WorldMapFrame.ScrollContainer and WorldMapFrame.ScrollContainer.Child
+end
+
+local function Overlay()
+    if MAP.frame then return MAP.frame end
+    local canvas = MapCanvas()
+    if not canvas then return nil end
+    local f = CreateFrame("Frame", nil, canvas)
+    f:SetAllPoints(canvas)
+    f:SetFrameLevel(canvas:GetFrameLevel() + 40)
+    MAP.frame = f
+    return f
+end
+
+local function HideMap()
+    for _, d in ipairs(MAP.dots) do d:Hide() end
+    for _, l in ipairs(MAP.lines) do l:Hide() end
+    for _, p in ipairs(MAP.pins) do p.icon:Hide(); p.ring:Hide() end
+end
+
+function Run.MapRefresh()
+    local route = MAP.route
+    if not (route and route.order and WorldMapFrame and WorldMapFrame:IsShown()) then HideMap() return end
+    local zy = FG.Farm.ZoneYards(route.zone)
+    local ok, mapId = pcall(WorldMapFrame.GetMapID, WorldMapFrame)
+    if not (zy and ok and mapId == zy.map) then HideMap() return end
+    local f = Overlay()
+    if not f then return end
+    local w, h = f:GetWidth(), f:GetHeight()
+    if not w or w <= 0 then return end
+    local order = route.order
+    local n = #order
+    -- the colour and the icon of a spot: the kind of node that is worth the most there
+    local color, iconOf = {}, {}
+    for i, t in ipairs(route.types) do
+        color[t.name] = PALETTE[(i - 1) % #PALETTE + 1]
+        iconOf[t.name] = t.icon
+    end
+    local current = state and state.route == route and state.idx or (MAP.idx or 0)
+    local dotN = 0
+    for i, s in ipairs(order) do
+        local nxt = order[i % n + 1]
+        -- the loop is drawn as a trail of small dots (a line widget is not drawn on this map)
+        local x1, y1, x2, y2 = s.px / 100 * w, s.py / 100 * h, nxt.px / 100 * w, nxt.py / 100 * h
+        local len = math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
+        local ratio = UIParent:GetEffectiveScale() / math.max(f:GetEffectiveScale(), 0.01)
+        local steps = math.max(1, math.floor(len / (7 * ratio)))
+        for k2 = 0, steps - 1 do
+            if dotN >= 4000 then break end
+            dotN = dotN + 1
+            local d = MAP.dots[dotN]
+            if not d then
+                d = f:CreateTexture(nil, "OVERLAY", nil, 1)
+                d:SetTexture(DOT_TEX)
+                MAP.dots[dotN] = d
+            end
+            local fr = k2 / steps
+            d:SetSize(4 * ratio, 4 * ratio)
+            d:ClearAllPoints()
+            d:SetPoint("CENTER", f, "TOPLEFT", x1 + (x2 - x1) * fr, -(y1 + (y2 - y1) * fr))
+            d:SetVertexColor(1, 0.82, 0.25, 0.9)
+            d:Show()
+        end
+        local pin = MAP.pins[i]
+        if not pin then
+            pin = { icon = f:CreateTexture(nil, "OVERLAY", nil, 2), ring = f:CreateTexture(nil, "OVERLAY", nil, 3) }
+            pin.icon:SetTexCoord(0.1, 0.9, 0.1, 0.9)
+            pin.ring:SetTexture(RING_TEX)
+            MAP.pins[i] = pin
+        end
+        local best, bv
+        for name, c in pairs(s.types) do
+            local v = c
+            if not bv or v > bv then best, bv = name, v end
+        end
+        local size = (i == current) and 20 or 13
+        local col = (best and color[best]) or PALETTE[1]
+        pin.icon:SetSize(size - 3, size - 3)
+        pin.ring:SetSize(size, size)
+        pin.icon:ClearAllPoints(); pin.ring:ClearAllPoints()
+        pin.icon:SetPoint("CENTER", f, "TOPLEFT", s.px / 100 * w, -s.py / 100 * h)
+        pin.ring:SetPoint("CENTER", pin.icon, "CENTER", 0, 0)
+        local ic = best and iconOf[best]
+        pin.icon:SetTexture(ic and FG:ItemIcon(ic) or "Interface\Icons\INV_Misc_QuestionMark")
+        if i == current then pin.ring:SetVertexColor(1, 0.9, 0.3) else pin.ring:SetVertexColor(col[1], col[2], col[3]) end
+        pin.icon:Show(); pin.ring:Show()
+    end
+    for i = dotN + 1, #MAP.dots do MAP.dots[i]:Hide() end
+    if FG.db then FG.db.farmDebugMap = { dots = dotN, stops = n, w = w, h = h, scale = f:GetEffectiveScale(), ui = UIParent:GetEffectiveScale() } end
+    for i = n + 1, #MAP.pins do MAP.pins[i].icon:Hide(); MAP.pins[i].ring:Hide() end
+end
+
+local function HookMap()
+    if MAP.hooked or not WorldMapFrame then return end
+    MAP.hooked = true
+    if WorldMapFrame.HookScript then pcall(WorldMapFrame.HookScript, WorldMapFrame, "OnShow", function() C_Timer.After(0.05, Run.MapRefresh) end) end
+    if hooksecurefunc and WorldMapFrame.OnMapChanged then
+        pcall(hooksecurefunc, WorldMapFrame, "OnMapChanged", function() C_Timer.After(0.05, Run.MapRefresh) end)
+    end
+end
+
+-- put a route on the map (and open the map on its zone when open is true)
+function Run.ShowOnMap(route, open)
+    route = route and FG.Farm.Materialize(route)
+    if not (route and route.order) then return end
+    MAP.route = route
+    HookMap()
+    if open then
+        local zy = FG.Farm.ZoneYards(route.zone)
+        if zy and FG.OpenMap then FG:OpenMap(zy.map) end
+    end
+    C_Timer.After(0.1, Run.MapRefresh)
+end
+
+function Run.ClearMap()
+    MAP.route = nil
+    HideMap()
 end

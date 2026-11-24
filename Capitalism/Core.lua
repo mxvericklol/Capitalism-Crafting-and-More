@@ -370,12 +370,16 @@ end
 -- Crafting / vendor flip maths
 ---------------------------------------------------------------------------
 -- The shipped data already carries each item's vendor sell price; only ask the game for items it lacks.
+function FG.ItemInfo(id)
+    -- this client has C_Item.GetItemInfo (the global GetItemInfo can be missing): the same values, in the same order
+    local f = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+    if f then return f(id) end
+end
+
 function FG:VendorSellPrice(itemId, baked)
     if baked and baked > 0 then return baked end
-    if GetItemInfo then
-        local _, _, _, _, _, _, _, _, _, _, sell = GetItemInfo(itemId)
-        if sell and sell > 0 then return sell end
-    end
+    local _, _, _, _, _, _, _, _, _, _, sell = FG.ItemInfo(itemId)
+    if sell and sell > 0 then return sell end
     return 0
 end
 

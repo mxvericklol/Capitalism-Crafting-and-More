@@ -192,7 +192,8 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
     d.map:SetPoint("TOPRIGHT", d, "TOPRIGHT", -12, -54)
     d.map:SetScript("OnClick", function()
         local r = P.selected
-        if r and FG.ShowZonesOnMap then FG:ShowZonesOnMap({ r.zone }, r.types[1] and r.types[1].name or "Route") end
+        if r and FG.FarmRun and FG.FarmRun.ShowOnMap then FG.FarmRun.ShowOnMap(r, true)
+        elseif r and FG.ShowZonesOnMap then FG:ShowZonesOnMap({ r.zone }, r.types[1] and r.types[1].name or "Route") end
     end)
     d.rebuild = M.Button(d, "Recalculate", 190, 26)
     d.rebuild:SetPoint("TOPRIGHT", d, "TOPRIGHT", -12, -86)
