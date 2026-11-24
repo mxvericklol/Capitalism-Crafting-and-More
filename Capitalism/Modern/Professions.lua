@@ -109,7 +109,8 @@ local function BuildRoute(p)
 
     R.follow = M.Button(p, "Follow route", 140, 30, true)
     R.follow:SetPoint("TOPRIGHT", p, "TOPRIGHT", -50, -18)
-    R.follow.tip = "Shows a small banner at the top of the screen with what to do next: get a tool, learn the recipe (with a waypoint to the trainer), buy materials and craft."
+    R.follow.tipText = "Shows a small banner at the top of the screen with what to do next: get a tool, learn the recipe (with a waypoint to the trainer), buy materials and craft."
+    R.follow.tip = R.follow.tipText
     R.follow:SetScript("OnClick", function()
         local st = P.st
         if FG:RouteActive(st.key) then FG:RouteStop()
@@ -466,6 +467,10 @@ local function BuildRoute(p)
         if not R.toBox.eb:HasFocus() then R.toBox.eb:SetText(tostring(st.to)) end
         R.fromBox:SetBackdropBorderColor(M.RGB("border")); R.toBox:SetBackdropBorderColor(M.RGB("border"))
         R.follow:SetLabel(FG:RouteActive(st.key) and "Stop following" or "Follow route")
+        -- a profession you have not learned has no route to follow (the banner would only say so)
+        local active = FG:RouteActive(st.key)
+        R.follow:SetEnabled(mine ~= nil or active)
+        R.follow.tip = (mine == nil and not active) and "Learn this profession first, then you can follow its route." or R.follow.tipText
         for _, sw in ipairs(R.sw) do sw:Refresh() end
         if plan then
             R.stats[1].value:SetText(Money(plan.total))
@@ -1008,6 +1013,18 @@ ev:SetScript("OnEvent", function()
         if P.st and ((P.st.gather and P.gather) or P.route):IsVisible() then (P.st.gather and P.G or P.R).Update(true) end
     end)
 end)
+
+-- the banner can stop the route (its X button, its menu): the Follow button follows
+for _, fn in ipairs({ "RouteStart", "RouteStop" }) do
+    local orig = FG[fn]
+    if orig then
+        FG[fn] = function(...)
+            local r = orig(...)
+            if P.st and not P.st.gather and P.route and P.route:IsVisible() and P.R then P.R.UpdateHeader() end
+            return r
+        end
+    end
+end
 
 -- the route banner's "open the planner" lands here when the Modern style is in use
 local classicOpen = FG.OpenProfessionPlanner
