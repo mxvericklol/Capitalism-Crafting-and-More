@@ -122,20 +122,32 @@ function FG:QueueCompute()
             else
                 row.nameText, row.icon = self:ColoredItemName(r[4], r[10]), self:ItemIcon(r[4])
             end
+            local rowCost = 0
             for _, g in ipairs(r[11]) do
                 if not need[g[1]] then need[g[1]] = 0; order[#order + 1] = g[1] end
                 need[g[1]] = need[g[1]] + g[2] * crafts
+                local p = self:ReagentPrice(g[1])
+                if p and rowCost then rowCost = rowCost + p * g[2] * crafts else rowCost = nil end
             end
             local ahUnit, tag = self:GetPrice(r[4])
+            local vendorNet = (r[4] and r[4] > 0) and (self:VendorSellPrice(r[4], r[6]) or 0) * row.made or 0
+            local ahNet
             if ahUnit then
                 if self:PriceTrust(r[4], nil) then
-                    out.sell = out.sell + (self:VendorSellPrice(r[4], r[6]) or 0) * row.made       -- not a market price
+                    out.sell = out.sell + vendorNet                                                -- not a market price
+                    row.untrusted = true
                 else
-                    out.sell = out.sell + ahUnit * row.made * (1 - self.AH_CUT)
+                    ahNet = ahUnit * row.made * (1 - self.AH_CUT)
+                    out.sell = out.sell + ahNet
                 end
                 if tag == "snap" then out.snap = true end
             end
-            out.entries[#out.entries + 1] = row
+            -- what this craft is worth: the Auction House or the vendor, whichever pays more
+            row.cost, row.ahNet, row.vendorNet = rowCost, ahNet, vendorNet
+            if ahNet and ahNet >= vendorNet then row.revenue, row.via = ahNet, "AH"
+            elseif vendorNet > 0 then row.revenue, row.via = vendorNet, "vendor" end
+            row.profit = (rowCost and row.revenue) and (row.revenue - rowCost) or nil
+            out.best = (out.best or 0) + (row.revenue or 0)            out.entries[#out.entries + 1] = row
         end
     end
     for _, id in ipairs(order) do
@@ -155,6 +167,8 @@ function FG:QueueCompute()
     end
     table.sort(out.mats, function(a, b) return (a.total or 0) > (b.total or 0) end)
     out.profit = (out.missing == 0 and out.sell > 0) and (out.sell - out.cost) or nil
+    out.best = out.best or 0
+    out.bestProfit = (out.missing == 0 and out.best > 0) and (out.best - out.cost) or nil
     return out
 end
 
@@ -162,6 +176,7 @@ end
 -- Display
 ---------------------------------------------------------------------------
 function FG:CalcQueueUpdate()
+    if self.M and self.M.QueueRefresh then self.M.QueueRefresh() end      -- the Modern Craft Queue page shows the same queue
     local P = self.calcUI
     local Q = P and P.queue
     if not Q or not Q:IsShown() then return end

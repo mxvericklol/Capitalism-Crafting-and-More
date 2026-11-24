@@ -46,4 +46,5 @@ Modern\Theme.lua
 Modern\Window.lua
 Modern\Professions.lua
 Modern\Economy.lua
+Modern\CraftQueue.lua
 Modern\Setup.lua

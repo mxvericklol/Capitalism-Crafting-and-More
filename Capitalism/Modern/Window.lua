@@ -246,7 +246,7 @@ M.AddPage("home", "Home", ICON.home, function(p)
     local tiles = {
         { "professions", "Professions", ICON.gather, "Plan the cheapest way to level any profession, step by step." },
         { "economy", "Economy", ICON.gold, "Prices, profits and recipe costs: gathering, crafting, vendor flips and every item." },
-        { "shop", "Shopping", ICON.cart, "Everything to buy for your route, in one list." },
+        { "queue", "Craft Queue", ICON.cart, "Line up crafts, see everything to buy for them and what they earn." },
     }
     for i, t in ipairs(tiles) do
         local b = CreateFrame("Button", nil, p, BackdropTemplateMixin and "BackdropTemplate" or nil)
@@ -291,7 +291,6 @@ local function Staged(key, label, icon, title, sub)
         return {}
     end)
 end
-Staged("shop", "Shopping", ICON.cart, "Shopping list", "Everything to buy for your route, in one place.")
 Staged("gather", "Gather", ICON.gather, "Gather", "Where to farm, what it is worth.")
 Staged("profit", "Profit", ICON.profit, "Profit", "What sells, and what it is worth.")
 Staged("train", "Trainers", ICON.train, "Trainers", "Nearest trainers and the way there.")

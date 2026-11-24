@@ -348,6 +348,16 @@ function FG:ShowRowMenu(owner, e)
     if not e then return end
     if e.r and e.r[11] then
         local r = e.r
+        local M = self.M
+        if M and M.frame and M.frame:IsShown() and M.pages and M.pages.queue then
+            -- in the Modern window the queue is the Craft Queue page
+            self:ShowMenu(owner, D.names[r[4]] or "Recipe", {
+                { text = "Add to Craft Queue and open it", func = function() FG:QueueAdd(r, 1); M.Show("queue") end },
+                { text = "Add to Craft Queue", func = function() FG:QueueAdd(r, 1) end },
+                { text = "Show Recipe Location", func = function() FG:ShowRecipeLocation(r) end },
+            })
+            return
+        end
         self:ShowMenu(owner, D.names[r[4]] or "Recipe", {
             { text = "Go to Calculator", func = function() FG:GoToCalculator(r) end },
             { text = "Add to craft queue", func = function() FG:QueueAdd(r, 1) end },

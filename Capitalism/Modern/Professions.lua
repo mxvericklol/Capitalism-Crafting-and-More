@@ -432,7 +432,7 @@ local function BuildRoute(p)
         local plan, step = P.plan, P.plan and P.plan.steps[P.st.sel]
         if step and not step.gap then
             FG:LevelAddToQueue(plan, step)
-            FG:Print(("Queued %d x %s. The combined shopping list is in Classic > Calculator > Queue."):format(step.crafts, step.rec.name))
+            FG:Print(("Queued %d x %s. The combined materials list is on the Craft Queue page."):format(step.crafts, step.rec.name))
         end
     end)
     d.goTrainer = M.Button(d, "Go to trainer", 130, 24, true)
@@ -447,7 +447,7 @@ local function BuildRoute(p)
     d.addAll:SetScript("OnClick", function()
         if P.plan then
             local n = FG:LevelAddToQueue(P.plan, nil)
-            FG:Print(("Queued %d steps. The combined shopping list is in Classic > Calculator > Queue."):format(n))
+            FG:Print(("Queued %d steps. The combined materials list is on the Craft Queue page."):format(n))
         end
     end)
 
