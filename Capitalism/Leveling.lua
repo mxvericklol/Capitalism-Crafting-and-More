@@ -711,6 +711,30 @@ local RACE_START = { Human = 12, Dwarf = 1, Gnome = 1, NightElf = 141, Orc = 14,
                     Skyborne = 16593 }          -- Skyborne: neutral, starts on Zephras Isle
 FG.ZoneFactionTable = ZONE_FACTION
 
+-- the level range of a zone { lowest, highest } (area ids): a zone that is too high for the skill you have is not chosen while a
+-- lower one has the same node. The comfortable zone level for a skill is about skill / 4 (skill 125: level 31, 225: level 56).
+-- Zones not listed are not judged.
+local ZONE_LEVEL = {
+    [12] = { 1, 10 }, [1] = { 1, 10 }, [141] = { 1, 10 }, [14] = { 1, 10 }, [215] = { 1, 10 }, [85] = { 1, 10 },
+    [40] = { 10, 20 }, [38] = { 10, 20 }, [148] = { 10, 20 }, [130] = { 10, 20 }, [17] = { 10, 25 }, [44] = { 15, 25 },
+    [10] = { 18, 30 }, [11] = { 20, 30 }, [331] = { 18, 30 }, [406] = { 15, 27 }, [267] = { 20, 30 }, [400] = { 25, 35 },
+    [45] = { 30, 40 }, [405] = { 30, 40 }, [33] = { 30, 45 }, [3] = { 35, 45 }, [8] = { 35, 45 }, [15] = { 35, 45 },
+    [16591] = { 40, 50 },                                              -- Riverglades
+    [357] = { 40, 50 }, [440] = { 40, 50 }, [47] = { 40, 50 }, [51] = { 43, 50 }, [4] = { 45, 55 }, [16] = { 45, 55 },
+    [490] = { 48, 55 }, [361] = { 48, 55 }, [46] = { 50, 58 }, [28] = { 51, 58 }, [139] = { 53, 60 }, [618] = { 53, 60 },
+    [1377] = { 55, 60 },
+}
+local function ZonePenalty(zones, skill)
+    local comfy = skill / 4
+    local best
+    for _, z in ipairs(zones) do
+        local zl = ZONE_LEVEL[z]
+        local pen = zl and math.max(0, zl[1] - comfy) or 0
+        if not best or pen < best then best = pen end
+    end
+    return best or 0
+end
+
 -- races and their faction, for trying the routes of another race (/cap simall); the real race and faction are used otherwise
 local RACE_FACTION = { Human = 1, Dwarf = 1, Gnome = 1, NightElf = 1, Orc = 2, Troll = 2, Tauren = 2, Scourge = 2, Undead = 2,
                        SkyborneAlliance = 1, SkyborneHorde = 2 }      -- (a Skyborne player picks a faction; these two are for /cap simall)
@@ -922,7 +946,7 @@ end
 -- the plan from skill `from` up to `to`: { steps = { gather and train steps }, from, to, nodes, value, fees }
 -- the zones of a step, nearest first: the race's start zone, then your own faction's zones on the start zone's continent, then the
 -- rest of that continent, then your faction's zones elsewhere, then the rest (stable: the original order breaks ties)
-local function StartFirst(self, zones, startZone)
+local function StartFirst(self, zones, startZone, skill)
     if not startZone then return zones end
     local f = self:EffectiveFaction()
     local mine = f and ((f == 1) and "A" or "H") or nil
@@ -937,9 +961,14 @@ local function StartFirst(self, zones, startZone)
         elseif same then score = 2
         elseif owner and owner == mine then score = 3
         else score = 4 end
-        scored[#scored + 1] = { z, score, i }
+        local zl = ZONE_LEVEL[z]
+        scored[#scored + 1] = { z, score, i, (zl and skill) and math.max(0, zl[1] - skill / 4) or 0 }
     end
-    table.sort(scored, function(a, b) if a[2] ~= b[2] then return a[2] < b[2] end return a[3] < b[3] end)
+    table.sort(scored, function(a, b)
+        if a[2] ~= b[2] then return a[2] < b[2] end
+        if a[4] ~= b[4] then return a[4] < b[4] end
+        return a[3] < b[3]
+    end)
     local out = {}
     for _, e in ipairs(scored) do out[#out + 1] = e[1] end
     return out
@@ -1016,6 +1045,9 @@ function FG:GatherPlan(key, from, to, opts)
                         end
                     end
                 end
+                -- a zone far above the level that goes with this skill is a poor place to gather (Riverglades, level 40, at skill 125)
+                local zpen = ZonePenalty(n.usableZones, s)
+                if zpen > 0 and not n.generic then key2 = key2 * (1 + zpen * 0.15) end
                 -- early on, stay with beasts a new character can kill: the "comfortable" level grows with the skill
                 if k.mobs and n.lvl and s < 100 then
                     local comfy = 5 + s / 5
@@ -1042,7 +1074,7 @@ function FG:GatherPlan(key, from, to, opts)
                 cur.s1 = s + 1
                 cur.expected = cur.expected + 1 / bestCh
             else
-                cur = { node = best, s0 = s, s1 = s + 1, expected = 1 / bestCh, zones = StartFirst(self, best.usableZones, startZone) }
+                cur = { node = best, s0 = s, s1 = s + 1, expected = 1 / bestCh, zones = StartFirst(self, best.usableZones, startZone, s) }
                 steps[#steps + 1] = cur
             end
         else
