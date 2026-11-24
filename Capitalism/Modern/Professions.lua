@@ -125,7 +125,8 @@ local function MatLines()
         for _, stp in ipairs(plan.steps) do
             for _, t in ipairs(stp.tools or {}) do if t.id == m.id and t.crafted then crafted = true end end
         end
-        out[#out + 1] = { id = m.id, need = m.qty, have = have, buy = buy, price = price, total = price and price * buy or nil, crafted = crafted }
+        out[#out + 1] = { id = m.id, need = m.qty, have = have, buy = buy, price = price, total = price and price * buy or nil, crafted = crafted,
+                          tag = select(2, FG:ReagentPrice(m.id)), ah = FG:GetPrice(m.id), vendor = D.vendorBuy and D.vendorBuy[m.id] }
     end
     table.sort(out, function(a, b) return (a.total or 0) > (b.total or 0) end)
     return out
@@ -289,12 +290,14 @@ local function BuildRoute(p)
         r.isSel = sel
         r:SetBackdropColor(M.RGB(sel and "panel2" or "panel"))
         r:SetBackdropBorderColor(M.RGB(sel and "gold" or "border"))
+        r.name:ClearAllPoints()
+        if e.tool then r.name:SetPoint("LEFT", r.icon, "RIGHT", 8, 0) else r.name:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 8, -1) end
         if e.tool then
             local t = e.tool
             r.icon:SetIcon(t.id and FG:ItemIcon(t.id) or "Interface\\Icons\\INV_Hammer_20")
             r.name:SetText((t.crafted and "Make " or "Get ") .. ((t.id and FG:ItemName(t.id)) or t.name or "a tool"))
             r.name:SetTextColor(M.RGB("blue"))
-            r.sub:SetText(t.crafted and (t.how or "Make it yourself") or "Auction House or a vendor")
+            r.sub:SetText("")
             r.count:SetText(t.price and Money(t.price) or "|cff888888?|r")
             r.dot:SetColorTexture(M.RGB("blue"))
         elseif e.learn then
@@ -525,7 +528,7 @@ local function BuildRoute(p)
                 local price, tag = FG:ReagentPrice(m.id)
                 local buy = math.max(m.qty - have, 0)
                 lines[#lines + 1] = { id = m.id, need = m.qty, have = have, buy = buy, price = price, tag = tag,
-                                      total = price and price * buy or nil }
+                                      total = price and price * buy or nil, ah = FG:GetPrice(m.id), vendor = D.vendorBuy and D.vendorBuy[m.id] }
             end
         else
             lines = learnMode and {} or MatLines()
@@ -543,8 +546,15 @@ local function BuildRoute(p)
                 row.need:SetText(tostring(l.need))
                 row.have:SetText((l.have >= l.need and "|cff55dd77" or "|cffffffff") .. l.have .. "|r")
                 row.cost:SetText(l.total and Money(l.total) or "|cff888888?|r")
-                row.btn:SetLabel(l.crafted and "Make" or (l.tag == "vendor" and "Vendor" or "Buy"))
-                row.btn:SetEnabled(l.buy > 0 and not l.crafted and l.tag ~= "vendor")
+                -- a vendor item can still be bought on the Auction House (a trip to the vendor is a bother when it is about as cheap there)
+                local ahOk = l.ah ~= nil
+                row.btn:SetLabel(l.crafted and "Make" or ((l.tag == "vendor" and not ahOk) and "Vendor" or "Buy"))
+                row.btn:SetEnabled(l.buy > 0 and not l.crafted and (l.tag ~= "vendor" or ahOk))
+                if l.vendor then
+                    row.btn.tip = ("Vendor: %s each%s"):format(Money(l.vendor), ahOk and ("  |  Auction House: " .. Money(l.ah) .. " each. Buy opens it there.") or ". Only a vendor sells it.")
+                else
+                    row.btn.tip = "Opens this item in the Auction House with the quantity set. Nothing is bought until you click Buy there."
+                end
                 row:Show()
             else
                 row.line = nil
