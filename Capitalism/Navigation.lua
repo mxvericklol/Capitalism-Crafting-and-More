@@ -154,6 +154,35 @@ function FG:NavSet(dest)
     if self.NavChanged then self:NavChanged() end
 end
 
+-- Where the arrow points on a walk inside one zone: the next waypoint of the cheapest way over the ground (Terrain.lua: the zone map's
+-- mountains and roads, and what players walked), not straight at the destination. Returns yards east and south of you, or nil (then the
+-- arrow points straight).
+function FG:NavWaypoint(dest)
+    if not (dest and dest.map and dest.x and FG.Terrain and C_Map and C_Map.GetPlayerMapPosition and C_Map.GetBestMapForUnit) then return nil end
+    local pmap = C_Map.GetBestMapForUnit("player")
+    if pmap ~= dest.map then nav.path = nil return nil end
+    local f = FG.Terrain.FieldForMap(dest.map)
+    if not (f and f.prior) then return nil end
+    local key = dest.map .. ":" .. dest.x .. ":" .. dest.y
+    local now = GetTime()
+    if nav.pathKey ~= key or not nav.path or now - (nav.pathAt or 0) > 6 then
+        local pos = C_Map.GetPlayerMapPosition(pmap, "player")
+        if not pos then return nil end
+        local px, py = pos:GetXY()
+        local ok, pts = pcall(FG.Terrain.FindPath, f, px, py, dest.x / 100, dest.y / 100)
+        nav.path, nav.pathI, nav.pathKey, nav.pathAt = (ok and pts) or nil, 1, key, now
+    end
+    local pts = nav.path
+    if not pts then return nil end
+    while pts[nav.pathI] do
+        local wp = pts[nav.pathI]
+        local e, s = FG:NavRelative({ map = dest.map, x = wp[1] * 100, y = wp[2] * 100 })
+        if not e then return nil end
+        if math.sqrt(e * e + s * s) < 16 and nav.pathI < #pts then nav.pathI = nav.pathI + 1 else return e, s end
+    end
+    return nil
+end
+
 function FG:NavClear()
     local had = nav.dest ~= nil
     nav.dest, nav.arrived, nav.arrivedAt, nav.legs, nav.wpKey, nav.planAt = nil, false, nil, nil, nil, nil

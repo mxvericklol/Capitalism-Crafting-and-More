@@ -958,7 +958,11 @@ local function BuildGather(p)
             for i, z in ipairs(step.zones or n.zones) do
                 local sp = FG.Data.nodeSpawns and FG.Data.nodeSpawns[n.name] and FG.Data.nodeSpawns[n.name][z]
                 local spots = sp and #sp >= 5 and ((#sp - 1) / 2) or nil
-                items[#items + 1] = { text = FG:ZoneName(z) .. (spots and ("  |cff8b93a0" .. spots .. " spots in the loop|r") or ""),
+                -- the exact spawn points of the zone (the route walks the best of them) when we have them
+                local exact = FG.Data.farmNodes and FG.Data.farmNodes[n.name] and FG.Data.farmNodes[n.name][z]
+                exact = exact or (FG.Data.farmMobs and FG.Data.farmMobs[n.name] and FG.Data.farmMobs[n.name][z])
+                if exact and #exact >= 6 then spots = #exact end
+                items[#items + 1] = { text = FG:ZoneName(z) .. (spots and ("  |cff8b93a0" .. spots .. " spawn points|r") or ""),
                     go = function() FG:ShowZonesOnMap({ z }, n.name) end }
             end
             Rows(items)

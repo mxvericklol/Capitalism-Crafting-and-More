@@ -573,3 +573,17 @@ function T.FindPath(f, x1, y1, x2, y2)
     local straight = math.sqrt((tx - sx) ^ 2 + (ty - sy) ^ 2)
     return pts, g[goal] / math.max(straight, 1)
 end
+
+-- the cost field of the zone that is on a map (the other way round from T.Field(zone id)): zones with a map reading, found by name
+local zoneOfMap
+function T.FieldForMap(map)
+    if not zoneOfMap then
+        zoneOfMap = {}
+        for zone in pairs(D.terrainPrior or {}) do
+            local m = FG.MapIDForZone and FG:MapIDForZone(zone)
+            if m then zoneOfMap[m] = zone end
+        end
+    end
+    local zone = zoneOfMap[map]
+    return zone and T.Field(zone) or nil
+end

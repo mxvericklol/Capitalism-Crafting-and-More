@@ -142,16 +142,35 @@ function FG:GatherRouteTasks(r)
         local here = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
         for _, z in ipairs(first.zones or n.zones) do
             local sp = D.nodeSpawns and D.nodeSpawns[n.name] and D.nodeSpawns[n.name][z]
-            if sp and #sp >= 5 then
-                if not pts or (here and self:MapIDForZone(z) == here) then loopZone, pts = z, sp end
+            local exact = self.Farm and self.Farm.HasPoints(n.name, z)
+            if exact or (sp and #sp >= 5) then
+                if not pts or (here and self:MapIDForZone(z) == here) then loopZone, pts = z, sp or { 0 } end
                 if here and self:MapIDForZone(z) == here then break end
             end
         end
         local loopMap = loopZone and self:MapIDForZone(loopZone)
         if pts and loopMap then
-            local spots = (#pts - 1) / 2
             local loopKey = r.prof .. ":" .. n.name .. ":" .. loopZone
-            if r.loopKey ~= loopKey then r.loopKey, r.loopIdx = loopKey, 1 end
+            if r.loopKey ~= loopKey then
+                r.loopKey, r.loopIdx, r.loopPts = loopKey, 1, nil
+                -- The loop comes from the exact spawn points, with the ground costs, the nodes on the way that still give skill-ups, and a
+                -- start next to where you arrive (the same work as the gold routes). It is made once for a step and kept, so the spots
+                -- keep their order while you walk. The hot spots of Data_Spawns.lua are the fallback.
+                if self.Farm and self.Farm.HasPoints(n.name, loopZone) then
+                    local ok, stops = pcall(self.Farm.LevelLoop, r.prof, loopZone, n.name, rank or 1)
+                    if ok and stops and #stops >= 3 then
+                        if self.FarmRun and self.FarmRun.RotateStops then stops = self.FarmRun.RotateStops(loopZone, stops) end
+                        local flat = { #stops }
+                        for _, st in ipairs(stops) do flat[#flat + 1] = st.px; flat[#flat + 1] = st.py end
+                        r.loopPts = flat
+                    end
+                end
+            end
+            if type(r.loopPts) == "table" then pts = r.loopPts end
+            if not pts or #pts < 5 then pts = nil end
+        end
+        if pts and loopMap then
+            local spots = (#pts - 1) / 2
             local idx = math.min(math.max(r.loopIdx or 1, 1), spots)
             local zname = self:ZoneName(loopZone)
             local dest = { map = loopMap, x = pts[2 * idx], y = pts[2 * idx + 1], zone = zname,
@@ -772,8 +791,13 @@ function FG:NavUpdate()
     n.then_:SetText(nextLeg and ("|cff8a8a8aThen: " .. nextLeg.text .. "|r") or "")
     -- the arrow, and the game's waypoint on the start of this leg
     local facing = GetPlayerFacing and GetPlayerFacing()
+    local ae, as = east, south
+    if east and leg.kind == "walk" and leg.target.kind == "dest" and yards and yards > 40 then
+        local we, ws = self:NavWaypoint(dest)           -- round the mountains, along the roads
+        if we then ae, as = we, ws end
+    end
     if east and facing and (not yards or yards >= 10) then
-        local turn = self.NavTurn(east, south, facing)
+        local turn = self.NavTurn(ae, as, facing)
         n.arrow:SetRotation(-turn)
         n.arrow:SetVertexColor(self.NavColor(turn))
     end

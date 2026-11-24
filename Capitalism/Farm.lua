@@ -925,3 +925,43 @@ function Farm.Materialize(r)
     r.order = made.order
     return r
 end
+
+---------------------------------------------------------------------------
+-- Loops for the leveling routes (Professions): the same exact spawn points, ground costs, pass-by pickups and pruning as the gold routes,
+-- but what a stop is worth is the chance that gathering there raises your skill (orange 100 percent, yellow less, gray none), not gold.
+-- A node of another kind next to the way that still gives skill-ups is picked up on the way. Returns the stops in loop order, or nil.
+---------------------------------------------------------------------------
+function Farm.HasPoints(name, zone)
+    local a = D.farmNodes and D.farmNodes[name]
+    local b = D.farmMobs and D.farmMobs[name]
+    local pts = (a and a[zone]) or (b and b[zone])
+    return pts and #pts >= 6 or false
+end
+
+function Farm.LevelLoop(kind, zone, mainName, skill)
+    if not ZoneYards(zone) then return nil end
+    local level = (UnitLevel and UnitLevel("player")) or 1
+    local mount = Farm.MountSpeed(level)
+    local main, rest = nil, {}
+    for _, t in ipairs(Farm.Targets(kind)) do
+        if t.points[zone] then
+            local chance = FG.GatherChance({ req = t.req }, skill)
+            local c = {}
+            for k2, v in pairs(t) do c[k2] = v end
+            c.value = math.max(chance, t.name == mainName and 0.2 or 0)
+            if t.mob then c.work = Farm.KillSeconds(t.level, level, t.hp) + Farm.SKIN_TIME + Farm.PULL_TIME
+            else c.work = t.handle end                                              -- one tap: a node gives a single skill point
+            c.respawn = Farm.RESPAWN[kind]
+            if t.name == mainName then main = c elseif c.value > 0 then rest[#rest + 1] = c end
+        end
+    end
+    if not main then return nil end
+    table.sort(rest, function(a, b) if a.value ~= b.value then return a.value > b.value end return a.name < b.name end)
+    local stops = MakeStops(zone, { main })
+    if not stops or #stops < 3 then return nil end
+    local restStops = #rest > 0 and MakeStops(zone, rest) or nil
+    local order = Tour(stops)
+    order = Prune(order, mount, main.respawn)
+    order = Absorb(order, restStops, mount, main.respawn)
+    return order
+end

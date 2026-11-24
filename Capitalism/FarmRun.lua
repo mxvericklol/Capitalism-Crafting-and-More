@@ -769,3 +769,9 @@ function Run.ClearMap()
     MAP.route = nil
     HideMap()
 end
+
+-- the stops of a loop in the order to walk them for someone who arrives from elsewhere (used by the leveling routes too)
+function Run.RotateStops(zone, order)
+    local ok, out = pcall(Rotate, { zone = zone, zoneName = FG:ZoneName(zone), order = order })
+    return (ok and out) or order
+end
