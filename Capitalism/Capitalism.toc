@@ -42,4 +42,5 @@ Source.lua
 UI.lua
 Modern\Theme.lua
 Modern\Window.lua
+Modern\Professions.lua
 Modern\Setup.lua

@@ -1,0 +1,674 @@
+-- Capitalism!: Modern GUI - Professions: every profession on one page (learned or not), and for each one the cheapest level-up route.
+-- It uses the same planner as the Classic Professions tab (Leveling.lua) and the same route banner (Banner.lua); only the screens differ.
+local ADDON, FG = ...
+local M = FG.M
+local D = FG.Data
+
+local ICONS = {
+    alchemy = "Interface\\Icons\\Trade_Alchemy", blacksmithing = "Interface\\Icons\\Trade_BlackSmithing",
+    cooking = "Interface\\Icons\\INV_Misc_Food_15", enchanting = "Interface\\Icons\\Trade_Engraving",
+    engineering = "Interface\\Icons\\Trade_Engineering", ["first-aid"] = "Interface\\Icons\\Spell_Holy_SealOfSalvation",
+    leatherworking = "Interface\\Icons\\Trade_LeatherWorking", mining = "Interface\\Icons\\Trade_Mining",
+    tailoring = "Interface\\Icons\\Trade_Tailoring",
+}
+local STEP_COLOR = { orange = { 1, 0.54, 0.19 }, yellow = { 1, 0.88, 0.25 }, green = { 0.25, 0.85, 0.3 }, gray = { 0.5, 0.5, 0.5 } }
+local COLOR_TEXT = { orange = "|cffff8a30", yellow = "|cffffe040", green = "|cff40e040", gray = "|cff9a9a9a" }
+local MAT_ROWS = 4
+
+local function Money(c)
+    if c == nil then return "|cff888888?|r" end
+    return FG.FormatMoney(math.floor(c + 0.5))
+end
+
+-- the signed result of a cost and what it sells for: green with a plus when it gains, red with a minus when it loses
+local function Signed(cost, back)
+    local net = cost - back
+    local c = math.floor(math.abs(net) + 0.5)
+    local g, s, k = math.floor(c / 10000), math.floor(c / 100) % 100, c % 100
+    local txt = (g > 0 and (g .. "g ") or "") .. ((g > 0 or s > 0) and (s .. "s ") or "") .. k .. "c"
+    if net > 0 then return "|cffff5555-" .. txt .. "|r" end
+    return "|cff55dd77+" .. txt .. "|r"
+end
+
+local function ItemCount(id)
+    if C_Item and C_Item.GetItemCount then
+        local ok, n = pcall(C_Item.GetItemCount, id, true)
+        if ok and n then return n end
+    end
+    return 0
+end
+
+local function Opts(db) return { vendor = db.vendor, drops = db.drops, ah = db.ah } end
+
+local P = { costs = {} }           -- state of the page
+local function Cfg()
+    FG.db.mprof = FG.db.mprof or { vendor = false, drops = false, ah = false }
+    return FG.db.mprof
+end
+
+---------------------------------------------------------------------------
+-- The route view
+---------------------------------------------------------------------------
+local function Compute()
+    local st = P.st
+    local cfg = Cfg()
+    local ok, plan = pcall(FG.LevelPlan, FG, st.key, st.from, st.to, Opts(cfg))
+    if not ok then geterrorhandler()(plan); plan = nil end
+    P.plan = plan
+    if plan then
+        local sel = st.sel
+        if not (sel and plan.steps[sel] and not plan.steps[sel].gap) then
+            st.sel = nil
+            for i, step in ipairs(plan.steps) do if not step.gap then st.sel = i break end end
+        end
+    end
+end
+
+local function MatLines()
+    local plan, st = P.plan, P.st
+    if not plan then return {} end
+    local step = (not st.whole) and plan.steps[st.sel] or nil
+    if not st.whole and not step then return {} end
+    local out = {}
+    for _, m in ipairs(FG:LevelMaterials(plan, step)) do
+        local have = ItemCount(m.id)
+        local price = FG:ReagentPrice(m.id)
+        local buy = math.max(m.qty - have, 0)
+        out[#out + 1] = { id = m.id, need = m.qty, have = have, buy = buy, price = price, total = price and price * buy or nil }
+    end
+    table.sort(out, function(a, b) return (a.total or 0) > (b.total or 0) end)
+    return out
+end
+
+local function StepIcon(rec)
+    return (rec.product and rec.product > 0) and FG:ItemIcon(rec.product)
+        or FG:ItemIcon(rec.reagents[1] and rec.reagents[1][1] or 0)
+end
+
+local function BuildRoute(p)
+    local R = {}
+    local W = 766
+    local function Label(txt, size, color, x, y, anchor)
+        local t = M.Text(p, size, color)
+        t:SetPoint("TOPLEFT", p, "TOPLEFT", x, y)
+        t:SetText(txt)
+        return t
+    end
+
+    R.back = M.Button(p, "<  All professions", 130, 26)
+    R.back:SetPoint("TOPLEFT", 28, -20)
+    R.back:SetScript("OnClick", function() P.ShowOverview() end)
+
+    R.follow = M.Button(p, "Follow route", 140, 30, true)
+    R.follow:SetPoint("TOPRIGHT", p, "TOPRIGHT", -50, -18)
+    R.follow.tip = "Shows a small banner at the top of the screen with what to do next: get a tool, learn the recipe (with a waypoint to the trainer), buy materials and craft."
+    R.follow:SetScript("OnClick", function()
+        local st = P.st
+        if FG:RouteActive(st.key) then FG:RouteStop()
+        else FG:RouteStart(st.key, (P.plan and P.plan.to) or st.to or 300, Opts(Cfg())) end
+        R.Refresh()
+    end)
+
+    R.icon = M.IconBox(p, 46, nil, "gold")
+    R.icon:SetPoint("TOPLEFT", 28, -58)
+    R.title = M.Text(p, 22, "text")
+    R.title:SetPoint("TOPLEFT", R.icon, "TOPRIGHT", 14, -2)
+    R.sub = M.Text(p, 12, "mute")
+    R.sub:SetPoint("TOPLEFT", R.title, "BOTTOMLEFT", 0, -5)
+
+    -- from / to boxes
+    local function NumBox(x, which)
+        local box = M.Panel(p, "track", "border")
+        box:SetSize(52, 26)
+        box:SetPoint("TOPRIGHT", p, "TOPRIGHT", x, -64)
+        local eb = CreateFrame("EditBox", nil, box)
+        eb:SetPoint("TOPLEFT", 6, -2); eb:SetPoint("BOTTOMRIGHT", -6, 2)
+        eb:SetFont(M.FONT, 13, "")
+        eb:SetTextColor(M.RGB("text"))
+        eb:SetJustifyH("CENTER")
+        eb:SetAutoFocus(false)
+        eb:SetNumeric(true)
+        eb:SetMaxLetters(3)
+        local function Apply()
+            local st = P.st
+            if not st then return end
+            local v = tonumber(eb:GetText())
+            local f0, t0 = st.from, st.to
+            if v then
+                if which == "from" then st.from = math.max(1, math.min(299, v)); if st.to <= st.from then st.to = math.min(300, st.from + 1) end
+                else st.to = math.max(st.from + 1, math.min(300, v)) end
+            end
+            eb:ClearFocus()
+            if st.from ~= f0 or st.to ~= t0 then st.sel = nil; R.Update() else R.UpdateHeader() end
+        end
+        eb:SetScript("OnEnterPressed", Apply)
+        eb:SetScript("OnEditFocusLost", function() Apply() end)
+        eb:SetScript("OnEscapePressed", function(s) s:ClearFocus() end)
+        eb:SetScript("OnEditFocusGained", function(s) box:SetBackdropBorderColor(M.RGB("gold")); s:HighlightText() end)
+        box.eb = eb
+        return box
+    end
+    R.toBox = NumBox(-50, "to")
+    local toL = M.Text(p, 12, "mute", "RIGHT")
+    toL:SetPoint("RIGHT", R.toBox, "LEFT", -6, 0)
+    toL:SetText("to")
+    R.fromBox = NumBox(-50 - 52 - 6 - 14 - 12, "from")
+    local fromL = M.Text(p, 12, "mute", "RIGHT")
+    fromL:SetPoint("RIGHT", R.fromBox, "LEFT", -6, 0)
+    fromL:SetText("Skill")
+
+    -- options
+    local function Opt(x, label, key, tip)
+        local sw = M.Switch(p, function() return Cfg()[key] end, function(v)
+            Cfg()[key] = v
+            P.st.sel = nil
+            R.Update()
+        end)
+        sw:SetPoint("TOPLEFT", p, "TOPLEFT", x, -118)
+        local l = M.Text(p, 12, "text")
+        l:SetPoint("LEFT", sw, "RIGHT", 8, 0)
+        l:SetText(label)
+        local hit = CreateFrame("Frame", nil, p)
+        hit:SetPoint("TOPLEFT", sw, "TOPLEFT"); hit:SetPoint("BOTTOMRIGHT", l, "BOTTOMRIGHT")
+        hit:SetScript("OnEnter", function(s) GameTooltip:SetOwner(s, "ANCHOR_BOTTOM"); GameTooltip:AddLine(tip, 1, 1, 1, true); GameTooltip:Show() end)
+        hit:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        return sw
+    end
+    R.sw = {
+        Opt(28, "Vendor recipes", "vendor", "Also use recipes whose pattern a vendor sells (you must buy and learn them). Trainer recipes are always used."),
+        Opt(190, "Drop recipes", "drops", "Also use recipes that drop or come from quests. Only turn this on if you already know them."),
+        Opt(340, "Auction Sell", "ah", "Also value what you craft at its Auction House price when choosing recipes. Only as many units as the market takes in about a week count at that price. Never costs more than the normal route after selling."),
+    }
+
+    -- stat tiles
+    R.stats = {}
+    local defs = { { "Materials", "INV_Misc_Coin_01" }, { "Crafts", "INV_Hammer_20" }, { "Crafting time", "INV_Misc_PocketWatch_01" }, { "After selling", "INV_Misc_Coin_17" } }
+    local tw = (W - 3 * 12) / 4
+    for i, d in ipairs(defs) do
+        local t = M.Panel(p, "panel", "border")
+        t:SetSize(tw, 58)
+        t:SetPoint("TOPLEFT", p, "TOPLEFT", 28 + (i - 1) * (tw + 12), -150)
+        local ic = M.IconBox(t, 34, "Interface\\Icons\\" .. d[2], "border")
+        ic:SetPoint("LEFT", 10, 0)
+        t.label = M.Text(t, 10, "mute")
+        t.label:SetPoint("TOPLEFT", ic, "TOPRIGHT", 10, 0)
+        t.label:SetText(d[1]:upper())
+        t.value = M.Text(t, 15, "text")
+        t.value:SetPoint("BOTTOMLEFT", ic, "BOTTOMRIGHT", 10, 0)
+        R.stats[i] = t
+    end
+
+    -- the route strip: one coloured piece per step, as wide as the skill points it covers
+    Label("YOUR ROUTE", 10, "mute", 28, -218)
+    R.strip = M.Panel(p, "track", "border")
+    R.strip:SetSize(W, 16)
+    R.strip:SetPoint("TOPLEFT", p, "TOPLEFT", 28, -232)
+    R.segs = {}
+
+    -- body: steps on the left, the selected step on the right
+    R.list = M.List(p, 330, 296, 42, function(list, i)
+        local r = CreateFrame("Button", nil, list, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        r:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+        r.icon = M.IconBox(r, 30, nil, "border")
+        r.icon:SetPoint("LEFT", 6, 0)
+        r.name = M.Text(r, 12, "text")
+        r.name:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 8, -1)
+        r.name:SetWidth(190)
+        r.sub = M.Text(r, 10, "mute")
+        r.sub:SetPoint("BOTTOMLEFT", r.icon, "BOTTOMRIGHT", 8, 1)
+        r.count = M.Text(r, 12, "gold", "RIGHT")
+        r.count:SetPoint("RIGHT", -8, 0)
+        r.dot = r:CreateTexture(nil, "OVERLAY")
+        r.dot:SetSize(3, 30)
+        r.dot:SetPoint("LEFT", r, "LEFT", 0, 0)
+        r:SetScript("OnClick", function(s) P.st.sel = s.index; P.st.whole = false; R.Update(true) end)
+        r:SetScript("OnEnter", function(s) if P.st.sel ~= s.index then s:SetBackdropBorderColor(M.RGB("mute")) end end)
+        r:SetScript("OnLeave", function(s) if P.st.sel ~= s.index then s:SetBackdropBorderColor(M.RGB("border")) end end)
+        return r
+    end, function(r, step, index)
+        r.index = index
+        local sel = (P.st.sel == index) and not P.st.whole
+        r:SetBackdropColor(M.RGB(sel and "panel2" or "panel"))
+        r:SetBackdropBorderColor(M.RGB(sel and "gold" or "border"))
+        if step.gap then
+            r.icon:SetIcon("Interface\\Icons\\INV_Misc_QuestionMark")
+            r.name:SetText("No priced recipe")
+            r.name:SetTextColor(M.RGB("mute"))
+            r.sub:SetText(("Skill %d to %d  -  scan the Auction House"):format(step.s0, step.s1))
+            r.count:SetText("")
+            r.dot:SetColorTexture(M.RGB("dim"))
+        else
+            r.icon:SetIcon(StepIcon(step.rec))
+            r.name:SetText(step.rec.name)
+            r.name:SetTextColor(M.RGB("text"))
+            r.sub:SetText(("Skill %d to %d"):format(step.s0, step.s1))
+            r.count:SetText("x" .. step.crafts .. (step.partial and "*" or ""))
+            local c = STEP_COLOR[step.color0] or STEP_COLOR.gray
+            r.dot:SetColorTexture(c[1], c[2], c[3])
+        end
+    end)
+    R.list:SetPoint("TOPLEFT", p, "TOPLEFT", 28, -262)
+
+    local d = M.Panel(p, "panel", "border")
+    d:SetSize(W - 330 - 14, 296)
+    d:SetPoint("TOPLEFT", p, "TOPLEFT", 28 + 330 + 14, -262)
+    R.detail = d
+    d.icon = M.IconBox(d, 44, nil, "gold")
+    d.icon:SetPoint("TOPLEFT", 14, -12)
+    d.title = M.Text(d, 16, "text")
+    d.title:SetPoint("TOPLEFT", d.icon, "TOPRIGHT", 12, -2)
+    d.title:SetWidth(210)
+    d.range = M.Text(d, 11, "mute")
+    d.range:SetPoint("TOPLEFT", d.title, "BOTTOMLEFT", 0, -5)
+    d.mode = M.Segments(d, { { "step", "This step" }, { "whole", "Whole route" } },
+        function() return P.st.whole and "whole" or "step" end,
+        function(k) P.st.whole = (k == "whole"); R.Update(true) end, 160)
+    d.mode:SetPoint("TOPRIGHT", -12, -12)
+    d.info = M.Text(d, 11, "mute")
+    d.info:SetPoint("TOPLEFT", 14, -66)
+    d.tools = M.Text(d, 11, "mute")
+    d.tools:SetPoint("TOPLEFT", 14, -82)
+    d.tools:SetWidth(d:GetWidth() - 28)
+
+    local hy = -104
+    local function Head(txt, x, w, just)
+        local h = M.Text(d, 10, "mute", just)
+        h:SetPoint("TOPLEFT", x, hy)
+        h:SetWidth(w)
+        h:SetText(txt)
+    end
+    Head("MATERIALS", 14, 130); Head("NEED", 160, 40, "CENTER"); Head("HAVE", 204, 40, "CENTER"); Head("COST", 246, 70, "RIGHT")
+    d.mats = {}
+    for i = 1, MAT_ROWS do
+        local row = CreateFrame("Frame", nil, d)
+        row:SetSize(d:GetWidth() - 28, 22)
+        row:SetPoint("TOPLEFT", d, "TOPLEFT", 14, hy - 14 - (i - 1) * 22)
+        row:EnableMouse(true)
+        row:EnableMouseWheel(true)
+        row.icon = row:CreateTexture(nil, "ARTWORK")
+        row.icon:SetSize(18, 18); row.icon:SetPoint("LEFT", 0, 0)
+        row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        row.name = M.Text(row, 11, "text")
+        row.name:SetPoint("LEFT", 24, 0); row.name:SetWidth(112)
+        row.need = M.Text(row, 11, "text", "CENTER"); row.need:SetPoint("LEFT", 146, 0); row.need:SetWidth(40)
+        row.have = M.Text(row, 11, "text", "CENTER"); row.have:SetPoint("LEFT", 190, 0); row.have:SetWidth(40)
+        row.cost = M.Text(row, 11, "text", "RIGHT"); row.cost:SetPoint("LEFT", 232, 0); row.cost:SetWidth(70)
+        row.btn = M.Button(row, "Buy", 44, 20)
+        row.btn:SetPoint("RIGHT", 0, 0)
+        row.btn.tip = "Opens this item in the Auction House with the quantity set. Nothing is bought until you click Buy there."
+        row.btn:SetScript("OnClick", function() local l = row.line; if l and l.buy > 0 then FG:PurchaseItem(l.id, l.buy) end end)
+        row:SetScript("OnMouseWheel", function(_, delta) P.matOffset = math.max(0, (P.matOffset or 0) - delta); R.UpdateDetail() end)
+        row:SetScript("OnEnter", function(s)
+            local l = s.line
+            if not l then return end
+            GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
+            if not pcall(GameTooltip.SetHyperlink, GameTooltip, "item:" .. l.id) then GameTooltip:AddLine(FG:ItemName(l.id), 1, 1, 1) end
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddDoubleLine("Price each:", Money(l.price))
+            GameTooltip:Show()
+        end)
+        row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        d.mats[i] = row
+    end
+    d.more = M.Text(d, 10, "dim")
+    d.more:SetPoint("TOPLEFT", 14, hy - 14 - MAT_ROWS * 22 - 1)
+    d.total = M.Text(d, 12, "text")
+    d.total:SetPoint("BOTTOMLEFT", 14, 44)
+    d.after = M.Text(d, 12, "text")
+    d.after:SetPoint("BOTTOMLEFT", 14, 28)
+    d.addStep = M.Button(d, "Queue this step", 130, 24)
+    d.addStep:SetPoint("BOTTOMLEFT", 14, 8)
+    d.addStep:SetScript("OnClick", function()
+        local plan, step = P.plan, P.plan and P.plan.steps[P.st.sel]
+        if step and not step.gap then
+            FG:LevelAddToQueue(plan, step)
+            FG:Print(("Queued %d x %s. The combined shopping list is in Classic > Calculator > Queue."):format(step.crafts, step.rec.name))
+        end
+    end)
+    d.addAll = M.Button(d, "Queue whole route", 140, 24)
+    d.addAll:SetPoint("BOTTOMRIGHT", -14, 8)
+    d.addAll:SetScript("OnClick", function()
+        if P.plan then
+            local n = FG:LevelAddToQueue(P.plan, nil)
+            FG:Print(("Queued %d steps. The combined shopping list is in Classic > Calculator > Queue."):format(n))
+        end
+    end)
+
+    R.empty = M.Text(p, 14, "mute", "CENTER")
+    R.empty:SetPoint("CENTER", p, "CENTER", 0, -90)
+    R.emptyHint = M.Text(p, 12, "dim", "CENTER")
+    R.emptyHint:SetPoint("TOP", R.empty, "BOTTOM", 0, -8)
+
+    ------------------------------------------------------------ updating
+    function R.UpdateStrip()
+        local plan = P.plan
+        local steps = plan and plan.steps or {}
+        local span = plan and (plan.to - plan.from) or 0
+        local x = 1
+        for i, step in ipairs(steps) do
+            local seg = R.segs[i]
+            if not seg then
+                seg = CreateFrame("Button", nil, R.strip)
+                seg.tex = seg:CreateTexture(nil, "ARTWORK")
+                seg.tex:SetAllPoints()
+                seg.hl = seg:CreateTexture(nil, "OVERLAY")
+                seg.hl:SetAllPoints(); seg.hl:SetColorTexture(1, 1, 1, 0.25); seg.hl:Hide()
+                seg:SetScript("OnClick", function(s) if not s.gap then P.st.sel = s.index; P.st.whole = false; R.Update(true); R.list:ScrollTo(s.index) end end)
+                seg:SetScript("OnEnter", function(s)
+                    s.hl:Show()
+                    GameTooltip:SetOwner(s, "ANCHOR_TOP")
+                    GameTooltip:AddLine(s.label or "", 1, 1, 1)
+                    GameTooltip:Show()
+                end)
+                seg:SetScript("OnLeave", function(s) s.hl:Hide(); GameTooltip:Hide() end)
+                R.segs[i] = seg
+            end
+            local w = math.max(2, (W - 2) * (step.s1 - step.s0) / math.max(1, span))
+            seg:ClearAllPoints()
+            seg:SetPoint("TOPLEFT", R.strip, "TOPLEFT", x, -1)
+            seg:SetSize(math.max(1, w - 1), 14)
+            x = x + w
+            seg.index, seg.gap = i, step.gap
+            seg.label = step.gap and ("No priced recipe, skill %d to %d"):format(step.s0, step.s1)
+                or ("%s: skill %d to %d (x%d)"):format(step.rec.name, step.s0, step.s1, step.crafts)
+            local c = step.gap and STEP_COLOR.gray or (STEP_COLOR[step.color0] or STEP_COLOR.gray)
+            seg.tex:SetColorTexture(c[1], c[2], c[3], (P.st.sel == i and not P.st.whole) and 1 or 0.6)
+            seg:Show()
+        end
+        for i = #steps + 1, #R.segs do R.segs[i]:Hide() end
+    end
+
+    function R.UpdateDetail()
+        local plan, st = P.plan, P.st
+        local step = plan and plan.steps[st.sel]
+        local D2 = R.detail
+        if st.whole then
+            D2.title:SetText("Whole route")
+            D2.icon:SetIcon("Interface\\Icons\\INV_Misc_Book_09")
+            D2.range:SetText(plan and ("Skill %d to %d"):format(plan.from, plan.to) or "")
+            D2.info:SetText(plan and ("Crafting time about " .. FG.FormatDuration(plan.seconds or 0)) or "")
+            D2.tools:SetText((plan and (plan.toolCost or 0) > 0) and ("Tools to buy: " .. Money(plan.toolCost)) or "")
+        elseif step and not step.gap then
+            local rec = step.rec
+            D2.title:SetText(rec.name)
+            D2.icon:SetIcon(StepIcon(rec))
+            D2.range:SetText(("%sOrange to %d|r   %sYellow to %d|r   %sGreen to %d|r"):format(
+                COLOR_TEXT.orange, rec.Y - 1, COLOR_TEXT.yellow, rec.G - 1, COLOR_TEXT.green, rec.Z - 1))
+            local learn = (step.fee and step.fee > 0) and ("   |cffffd100Learn: " .. (step.feeEst and "~" or "") .. Money(step.fee) .. "|r") or ""
+            D2.info:SetText(("Skill %d to %d:  |cffffffff%d crafts|r   about %s%s"):format(step.s0, step.s1, step.crafts, FG.FormatDuration(step.seconds or 0), learn))
+            local need = {}
+            for _, t in ipairs(rec.toolList or {}) do need[#need + 1] = (t.id and FG:ItemName(t.id)) or t.name or "?" end
+            if #need == 0 then D2.tools:SetText("")
+            else
+                local miss = (step.tools and #step.tools > 0) and (" |cffff8040(to buy: " .. Money(step.toolCost or 0) .. ")|r") or " |cff40e040(you have it)|r"
+                D2.tools:SetText("Needs: " .. table.concat(need, ", ") .. miss)
+            end
+        else
+            D2.title:SetText("Nothing selected")
+            D2.icon:SetIcon("Interface\\Icons\\INV_Misc_QuestionMark")
+            D2.range:SetText("Pick a step on the left.")
+            D2.info:SetText(""); D2.tools:SetText("")
+        end
+        D2.mode:Refresh()
+
+        local lines = MatLines()
+        local off = math.min(P.matOffset or 0, math.max(0, #lines - MAT_ROWS))
+        P.matOffset = off
+        local buyTotal = 0
+        for _, l in ipairs(lines) do buyTotal = buyTotal + (l.total or 0) end
+        for i, row in ipairs(D2.mats) do
+            local l = lines[off + i]
+            if l then
+                row.line = l
+                row.icon:SetTexture(FG:ItemIcon(l.id))
+                row.name:SetText(FG:ColoredItemName(l.id))
+                row.need:SetText(tostring(l.need))
+                row.have:SetText((l.have >= l.need and "|cff55dd77" or "|cffffffff") .. l.have .. "|r")
+                row.cost:SetText(l.total and Money(l.total) or "|cff888888?|r")
+                row.btn:SetEnabled(l.buy > 0)
+                row:Show()
+            else
+                row.line = nil
+                row:Hide()
+            end
+        end
+        D2.more:SetText(#lines > MAT_ROWS and "scroll for more materials" or "")
+        D2.total:SetText("To buy: " .. Money(buyTotal))
+        local vV, aV, fee
+        if st.whole then vV, aV, fee = plan and plan.vendorValue or 0, plan and plan.ahValue or 0, plan and plan.fees or 0
+        elseif step and not step.gap then vV, aV, fee = step.vendorValue or 0, step.ahValue or 0, step.fee or 0 end
+        if vV then
+            D2.after:SetText(("After selling:  to a vendor %s    on the AH %s"):format(Signed(buyTotal + fee, vV), Signed(buyTotal + fee, aV)))
+        else
+            D2.after:SetText("")
+        end
+        D2.addStep:SetEnabled(step and not step.gap and not st.whole and true or false)
+        D2.addAll:SetEnabled(plan and #plan.steps > 0 and true or false)
+    end
+
+    function R.UpdateHeader()
+        local plan, st = P.plan, P.st
+        R.icon:SetIcon(ICONS[st.key])
+        local name = st.key
+        for _, pr in ipairs(D.levelingProfs or {}) do if pr[1] == st.key then name = pr[2] end end
+        R.title:SetText(name)
+        local mine = FG:LevelProfessionRank(st.key)
+        R.sub:SetText(mine and ("You are at skill " .. mine .. ".") or "You have not learned this profession - this is the route from scratch.")
+        if not R.fromBox.eb:HasFocus() then R.fromBox.eb:SetText(tostring(st.from)) end
+        if not R.toBox.eb:HasFocus() then R.toBox.eb:SetText(tostring(st.to)) end
+        R.fromBox:SetBackdropBorderColor(M.RGB("border")); R.toBox:SetBackdropBorderColor(M.RGB("border"))
+        R.follow:SetLabel(FG:RouteActive(st.key) and "Stop following" or "Follow route")
+        for _, sw in ipairs(R.sw) do sw:Refresh() end
+        if plan then
+            R.stats[1].value:SetText(Money(plan.total))
+            R.stats[2].value:SetText(tostring(plan.crafts))
+            R.stats[3].value:SetText(FG.FormatDuration(plan.seconds or 0))
+            local back = Cfg().ah and plan.ahValue or plan.vendorValue
+            R.stats[4].label:SetText(Cfg().ah and "AFTER SELLING (AH)" or "AFTER SELLING (VENDOR)")
+            R.stats[4].value:SetText(Signed(plan.total, back or 0))
+        end
+    end
+
+    function R.Update(light)
+        if not light then Compute() end
+        local plan, st = P.plan, P.st
+        local steps = plan and plan.steps or {}
+        R.UpdateHeader()
+        R.list:SetData(steps, true)
+        R.UpdateStrip()
+        R.UpdateDetail()
+        local none = #steps == 0
+        R.list:SetShown(not none)
+        R.detail:SetShown(not none)
+        R.strip:SetShown(not none)
+        R.empty:SetShown(none)
+        R.emptyHint:SetShown(none)
+        if none then
+            if st.from >= 300 then
+                R.empty:SetText("You are already at skill 300. Congratulations!")
+                R.emptyHint:SetText("Set the first number lower to see the route from the start.")
+            elseif plan then
+                R.empty:SetText("No recipes found for this range.")
+                R.emptyHint:SetText("Try turning on Vendor recipes or Drop recipes.")
+            else
+                R.empty:SetText("The route could not be calculated.")
+                R.emptyHint:SetText("Open the Classic window for this profession.")
+            end
+        end
+    end
+    R.Refresh = R.Update
+    return R
+end
+
+---------------------------------------------------------------------------
+-- The overview: every profession
+---------------------------------------------------------------------------
+local function PlanTotal(key, rank)
+    local cfg = Cfg()
+    local ok, plan = pcall(FG.LevelPlan, FG, key, rank or 1, 300, Opts(cfg))
+    return ok and plan and plan.total or nil
+end
+
+local function BuildOverview(p)
+    local O = { cards = {} }
+    local cw, ch, gap = 246, 138, 14
+    for i, pr in ipairs(D.levelingProfs or {}) do
+        local key = pr[1]
+        local c = CreateFrame("Button", nil, p, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        c:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+        c:SetSize(cw, ch)
+        c.key = key
+        c.icon = M.IconBox(c, 48, ICONS[key], "gold")
+        c.icon:SetPoint("TOPLEFT", 14, -14)
+        c.name = M.Text(c, 16, "text")
+        c.name:SetPoint("TOPLEFT", c.icon, "TOPRIGHT", 12, -2)
+        c.name:SetText(pr[2])
+        c.status = M.Text(c, 11, "mute")
+        c.status:SetPoint("TOPLEFT", c.name, "BOTTOMLEFT", 0, -5)
+        c.bar = M.Bar(c, cw - 28, 10, "gold")
+        c.bar:SetPoint("TOPLEFT", c.icon, "BOTTOMLEFT", 0, -14)
+        c.cost = M.Text(c, 11, "text")
+        c.cost:SetPoint("TOPLEFT", c.bar, "BOTTOMLEFT", 0, -10)
+        c.cost:SetWidth(cw - 28)
+        c.go = M.Text(c, 11, "gold", "RIGHT")
+        c.go:SetPoint("BOTTOMRIGHT", -14, 10)
+        c:SetScript("OnClick", function() P.ShowRoute(key) end)
+        c:SetScript("OnEnter", function(s) s:SetBackdropBorderColor(M.RGB("gold")) end)
+        c:SetScript("OnLeave", function(s) s:SetBackdropBorderColor(M.RGB(s.learned and "border" or "border")) end)
+        O.cards[#O.cards + 1] = c
+    end
+
+    local gen = 0
+    function O.Refresh()
+        gen = gen + 1
+        local mygen = gen
+        -- learned professions first, then the others; each group in the planner's order
+        local order = {}
+        for _, c in ipairs(O.cards) do
+            c.rank = FG:LevelProfessionRank(c.key)
+            order[#order + 1] = c
+        end
+        table.sort(order, function(a, b)
+            if (a.rank ~= nil) ~= (b.rank ~= nil) then return a.rank ~= nil end
+            return a.name:GetText() < b.name:GetText()
+        end)
+        local queue = {}
+        for i, c in ipairs(order) do
+            c:ClearAllPoints()
+            c:SetPoint("TOPLEFT", p, "TOPLEFT", 28 + ((i - 1) % 3) * (cw + gap), -96 - math.floor((i - 1) / 3) * (ch + gap))
+            local learned = c.rank ~= nil
+            c.learned = learned
+            c:SetBackdropColor(M.RGB(learned and "panel" or "rail"))
+            c:SetBackdropBorderColor(M.RGB("border"))
+            c.icon.tex:SetDesaturated(not learned)
+            c.icon:SetAccent(learned and "gold" or "border")
+            c.name:SetTextColor(M.RGB(learned and "text" or "mute"))
+            if learned then
+                c.status:SetText(("Skill %d / 300"):format(c.rank))
+                c.status:SetTextColor(M.RGB("gold"))
+                c.bar:SetColor(c.rank >= 300 and "green" or "gold")
+                c.bar:SetProgress(0, true)
+                c.bar:SetProgress(c.rank / 300)
+                c.go:SetText(c.rank >= 300 and "Maxed out" or "Plan route  >")
+            else
+                c.status:SetText("Not learned")
+                c.status:SetTextColor(M.RGB("dim"))
+                c.bar:SetProgress(0, true)
+                c.go:SetText("Preview route  >")
+            end
+            c.go:SetTextColor(M.RGB(learned and "gold" or "mute"))
+            local cached = P.costs[c.key]
+            c.cost:SetText(cached and cached.text or "|cff888888Working out the cost...|r")
+            if not cached then queue[#queue + 1] = c end
+        end
+        -- the costs are worked out one at a time, so the window opens at once
+        local function Next()
+            if mygen ~= gen or not p:IsVisible() then return end
+            local c = table.remove(queue, 1)
+            if not c then return end
+            local total = PlanTotal(c.key, c.rank and c.rank < 300 and c.rank or 1)
+            local text
+            if c.rank and c.rank >= 300 then text = "|cff55dd77Nothing left to level.|r"
+            elseif total then text = "To skill 300: " .. Money(total)
+            else text = "|cff888888No price data yet|r" end
+            P.costs[c.key] = { text = text }
+            c.cost:SetText(text)
+            C_Timer.After(0.08, Next)
+        end
+        C_Timer.After(0.1, Next)
+    end
+    return O
+end
+
+---------------------------------------------------------------------------
+-- The page
+---------------------------------------------------------------------------
+M.AddPage("professions", "Professions", M.ICON.gather, function(p)
+    local head = M.Heading(p, "Professions", "Every profession and its cheapest route to 300. Pick one to see the steps.")
+    P.head = head
+    local over = CreateFrame("Frame", nil, p); over:SetAllPoints(p)
+    local route = CreateFrame("Frame", nil, p); route:SetAllPoints(p); route:Hide()
+    P.over, P.route = over, route
+    P.O = BuildOverview(over)
+    P.R = BuildRoute(route)
+    -- the heading belongs to the overview only
+    local function Titles(show)
+        head:SetShown(show)
+        if head.subFs then head.subFs:SetShown(show) end
+    end
+
+    function P.ShowOverview()
+        P.st = nil
+        route:Hide(); over:Show()
+        Titles(true)
+        P.O.Refresh()
+    end
+    function P.ShowRoute(key)
+        local mine = FG:LevelProfessionRank(key)
+        local from = (mine and mine < 300) and mine or 1
+        P.st = { key = key, from = from, to = 300, sel = nil, whole = false }
+        P.matOffset = 0
+        over:Hide(); route:Show()
+        Titles(false)
+        if C_Item and C_Item.RequestLoadItemDataByID then
+            for _, rec in ipairs(FG:LevelRecipes(key)) do
+                for _, g in ipairs(rec.reagents) do pcall(C_Item.RequestLoadItemDataByID, g[1]) end
+            end
+        end
+        P.R.Update()
+    end
+
+    local obj = {}
+    function obj:Refresh()
+        if (GetTime() - (P.costsAt or 0)) > 60 then P.costs, P.costsAt = {}, GetTime() end   -- prices may have changed
+        if P.st then P.R.Update() else P.ShowOverview() end
+    end
+    P.obj = obj
+    return obj
+end, 2)
+
+-- changes in the bags or item names refresh the route view
+local ev = CreateFrame("Frame")
+for _, name in ipairs({ "BAG_UPDATE_DELAYED", "GET_ITEM_INFO_RECEIVED" }) do pcall(ev.RegisterEvent, ev, name) end
+local pending
+ev:SetScript("OnEvent", function()
+    if pending or not (P.st and P.route and P.route:IsVisible()) then return end
+    pending = true
+    C_Timer.After(0.4, function()
+        pending = false
+        if P.st and P.route and P.route:IsVisible() then P.R.Update(true) end
+    end)
+end)
+
+-- the route banner's "open the planner" lands here when the Modern style is in use
+local classicOpen = FG.OpenProfessionPlanner
+function M.OpenRoute(prof)
+    local f = M.Ensure()
+    if not f:IsShown() then M.Place(); f:Show() end
+    M.Show("professions")
+    if prof and P.ShowRoute then P.ShowRoute(prof) end
+end
+function FG:OpenProfessionPlanner(prof)
+    if FG.db and FG.db.uiStyle == "modern" then return M.OpenRoute(prof) end
+    return classicOpen(self, prof)
+end

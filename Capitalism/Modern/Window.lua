@@ -9,9 +9,9 @@ M.pages = {}
 M.order = {}
 
 -- a page: key, label, icon texture, build(parentFrame) -> page table with optional :Refresh()
-function M.AddPage(key, label, icon, build)
+function M.AddPage(key, label, icon, build, index)
     M.pages[key] = { key = key, label = label, icon = icon, build = build }
-    M.order[#M.order + 1] = key
+    if index then table.insert(M.order, math.min(index, #M.order + 1), key) else M.order[#M.order + 1] = key end
 end
 
 local function Style() return FG.db and FG.db.uiStyle end
@@ -225,66 +225,47 @@ local function Heading(parent, title, sub)
         local s = M.Text(parent, 12, "mute")
         s:SetPoint("TOPLEFT", t, "BOTTOMLEFT", 0, -6)
         s:SetText(sub)
+        t.subFs = s
     end
     return t
 end
+M.Heading = Heading
+M.ICON = ICON
 
--- Home: one big card per profession with the skill bar
+-- Home: an introduction for now (stats come later): where to start
 M.AddPage("home", "Home", ICON.home, function(p)
-    Heading(p, "Your professions", "Pick a profession to plan the cheapest way to level it.")
-    local cards = {}
+    Heading(p, "Welcome to Capitalism!", "Everything you need to level professions and make gold, in one place.")
+    local tiles = {
+        { "professions", "Professions", ICON.gather, "Plan the cheapest way to level any profession, step by step." },
+        { "gold", "Make Gold", ICON.gold, "The best things to craft and sell right now." },
+        { "shop", "Shopping", ICON.cart, "Everything to buy for your route, in one list." },
+    }
+    for i, t in ipairs(tiles) do
+        local b = CreateFrame("Button", nil, p, BackdropTemplateMixin and "BackdropTemplate" or nil)
+        b:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+        b:SetBackdropColor(M.RGB("panel")); b:SetBackdropBorderColor(M.RGB("border"))
+        b:SetSize(240, 170)
+        b:SetPoint("TOPLEFT", 28 + (i - 1) * 256, -100)
+        local ic = M.IconBox(b, 56, t[3], "gold")
+        ic:SetPoint("TOPLEFT", 18, -18)
+        local h = M.Text(b, 17, "text")
+        h:SetPoint("TOPLEFT", ic, "BOTTOMLEFT", 0, -14)
+        h:SetText(t[2])
+        local d = M.Text(b, 12, "mute")
+        d:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -6)
+        d:SetWidth(204); d:SetWordWrap(true); d:SetHeight(40); d:SetJustifyV("TOP")
+        d:SetText(t[4])
+        b:SetScript("OnEnter", function(s) s:SetBackdropBorderColor(M.RGB("gold")) end)
+        b:SetScript("OnLeave", function(s) s:SetBackdropBorderColor(M.RGB("border")) end)
+        b:SetScript("OnClick", function() M.Show(t[1]) end)
+    end
+    local status = M.Text(p, 12, "mute")
+    status:SetPoint("TOPLEFT", 28, -300)
     local obj = {}
-    local empty = M.Text(p, 13, "mute", "CENTER")
-    empty:SetPoint("CENTER", 0, 0)
-    empty:SetText("No professions learned yet. Visit a trainer to learn one.")
-    empty:Hide()
     function obj:Refresh()
-        local list = {}
-        if GetProfessions and GetProfessionInfo then
-            local a, b, c, d, e = GetProfessions()
-            for _, idx in pairs({ a, b, c, d, e }) do
-                if idx then
-                    local name, icon, rank, max = GetProfessionInfo(idx)
-                    if name then list[#list + 1] = { name = name, icon = icon, rank = rank or 0, max = max or 300 } end
-                end
-            end
-        end
-        empty:SetShown(#list == 0)
-        for _, c in ipairs(cards) do c:Hide() end
-        local cw, ch, gap = 250, 150, 16
-        for i, pr in ipairs(list) do
-            local c = cards[i]
-            if not c then
-                c = M.Panel(p, "panel", "border")
-                c:SetSize(cw, ch)
-                c.icon = M.IconBox(c, 52, nil, "gold")
-                c.icon:SetPoint("TOPLEFT", 16, -16)
-                c.name = M.Text(c, 16, "text")
-                c.name:SetPoint("TOPLEFT", c.icon, "TOPRIGHT", 12, -4)
-                c.skill = M.Text(c, 12, "mute")
-                c.skill:SetPoint("TOPLEFT", c.name, "BOTTOMLEFT", 0, -6)
-                c.bar = M.Bar(c, cw - 32, 12, "gold")
-                c.bar:SetPoint("BOTTOMLEFT", 16, 50)
-                c.pct = M.Text(c, 11, "gold", "RIGHT")
-                c.pct:SetPoint("BOTTOMRIGHT", c.bar, "TOPRIGHT", 0, 4)
-                c.go = M.Button(c, "Plan route", cw - 32, 28, true)
-                c.go:SetPoint("BOTTOM", 0, 12)
-                cards[i] = c
-            end
-            c:SetPoint("TOPLEFT", p, "TOPLEFT", 28 + ((i - 1) % 3) * (cw + gap), -96 - math.floor((i - 1) / 3) * (ch + gap))
-            c.icon:SetIcon(pr.icon)
-            c.name:SetText(pr.name)
-            c.skill:SetText(("%d / %d"):format(pr.rank, pr.max))
-            c.pct:SetText(("%d%%"):format(math.floor(pr.rank / math.max(1, pr.max) * 100)))
-            c.bar:SetProgress(0, true)
-            c.bar:SetColor(pr.rank >= pr.max and "green" or "gold")
-            c.bar:SetProgress(pr.rank / math.max(1, pr.max))
-            c.go:SetLabel(pr.rank >= pr.max and "Maxed out" or "Plan route")
-            c.go:SetEnabled(pr.rank < pr.max)
-            c.go.tip = "The step by step level-up route is built in the next update of the Modern GUI. Use Classic > Professions for now."
-            c.go:SetScript("OnClick", function() M.OpenClassic() end)
-            c:Show()
-        end
+        local live = FG.HasLiveData and FG:HasLiveData()
+        status:SetText(live and "Auction House prices: loaded." or "Auction House prices: none yet. Open the Auction House and run a scan for accurate costs.")
+        status:SetTextColor(M.RGB(live and "green" or "gold"))
     end
     return obj
 end)

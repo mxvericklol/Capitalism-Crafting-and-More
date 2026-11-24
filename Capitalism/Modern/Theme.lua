@@ -257,3 +257,53 @@ function M.Segments(parent, options, get, set, width)
     Refresh()
     return f
 end
+
+-- a scrolling list with a fixed number of reusable rows (mouse wheel, slim scroll thumb)
+-- create(list, i) -> a row frame; fill(row, data, index) sets it up
+function M.List(parent, w, h, rowH, create, fill)
+    local f = CreateFrame("Frame", nil, parent)
+    f:SetSize(w, h)
+    f:EnableMouseWheel(true)
+    f.rows, f.data, f.offset = {}, {}, 0
+    f.n = math.max(1, math.floor(h / rowH))
+    for i = 1, f.n do
+        local r = create(f, i)
+        r:SetParent(f)
+        r:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -(i - 1) * rowH)
+        r:SetSize(w - 10, rowH - 2)
+        f.rows[i] = r
+    end
+    f.track = f:CreateTexture(nil, "BACKGROUND")
+    f.track:SetColorTexture(M.RGB("track"))
+    f.track:SetPoint("TOPRIGHT", 0, 0); f.track:SetPoint("BOTTOMRIGHT", 0, 0); f.track:SetWidth(4)
+    f.thumb = f:CreateTexture(nil, "ARTWORK")
+    f.thumb:SetColorTexture(M.RGB("border"))
+    f.thumb:SetWidth(4)
+    function f:Update()
+        local total = #self.data
+        self.offset = math.max(0, math.min(self.offset, total - self.n))
+        for i, r in ipairs(self.rows) do
+            local d = self.data[self.offset + i]
+            if d ~= nil then fill(r, d, self.offset + i); r:Show() else r:Hide() end
+        end
+        local show = total > self.n
+        self.track:SetShown(show); self.thumb:SetShown(show)
+        if show then
+            local th = math.max(18, h * self.n / total)
+            self.thumb:SetHeight(th)
+            self.thumb:ClearAllPoints()
+            self.thumb:SetPoint("TOPRIGHT", 0, -(h - th) * self.offset / (total - self.n))
+        end
+    end
+    function f:SetData(d, keep)
+        self.data = d or {}
+        if not keep then self.offset = 0 end
+        self:Update()
+    end
+    function f:ScrollTo(i)
+        if i < self.offset + 1 then self.offset = i - 1 elseif i > self.offset + self.n then self.offset = i - self.n end
+        self:Update()
+    end
+    f:SetScript("OnMouseWheel", function(s, delta) s.offset = s.offset - delta * 2; s:Update() end)
+    return f
+end
