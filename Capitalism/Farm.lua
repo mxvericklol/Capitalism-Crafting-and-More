@@ -53,10 +53,10 @@ end
 Farm.Settings = Settings
 
 -- seconds to kill a beast of this level (the measured value of the player replaces the guess once there is one)
-function Farm.KillSeconds(mobLevel, playerLevel)
+function Farm.KillSeconds(mobLevel, playerLevel, hp)
     local s = Settings()
     local dps = Interp(PLAYER_DPS, playerLevel) * (s.dpsMul or 1)
-    return Interp(MOB_HP, mobLevel) / math.max(dps, 1)
+    return (hp and hp > 0 and hp or Interp(MOB_HP, mobLevel)) / math.max(dps, 1)
 end
 
 -- the speed of a mount by player level (Classic): none, then 60 percent at 40, 100 percent at 60
@@ -112,6 +112,18 @@ local function Stamp()
     return (FG.PlanStamp and FG:PlanStamp() or "") .. "|" .. (fs.dpsMul or 1)
 end
 
+-- copper one item is worth: the Auction House (after the cut), or the vendor when it is not sold there (gray items)
+local requested = {}
+local function ItemValue(id)
+    local v = SellValue(id)
+    if v > 0 then return v end
+    if not requested[id] and C_Item and C_Item.RequestLoadItemDataByID then
+        requested[id] = true
+        pcall(C_Item.RequestLoadItemDataByID, id)
+    end
+    return FG:VendorSellPrice(id, nil) or 0
+end
+
 local function GatherTargets(kind)
     local k = FG.GatherKinds[kind]
     local acc, order = {}, {}
@@ -133,6 +145,14 @@ local function GatherTargets(kind)
     end
     local list = {}
     for _, a in ipairs(order) do
+        -- stones and gems a node can give, from the item pages (they are not in the ore and herb data)
+        local extra = D.nodeExtra and D.nodeExtra[a.name]
+        if extra then
+            for i = 1, #extra, 2 do
+                local id, rate = extra[i], extra[i + 1]
+                if not a.items[id] then a.items[id] = { id = id, rs = rate * 1000, s = 1000 } end
+            end
+        end
         -- what one node gives is every item it can give: the expected value is the sum of chance x quantity x price. Chance drops count
         -- like the main item (a node that gives a 7% extra worth 20 gold is worth 1g 40s more). A chance seen on few nodes is pulled
         -- towards zero (20 more samples of nothing), so one lucky find does not make a node look rich.
@@ -140,7 +160,7 @@ local function GatherTargets(kind)
         for _, it in pairs(a.items) do
             local avg = it.rs / math.max(it.s, 1)
             avg = avg * it.s / (it.s + 20) * (Farm.STACK[it.id] or 1)
-            local unit = SellValue(it.id)
+            local unit = ItemValue(it.id)
             value = value + avg * unit
             if avg < 0.5 then chance = chance + avg * unit end
             parts[#parts + 1] = { id = it.id, rate = avg, unit = unit }
@@ -157,9 +177,11 @@ local function MobTargets(kind)
     local function Add(name, minL, maxL, value, parts, sample, chance)
         local pts = D.farmMobs and D.farmMobs[name]
         if not pts then return end
-        local lvl = math.floor((minL + maxL) / 2 + 0.5)
+        local info = D.mobInfo and D.mobInfo[name]
+        local lvl = (info and info[1] > 0) and info[1] or math.floor((minL + maxL) / 2 + 0.5)
         list[#list + 1] = { kind = kind, name = name, req = FG.SkinSkillFor(lvl), level = lvl, levels = minL == maxL and tostring(minL) or (minL .. "-" .. maxL),
                             value = value, chance = chance or 0, parts = parts, respawn = Farm.RESPAWN.skinning, points = pts, mob = true, sample = sample,
+                            hp = info and info[2] > 0 and info[2] or nil,
                             icon = parts[1] and parts[1].id }
     end
     for _, m in ipairs(D.mobs or {}) do
@@ -167,14 +189,28 @@ local function MobTargets(kind)
         local dungeon = false
         for _, z in ipairs(zones) do if D.instances and D.instances[z] then dungeon = true end end
         if class == 0 and not dungeon and sample >= 30 and not (list[name]) then
-            local ev = FG:EvalMob(m)
-            local parts = {}
-            local chance = 0
-            for _, d in ipairs(ev.drops) do
-                parts[#parts + 1] = { id = d.id, rate = d.rate * (d.stack or 1), unit = d.price * (1 - FG.AH_CUT) }
-                if d.rate < 0.5 then chance = chance + d.value end
+            local parts, chance, value = {}, 0, 0
+            local loot = D.mobLoot and D.mobLoot[name]
+            if loot then
+                -- everything the beast drops, with its chance and stack (item pages of the beast): skins, meat, gems, cloth, gray items
+                for i = 1, #loot, 3 do
+                    local id, rate, stack = loot[i], loot[i + 1], loot[i + 2]
+                    local unit = ItemValue(id)
+                    local v = rate * stack * unit
+                    value = value + v
+                    if rate < 0.5 then chance = chance + v end
+                    parts[#parts + 1] = { id = id, rate = rate * stack, unit = unit }
+                end
+                table.sort(parts, function(x, y) return x.rate * x.unit > y.rate * y.unit end)
+            else
+                local ev = FG:EvalMob(m)
+                value = ev.ev
+                for _, d in ipairs(ev.drops) do
+                    parts[#parts + 1] = { id = d.id, rate = d.rate * (d.stack or 1), unit = d.price * (1 - FG.AH_CUT) }
+                    if d.rate < 0.5 then chance = chance + d.value end
+                end
             end
-            if #parts > 0 then Add(name, minL, maxL, ev.ev, parts, sample, chance) end
+            if #parts > 0 then Add(name, minL, maxL, value, parts, sample, chance) end
         end
     end
     local have = {}
@@ -435,7 +471,7 @@ local function Prepare(kind, opts)
             local copy = {}
             for k2, v in pairs(t) do copy[k2] = v end
             if t.mob then
-                copy.work = Farm.KillSeconds(t.level, level) + Farm.SKIN_TIME + Farm.PULL_TIME
+                copy.work = Farm.KillSeconds(t.level, level, t.hp) + Farm.SKIN_TIME + Farm.PULL_TIME
             else
                 copy.work = t.handle + (mount and 1.5 or 0)
             end
@@ -515,6 +551,44 @@ local function RouteFor(kind, zone, chosen, stopsList, mount)
     return ev
 end
 
+-- Selling pressure: the gold per hour assumes every item sells at today's price. A loop that brings in far more of an item than the
+-- market takes in a day would push the price down. The market takes about a third of what sells in a day (the sales history of the Full
+-- Scans; without it, about half of what is listed) in a two hour session; above that the price of those items falls in proportion.
+Farm.SESSION_HOURS = 2
+local function Saturation(route)
+    if route.lap <= 0 then return end
+    local scale = route.eff * 3600 / route.lap
+    local items = {}
+    for _, t in ipairs(route.types) do
+        for _, p in ipairs(t.parts or {}) do
+            local e = items[p.id]
+            if not e then e = { id = p.id, units = 0, unit = p.unit }; items[p.id] = e end
+            e.units = e.units + t.count * p.rate * scale
+        end
+    end
+    local before, after = 0, 0
+    for id, e in pairs(items) do
+        local f = 1
+        if FG:GetPrice(id) then                                     -- vendor items (gray) have no market to flood
+            local perDay = FG:SoldPerDay(id)
+            local cap
+            if perDay then cap = math.max(perDay * 0.35, 3)
+            else
+                local listed = FG:ListedQuantity(id)
+                if listed then cap = math.max(listed * 0.5, 5) end
+            end
+            local sold = e.units * Farm.SESSION_HOURS
+            if cap and sold > cap then f = math.max(0.25, cap / sold) end
+        end
+        e.factor = f
+        before = before + e.units * e.unit
+        after = after + e.units * e.unit * f
+    end
+    route.sat = before > 0 and after / before or 1
+    route.satItems = items
+    route.gph = route.gph * route.sat
+end
+
 -- all the routes of a profession, best gold per hour first. It works through the zones a few at a time (so the game does not
 -- stall) and calls done(routes) at the end.
 function Farm.Build(kind, opts, done)
@@ -572,6 +646,7 @@ function Farm.Build(kind, opts, done)
             local cal, calRuns = 1, 0
             if FG.FarmRun and FG.FarmRun.Calibration then cal, calRuns = FG.FarmRun.Calibration(kind) end
             for _, r in ipairs(routes) do
+                Saturation(r)
                 r.rawGph = r.gph
                 if calRuns > 0 then r.gph, r.cal, r.calRuns = r.gph * cal, cal, calRuns end
             end

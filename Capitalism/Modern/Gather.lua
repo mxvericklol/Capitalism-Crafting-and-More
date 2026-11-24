@@ -230,7 +230,8 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
         local extra = route.eff < 0.95 and ("  The loop is shorter than the respawn time (%s): only about %d%% of the stops are back."):format(
             FG.FormatDuration and FG.FormatDuration(route.respawn) or "?", math.floor(route.eff * 100 + 0.5)) or "  The loop is long enough for everything to respawn."
         local cal = route.cal and (("  Corrected by your last %d runs (x%.2f).")):format(route.calRuns, route.cal) or ""
-        d2.note:SetText(("%d stops, about %d yards, %s.%s%s"):format(route.stops, math.floor(route.yards), mountText, extra, cal))
+        local sat = (route.sat and route.sat < 0.98) and ("  Selling that much would lower the prices: values cut to %d%%."):format(math.floor(route.sat * 100 + 0.5)) or ""
+        d2.note:SetText(("%d stops, about %d yards, %s.%s%s%s"):format(route.stops, math.floor(route.yards), mountText, extra, sat, cal))
     end
 
     local token = 0
