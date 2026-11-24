@@ -15,7 +15,7 @@ end
 
 local function Signed(c)
     if c == nil then return "|cff8890a0?|r" end
-    return (c >= 0 and "|cff4dd08a" or "|cffed5c54") .. FG.FormatMoney(c, true) .. "|r"
+    return (c >= 0 and "|cff4dd08a" or "|cffed5c54") .. (c > 0 and "+" or "") .. FG.FormatMoney(c, true) .. "|r"
 end
 
 local function ItemTip(owner, id)

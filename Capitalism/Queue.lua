@@ -17,7 +17,7 @@ end
 local function Signed(c)
     if c == nil then return GRAY .. "?|r" end
     local color = c >= 0 and "|cff33ff33" or "|cffff4040"
-    return color .. FG.FormatMoney(c, true) .. "|r"
+    return color .. (c > 0 and "+" or "") .. FG.FormatMoney(c, true) .. "|r"
 end
 
 local function ItemCount(id)
