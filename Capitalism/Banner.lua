@@ -703,7 +703,7 @@ function FG:NavUpdate()
         end
         local verb = ({ ship = "Sailing to ", ferry = "Crossing to ", zeppelin = "Riding the zeppelin to ", ride = "Travelling to " })[nav.flying.kind] or "Flying to "
         nav.ae = nil
-        n.arrow:SetVertexColor(0.4, 0.8, 1)
+        n.arrow:SetVertexColor(1, 1, 1)
         n.name:SetText("|cff66ccff" .. verb .. nav.flying.to .. "|r")
         n.info:SetText("Sit back: the route goes on when you arrive.")
         n.then_:SetText(nav.flying.next and ("|cff8a8a8aThen: " .. nav.flying.next.text .. "|r") or ("|cff8a8a8aThen: " .. dest.name .. "|r"))
@@ -775,7 +775,7 @@ function FG:NavUpdate()
     if leg.kind == "walk" then
         if leg.target.kind == "dest" and yards and yards < 10 then
             nav.ae = nil
-            n.arrow:SetVertexColor(0.35, 1, 0.35)
+            n.arrow:SetVertexColor(1, 1, 1)
             n.info:SetText("|cff40e040You have arrived.|r")
             n.then_:SetText("")
             -- the route ends by itself a moment after you arrive (so the message can be read)

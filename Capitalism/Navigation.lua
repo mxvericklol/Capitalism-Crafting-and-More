@@ -93,9 +93,9 @@ function FG.NavTurn(east, south, facing)
     return (math.atan2(east, -south) + facing) % TWO_PI
 end
 
--- The arrow is one calm colour (the gold of the add-on) and turns smoothly: every frame it eases towards the direction of the target, which
+-- The arrow is one calm colour (a green arrowhead with a white outline) and turns smoothly: every frame it eases towards the direction of the target, which
 -- is worked out again from where you face right now, so it follows a turn of the camera without steps.
-FG.ARROW_COLOR = { 0.95, 0.76, 0.31 }
+FG.ARROW_COLOR = { 1, 1, 1 }                    -- the colours (white outline, green fill) are in the image: it is not tinted
 function FG.ArrowStep(tex, east, south, dt)
     if not east or not GetPlayerFacing then return end
     local facing = GetPlayerFacing()

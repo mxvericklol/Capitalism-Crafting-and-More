@@ -1,5 +1,5 @@
 """Draws Capitalism/Modern/arrow.tga: the navigation arrow (white, pointing up; the game tints it by how far off course you are).
-A folded arrowhead with rounded corners and a dark outline; the left half is a little darker so it reads as a solid shape when tinted."""
+A folded arrowhead with soft corners, a white outline and a green fill; the left half is a little darker so it reads as a solid shape."""
 import os
 import cv2
 import numpy as np
@@ -22,22 +22,24 @@ def rounded(mask, radius):
     return (b > 127).astype(np.uint8) * 255
 
 
-tip, rw, notch, lw = (64, 6), (116, 118), (64, 86), (12, 118)
-outer = rounded(poly([tip, rw, notch, lw]), 7)
+tip, rw, notch, lw = (64, 14), (118, 114), (64, 90), (10, 114)
+outer = rounded(poly([tip, rw, notch, lw]), 11)
 # the inner shape: the same arrowhead pulled in by the outline width
 inner_pts = []
 cx, cy = 64, 80
 for x, y in (tip, rw, notch, lw):
     inner_pts.append((cx + (x - cx) * 0.80, cy + (y - cy) * 0.80))
-inner = rounded(poly(inner_pts), 5)
+inner = rounded(poly(inner_pts), 8)
 left = np.zeros((W, W), np.uint8)
 left[:, : W // 2] = 255
 img = np.zeros((W, W, 4), np.float32)
 outline_a = outer.astype(np.float32) / 255
 fill_a = inner.astype(np.float32) / 255
 shade = np.where(left > 0, 0.80, 1.0).astype(np.float32)
+# a white outline round a green fill (the colours are in the image: the game does not tint it)
+GREEN = np.array([0.30, 0.86, 0.46], np.float32)
 for c in range(3):
-    img[..., c] = outline_a * 0.06 * (1 - fill_a) + fill_a * shade
+    img[..., c] = outline_a * 1.0 * (1 - fill_a) + fill_a * shade * GREEN[c]
 img[..., 3] = outline_a
 small = cv2.resize(img, (N, N), interpolation=cv2.INTER_AREA)
 small = np.clip(small * 255, 0, 255).astype(np.uint8)
@@ -46,14 +48,14 @@ bgra = cv2.cvtColor(small, cv2.COLOR_RGBA2BGRA)
 cv2.imwrite(OUT.replace(".tga", ".png"), bgra)
 from PIL import Image
 Image.fromarray(small, "RGBA").save(OUT, format="TGA", rle=False)
-# a preview with the tints the game uses
-prev = np.zeros((N + 20, N * 3 + 40, 3), np.uint8)
-prev[:] = (30, 26, 22)
-for i, tint in enumerate(((0.35, 1.0, 0.35), (1.0, 0.82, 0.25), (1.0, 0.3, 0.25))):
-    rgb = small[..., :3].astype(np.float32) / 255 * np.array(tint)
-    a = small[..., 3:4].astype(np.float32) / 255
+# a preview on a dark and a light ground
+prev = np.zeros((N + 20, N * 2 + 30, 3), np.uint8)
+prev[:, : N + 15] = (30, 26, 22)
+prev[:, N + 15:] = (150, 130, 100)
+a = small[..., 3:4].astype(np.float32) / 255
+for i in range(2):
     x0 = 10 + i * (N + 10)
     region = prev[10:10 + N, x0:x0 + N].astype(np.float32)
-    prev[10:10 + N, x0:x0 + N] = (region * (1 - a) + rgb[..., ::-1] * 255 * a).astype(np.uint8)
-cv2.imwrite(os.path.join(HERE, "data", "arrow_preview.png"), cv2.resize(prev, None, fx=2, fy=2, interpolation=cv2.INTER_NEAREST))
+    prev[10:10 + N, x0:x0 + N] = (region * (1 - a) + small[..., :3][..., ::-1].astype(np.float32) * a).astype(np.uint8)
+cv2.imwrite(os.path.join(HERE, "data", "arrow_preview.png"), cv2.resize(prev, None, fx=3, fy=3, interpolation=cv2.INTER_NEAREST))
 print("ok", os.path.getsize(OUT))
