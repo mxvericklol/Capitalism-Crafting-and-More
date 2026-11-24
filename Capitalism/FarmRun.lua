@@ -437,8 +437,11 @@ local function Update(_, dt)
                 local picked = stop.got or 0
                 local want = math.max(1, math.floor(stop.n * (s.route.kind == "skinning" and 1 or 1)))
                 if not inCombat then
-                    if picked >= want and now - (stop.lastGot or now) > 1.2 then Advance()
-                    elseif picked > 0 and now - (stop.lastGot or now) > WAIT_AFTER then Advance()
+                    -- a vein is tapped several times (2 to 4): wait for the next cast before moving on
+                    local mining = s.route.kind == "mining"
+                    if not mining and picked >= want and now - (stop.lastGot or now) > 1.2 then Advance()
+                    elseif mining and picked >= want * 4 and now - (stop.lastGot or now) > 2 then Advance()
+                    elseif picked > 0 and now - (stop.lastGot or now) > (mining and 5 or WAIT_AFTER) then Advance()
                     elseif picked == 0 and now - stop.arrived > GIVE_UP then Advance() end
                 end
             end

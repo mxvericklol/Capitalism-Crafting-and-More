@@ -19,7 +19,11 @@ FG.Farm = Farm
 ---------------------------------------------------------------------------
 Farm.RESPAWN = { mining = 600, herbalism = 300, skinning = 180 }       -- how long a node or a beast takes to come back
 Farm.RESPAWN_RARE = 900                                                 -- a beast with only a few spawns in the zone
-Farm.HANDLE = { mining = 5.5, herbalism = 4.5 }                         -- cast and loot at one node
+Farm.HANDLE = { mining = 5.5, herbalism = 4.5 }
+-- A vein takes several taps to empty (2 to 4, a player guide for Forever; 3 on average): every tap is a cast and loots its own batch, so a
+-- vein is worth the batch times the taps and takes the cast times the taps. The chances in the data are per tap (per time looted).
+Farm.TAPS = { mining = 3 }
+Farm.TAP_TIME = 3.5                         -- cast and loot at one node
 Farm.SKIN_TIME = 5                                                      -- skin and loot one beast
 Farm.PULL_TIME = 2                                                      -- walking to a beast and starting the fight
 Farm.DETOUR = 1.25                                                      -- paths are not straight lines
@@ -110,7 +114,7 @@ local cache = {}
 -- The routes depend on the prices (a new scan or another price source), your measured kill speed, your finished runs (they correct the
 -- estimates) and the model itself (Farm.MODEL: raised whenever the way routes are worked out changes). Not on your bags: opening the window
 -- does not make the routes come out again.
-Farm.MODEL = 5
+Farm.MODEL = 6
 local function Stamp()
     local fs = FG.db.farm or {}
     local db = FG.db
@@ -172,13 +176,15 @@ local function GatherTargets(kind)
         for _, it in pairs(a.items) do
             local avg = it.rs / math.max(it.s, 1)
             avg = avg * it.s / (it.s + 20) * (it.stack or Farm.STACK[it.id] or 1)
+            local per = avg                                         -- one tap
+            avg = avg * (Farm.TAPS[kind] or 1)                      -- the whole vein
             local unit = ItemValue(it.id)
             value = value + avg * unit
-            if avg < 0.5 then chance = chance + avg * unit end
+            if per < 0.5 then chance = chance + avg * unit end
             parts[#parts + 1] = { id = it.id, rate = avg, unit = unit }
         end
         table.sort(parts, function(x, y) return x.rate * x.unit > y.rate * y.unit end)
-        list[#list + 1] = { kind = kind, name = a.name, req = a.req, value = value, chance = chance, parts = parts, handle = Farm.HANDLE[kind], respawn = Farm.RESPAWN[kind],
+        list[#list + 1] = { kind = kind, name = a.name, req = a.req, value = value, chance = chance, parts = parts, handle = Farm.HANDLE[kind] + ((Farm.TAPS[kind] or 1) - 1) * Farm.TAP_TIME, respawn = Farm.RESPAWN[kind],
                             points = D.farmNodes[a.name], icon = parts[1] and parts[1].id }
     end
     return list
