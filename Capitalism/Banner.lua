@@ -432,7 +432,13 @@ local function Build()
                 local st = current.plan.steps[i]
                 if not st.gap and shown < 4 then
                     shown = shown + 1
-                    GameTooltip:AddLine(("   %d-%d  %s  x%d"):format(st.s0, st.s1, st.rec.name, st.crafts), 0.8, 0.8, 0.8)
+                    if st.train then                               -- gathering routes: a trainer step or a node, not a recipe
+                        GameTooltip:AddLine(("   %d  Train %s"):format(st.at or st.s0, st.rankName or ""), 0.8, 0.8, 0.8)
+                    elseif st.node then
+                        GameTooltip:AddLine(("   %d-%d  %s  ~%d"):format(st.s0, st.s1, st.node.name, st.count or 0), 0.8, 0.8, 0.8)
+                    elseif st.rec then
+                        GameTooltip:AddLine(("   %d-%d  %s  x%d"):format(st.s0, st.s1, st.rec.name, st.crafts), 0.8, 0.8, 0.8)
+                    end
                 end
             end
         end

@@ -36,6 +36,80 @@ end
 ---------------------------------------------------------------------------
 local ITEM_FILTERS = { { "all", "All" }, { "crafted", "Crafted" }, { "recipes", "Recipe items" } }
 
+-- Every item with a price is a few thousand. Asking the game for all their names at once freezes it (the Classic tab learned that
+-- the hard way), so the list is made a slice at a time: 120 items every 30 ms, asking for the names the game has not loaded in small
+-- numbers, and the table is redrawn now and then as it grows.
+local shippedNames, craftedSet, recipeSet
+local function ShippedName(id)
+    if not shippedNames then
+        shippedNames, craftedSet, recipeSet = {}, {}, {}
+        for itemId, name in pairs(D.recipeMarketNames or {}) do shippedNames[itemId] = name end
+        for _, data in pairs(D.recipeSrc or {}) do
+            if data[1] and data[1] ~= 0 then
+                recipeSet[data[1]] = true
+                if data[2] and not shippedNames[data[1]] then shippedNames[data[1]] = data[2] end
+            end
+        end
+        for _, r in ipairs(D.recipes or {}) do craftedSet[r[4]] = true end
+    end
+    return (D.names and D.names[id]) or shippedNames[id]
+end
+
+local function ItemsState()
+    local stamp = FG:PlanStamp():gsub("|%d+$", "")
+    local S = E.items
+    if S and S.stamp == stamp then return S end
+    S = { stamp = stamp, list = {}, ids = {}, i = 1, pending = {}, requested = 0, rounds = 0, running = false, done = false }
+    for id in pairs(FG.db.prices or {}) do S.ids[#S.ids + 1] = id end
+    ShippedName(0)
+    E.items = S
+    return S
+end
+
+local function PumpItems(redraw)
+    local S = ItemsState()
+    if S.running or (S.done and #S.pending == 0) then return S end
+    S.running = true
+    local function Slice()
+        if E.items ~= S then S.running = false return end
+        local n = 0
+        while S.i <= #S.ids and n < 120 do
+            local id = S.ids[S.i]
+            S.i = S.i + 1
+            n = n + 1
+            local price = FG:GetPrice(id)
+            if price then
+                local name = ShippedName(id) or (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id))
+                if name then
+                    S.list[#S.list + 1] = { id = id, name = name, lname = name:lower(), price = price, crafted = craftedSet[id], recipe = recipeSet[id] }
+                else
+                    S.pending[#S.pending + 1] = id
+                    if C_Item and C_Item.RequestLoadItemDataByID and S.requested < 600 then
+                        S.requested = S.requested + 1
+                        pcall(C_Item.RequestLoadItemDataByID, id)
+                    end
+                end
+            end
+        end
+        if S.i <= #S.ids then
+            if S.i % 2400 < 120 then redraw() end
+            C_Timer.After(0.03, Slice)
+        else
+            S.running, S.done = false, true
+            -- names the game had not loaded yet: asked again a little later (a few rounds)
+            if #S.pending > 0 and S.rounds < 8 then
+                S.rounds = S.rounds + 1
+                local again = S.pending
+                S.pending, S.ids, S.i, S.requested, S.done = {}, again, 1, 0, false
+                C_Timer.After(2.5, function() PumpItems(redraw) end)
+            end
+            redraw()
+        end
+    end
+    Slice()
+    return S
+end
+
 local function ItemsView(filter)
     local v = E.views["items_" .. filter]
     if v then return v end
@@ -57,12 +131,13 @@ local function ItemsView(filter)
         },
     }
     v.build = function()
-        -- the list of the Classic Items tab: it reads the view and the search text from the addon, so they are set for the call
-        local keepView, keepSearch = FG.currentView, FG.itemsSearch
-        FG.currentView, FG.itemsSearch = { filter = filter }, ""
-        local ok = pcall(FG.ItemsBuildList, FG)
-        FG.currentView, FG.itemsSearch = keepView, keepSearch
-        return ok and FG.itemsList or {}
+        local S = PumpItems(E.redraw or function() end)
+        if filter == "all" then return S.list end
+        local out = {}
+        for _, e in ipairs(S.list) do
+            if (filter == "crafted" and e.crafted) or (filter == "recipes" and e.recipe) then out[#out + 1] = e end
+        end
+        return out
     end
     v.tooltip = function(e)
         local ok = pcall(GameTooltip.SetHyperlink, GameTooltip, "item:" .. e.id)
@@ -127,6 +202,7 @@ end
 local function BaseList(v, force)
     local c = E.cache[v.key]
     local stamp = Stamp(v)
+    if v.itemsFilter then stamp = stamp .. "|" .. (E.items and #E.items.list or 0) end
     if c and c.stamp == stamp and not force then return c.list end
     FG:RefreshSkills()
     E.ctx = Context()
@@ -346,10 +422,13 @@ M.AddPage("economy", "Economy", M.ICON.gold, function(p)
             b.label:SetTextColor(M.RGB(on and "gold" or "text"))
             b.icon:SetAccent(on and "gold" or "border")
         end
+        local chipW = math.min(112, math.floor((W - (math.max(#subs, 1) - 1) * 4) / math.max(#subs, 1)))
         for i, c in ipairs(P.chips) do
             local s = subs[i]
             if s then
                 c:Show(); c.index = i; c:SetLabel(s.label)
+                c:SetSize(chipW, 24)
+                c:ClearAllPoints(); c:SetPoint("TOPLEFT", p, "TOPLEFT", 28 + (i - 1) * (chipW + 4), -132)
                 c:SetBackdropColor(i == subIndex and 0.16 or 0.14, i == subIndex and 0.14 or 0.155, i == subIndex and 0.07 or 0.215, 1)
                 c:SetBackdropBorderColor(M.RGB(i == subIndex and "gold" or "border"))
                 c.label:SetTextColor(M.RGB(i == subIndex and "gold" or "mute"))
@@ -380,18 +459,14 @@ M.AddPage("economy", "Economy", M.ICON.gold, function(p)
             P.empty:SetText(FG:HasLiveData() and "Nothing matches. Try another profession, or clear the search and filters."
                 or "No price data yet. Scan the Auction House (or use Auctionator) and this fills in.")
         end
-        P.status:SetText(("%d entries   |   Prices: %s"):format(#list, FG:SourceDescription()))
-        if v.itemsFilter and (FG.itemsMissing or 0) > 0 and (E.retries or 0) < 4 and not E.retryPending then
-            E.retryPending = true
-            C_Timer.After(2, function()
-                E.retryPending = false; E.retries = (E.retries or 0) + 1
-                E.cache[v.key] = nil
-                if P.frame and P.frame:IsVisible() then P.Refresh(false) end
-            end)
-        end
+        local loading = (v.itemsFilter and E.items and not E.items.done)
+            and ("   |   loading item names " .. math.min(E.items.i, #E.items.ids) .. " / " .. #E.items.ids) or ""
+        P.status:SetText(("%d entries   |   Prices: %s%s"):format(#list, FG:SourceDescription(), loading))
+
     end
 
     P.frame = p
+    E.redraw = function() if p:IsVisible() then P.Refresh(false) end end
     local obj = {}
     function obj:Refresh() E.retries = 0; P.Refresh(false) end
     return obj
