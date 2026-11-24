@@ -1099,6 +1099,43 @@ function FG:GatherPlan(key, from, to, opts)
         end
     end
 
+    -- A short step is not worth a trip to another zone (one skinning level in Riverglades, then all the way back): the step before or
+    -- after it takes those skill points instead, even if it is a little worse there. Only when neither node can give a skill-up on
+    -- those levels does the short step stay.
+    local function Covers(node, s0, s1)
+        for lvl = s0, s1 - 1 do
+            if FG.GatherChance(node, lvl) <= 0 then return false end
+        end
+        return true
+    end
+    local MIN_SPAN, MIN_GATHERS = 12, 8
+    local merged = true
+    while merged do
+        merged = false
+        for i, st in ipairs(steps) do
+            if st.node and #steps > 1 and ((st.s1 - st.s0) < MIN_SPAN or st.expected < MIN_GATHERS) then
+                local prev, nxt = steps[i - 1], steps[i + 1]
+                if prev and prev.node and Covers(prev.node, st.s0, st.s1) then
+                    prev.s1 = st.s1
+                    table.remove(steps, i)
+                    merged = true
+                    break
+                elseif nxt and nxt.node and Covers(nxt.node, st.s0, st.s1) then
+                    nxt.s0 = st.s0
+                    table.remove(steps, i)
+                    merged = true
+                    break
+                end
+            end
+        end
+    end
+    for _, st in ipairs(steps) do                        -- the gathers of a step: one per skill point, divided by the chance of a skill-up
+        if st.node then
+            local exp = 0
+            for lvl = st.s0, st.s1 - 1 do exp = exp + 1 / math.max(FG.GatherChance(st.node, lvl), 0.01) end
+            st.expected = exp
+        end
+    end
     local total, value, fees = 0, 0, 0
     for _, st in ipairs(steps) do
         if st.train then
