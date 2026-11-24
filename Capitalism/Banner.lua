@@ -215,7 +215,7 @@ function FG:RouteTasks()
     for _, t in ipairs(step.tools or {}) do
         local name = (t.id and self:ItemName(t.id)) or t.name or "a tool"
         Add({ key = "tool:" .. (t.id or name), kind = "tool", title = "Get a tool", text = "Get " .. name, icon = t.id and self:ItemIcon(t.id) or nil,
-            detail = t.price and ("About " .. self.FormatMoney(t.price) .. " on the Auction House") or "Needed for this recipe",
+            detail = t.crafted and ("Make it yourself: about " .. self.FormatMoney(t.price or 0)) or (t.price and ("About " .. self.FormatMoney(t.price) .. " on the Auction House") or "Needed for this recipe"),
             go = t.id and function()
                 if FG.ahOpen then FG:PurchaseItem(t.id, 1) else FG:Print("Open the Auction House to buy " .. name .. ".") end
             end or nil, goLabel = "Buy" })

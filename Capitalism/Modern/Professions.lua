@@ -66,7 +66,7 @@ local function Compute()
     if plan then
         local sel = st.sel
         if not (sel and plan.steps[sel] and not plan.steps[sel].gap) then
-            st.sel, st.selLearn = nil, false
+            st.sel, st.selLearn, st.selTool = nil, false, nil
             for i, step in ipairs(plan.steps) do if not step.gap then st.sel = i break end end
         end
     end
@@ -76,7 +76,10 @@ end
 local function Entries(plan)
     local out = {}
     for i, step in ipairs(plan and plan.steps or {}) do
-        if not step.gap and step.fee and step.fee > 0 then out[#out + 1] = { pi = i, step = step, learn = true } end
+        if not step.gap then
+            for _, t in ipairs(step.tools or {}) do out[#out + 1] = { pi = i, step = step, tool = t } end
+            if step.fee and step.fee > 0 then out[#out + 1] = { pi = i, step = step, learn = true } end
+        end
         out[#out + 1] = { pi = i, step = step }
     end
     return out
@@ -112,6 +115,11 @@ local function MatLines()
     for _, m in ipairs(FG:LevelMaterials(plan, step)) do
         local have = ItemCount(m.id)
         local price = FG:ReagentPrice(m.id)
+        if not price then
+            for _, stp in ipairs(plan.steps) do
+                for _, t in ipairs(stp.tools or {}) do if t.id == m.id and t.price then price = t.price end end
+            end
+        end
         local buy = math.max(m.qty - have, 0)
         out[#out + 1] = { id = m.id, need = m.qty, have = have, buy = buy, price = price, total = price and price * buy or nil }
     end
@@ -265,18 +273,27 @@ local function BuildRoute(p)
         r.dot = r:CreateTexture(nil, "OVERLAY")
         r.dot:SetSize(3, 30)
         r.dot:SetPoint("LEFT", r, "LEFT", 0, 0)
-        r:SetScript("OnClick", function(s) P.st.sel = s.planIndex; P.st.selLearn = s.learn and true or false; P.st.whole = false; R.Update(true) end)
+        r:SetScript("OnClick", function(s) P.st.sel = s.planIndex; P.st.selLearn = s.learn and true or false; P.st.selTool = s.tool; P.st.whole = false; R.Update(true) end)
         r:SetScript("OnEnter", function(s) if not s.isSel then s:SetBackdropBorderColor(M.RGB("mute")) end end)
         r:SetScript("OnLeave", function(s) if not s.isSel then s:SetBackdropBorderColor(M.RGB("border")) end end)
         return r
     end, function(r, e, index)
         local step = e.step
-        r.index, r.planIndex, r.learn = index, e.pi, e.learn
-        local sel = (P.st.sel == e.pi) and ((P.st.selLearn and true or false) == (e.learn and true or false)) and not P.st.whole
+        r.index, r.planIndex, r.learn, r.tool = index, e.pi, e.learn, e.tool
+        local sel = (P.st.sel == e.pi) and ((P.st.selLearn and true or false) == (e.learn and true or false))
+            and (P.st.selTool == e.tool) and not P.st.whole
         r.isSel = sel
         r:SetBackdropColor(M.RGB(sel and "panel2" or "panel"))
         r:SetBackdropBorderColor(M.RGB(sel and "gold" or "border"))
-        if e.learn then
+        if e.tool then
+            local t = e.tool
+            r.icon:SetIcon(t.id and FG:ItemIcon(t.id) or "Interface\\Icons\\INV_Hammer_20")
+            r.name:SetText((t.crafted and "Make " or "Get ") .. ((t.id and FG:ItemName(t.id)) or t.name or "a tool"))
+            r.name:SetTextColor(M.RGB("blue"))
+            r.sub:SetText(t.crafted and (t.how or "Make it yourself") or "Auction House or a vendor")
+            r.count:SetText(t.price and Money(t.price) or "|cff888888?|r")
+            r.dot:SetColorTexture(M.RGB("blue"))
+        elseif e.learn then
             r.icon:SetIcon("Interface\\Icons\\INV_Scroll_03")
             r.name:SetText("Learn " .. step.rec.name)
             r.name:SetTextColor(M.RGB("gold"))
@@ -414,7 +431,7 @@ local function BuildRoute(p)
                 seg.hl = seg:CreateTexture(nil, "OVERLAY")
                 seg.hl:SetAllPoints(); seg.hl:SetColorTexture(1, 1, 1, 0.25); seg.hl:Hide()
                 seg:SetScript("OnClick", function(s) if not s.gap then
-                        P.st.sel, P.st.selLearn, P.st.whole = s.index, false, false
+                        P.st.sel, P.st.selLearn, P.st.selTool, P.st.whole = s.index, false, nil, false
                         R.Update(true)
                         for n, e in ipairs(R.entries or {}) do if e.pi == s.index and not e.learn then R.list:ScrollTo(n) break end end
                     end
@@ -453,6 +470,15 @@ local function BuildRoute(p)
             D2.range:SetText(plan and ("Skill %d to %d"):format(plan.from, plan.to) or "")
             D2.info:SetText(plan and ("Crafting time about " .. FG.FormatDuration(plan.seconds or 0)) or "")
             D2.tools:SetText((plan and (plan.toolCost or 0) > 0) and ("Tools to buy: " .. Money(plan.toolCost)) or "")
+        elseif st.selTool and step and not step.gap then
+            local t = st.selTool
+            D2.title:SetText((t.crafted and "Make " or "Get ") .. ((t.id and FG:ItemName(t.id)) or t.name or "a tool"))
+            D2.icon:SetIcon(t.id and FG:ItemIcon(t.id) or "Interface\\Icons\\INV_Hammer_20")
+            D2.range:SetText(("Needed from skill %d (%s)"):format(step.s0, step.rec.name))
+            D2.info:SetText("Cost: " .. (t.price and Money(t.price) or "|cff888888no price|r"))
+            D2.tools:SetText(t.crafted and ((t.how or "Make it yourself") .. ". The price is its materials and the recipe.")
+                or "Buy it on the Auction House or from a vendor.")
+            D2.goTrainer.trainer = nil
         elseif st.selLearn and step and not step.gap then
             local rec = step.rec
             D2.title:SetText("Learn " .. rec.name)
@@ -485,7 +511,7 @@ local function BuildRoute(p)
         end
         D2.mode:Refresh()
 
-        local learnMode = st.selLearn and step and not step.gap and not st.whole
+        local learnMode = (st.selLearn or st.selTool) and step and not step.gap and not st.whole
         local lines = learnMode and {} or MatLines()
         local off = math.min(P.matOffset or 0, math.max(0, #lines - MAT_ROWS))
         P.matOffset = off
@@ -507,8 +533,8 @@ local function BuildRoute(p)
                 row:Hide()
             end
         end
-        D2.more:SetText(learnMode and "Nothing to buy for this: the recipe is learned once." or (#lines > MAT_ROWS and "scroll for more materials" or ""))
-        D2.total:SetText(learnMode and ("Recipe: " .. Money(step.fee)) or ("To buy: " .. Money(buyTotal)))
+        D2.more:SetText(learnMode and "Nothing to buy for this row: its cost is in the route total." or (#lines > MAT_ROWS and "scroll for more materials" or ""))
+        D2.total:SetText(learnMode and (st.selTool and ("Tool: " .. Money(st.selTool.price)) or ("Recipe: " .. Money(step.fee))) or ("To buy: " .. Money(buyTotal)))
         local vV, aV, fee
         if st.whole then vV, aV, fee = plan and plan.vendorValue or 0, plan and plan.ahValue or 0, plan and plan.fees or 0
         elseif step and not step.gap then vV, aV, fee = step.vendorValue or 0, step.ahValue or 0, step.fee or 0 end

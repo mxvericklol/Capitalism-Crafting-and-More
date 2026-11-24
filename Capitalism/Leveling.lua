@@ -279,7 +279,38 @@ local function OwnValue(self, id)
     return v * 0.85
 end
 
--- tools a recipe needs that the player does not carry: { { id, name, price }, ... } (price is nil for a tool we cannot price)
+-- Tools that nobody sells on the Auction House (the Runed enchanting rods) are made: the price of such a tool is what it costs to make
+-- from its materials, whichever profession makes the parts, plus the recipe's fee when it is not known yet.
+local productIndex
+local function ProductRec(id)
+    if not productIndex then
+        productIndex = {}
+        for _, p in ipairs(D.levelingProfs or {}) do
+            for _, r in ipairs(Prepare(p[1])) do
+                if r.product and r.product > 0 and not r.cd and not productIndex[r.product] then productIndex[r.product] = r end
+            end
+        end
+    end
+    return productIndex[id]
+end
+
+local function MadeCost(self, id, depth)
+    local p = self:ReagentPrice(id)
+    if p then return p, nil end
+    if depth > 3 then return nil end
+    local rec = ProductRec(id)
+    if not rec then return nil end
+    local cost = 0
+    for _, g in ipairs(rec.reagents) do
+        local u = MadeCost(self, g[1], depth + 1)
+        if not u then return nil end
+        cost = cost + u * g[2]
+    end
+    local fee = (rec.fee > 0 and not (FG.IsRecipeKnown and FG.IsRecipeKnown(rec))) and rec.fee or 0
+    return (cost + CRAFT_EFFORT) / (rec.yield or 1) + fee, rec
+end
+
+-- tools a recipe needs that the player does not carry: { { id, name, price, crafted, how }, ... } (price is nil for a tool we cannot price)
 function FG:LevelMissingTools(rec)
     local out = {}
     for _, t in ipairs(rec.toolList or {}) do
@@ -288,7 +319,10 @@ function FG:LevelMissingTools(rec)
             if OwnedCount(alt) > 0 then have = true break end
         end
         if not have then
-            out[#out + 1] = { id = t.id, name = t.name, price = t.id and self:ReagentPrice(t.id) or nil }
+            local price, made = nil, nil
+            if t.id then price, made = MadeCost(self, t.id, 1) end
+            out[#out + 1] = { id = t.id, name = t.name, price = price, crafted = made ~= nil,
+                              how = made and ("Make it: " .. made.name) or nil, makeRec = made }
         end
     end
     return out
@@ -400,6 +434,8 @@ local function KnownRecipe(rec)
 end
 
 -- the best recipe for each skill point from..to-1, then grouped into steps
+FG.IsRecipeKnown = KnownRecipe
+
 function FG:LevelSolve(key, from, to, opts)
     opts = opts or {}
     from = math.max(1, math.floor(from or 1))
