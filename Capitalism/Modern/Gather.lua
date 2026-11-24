@@ -168,17 +168,17 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
         d.tiles[i] = t
     end
     d.types = {}
-    for i = 1, 4 do
+    for i = 1, 3 do
         local fs = M.Text(d, 11, "text")
-        fs:SetPoint("TOPLEFT", d, "TOPLEFT", 12, -66 - (i - 1) * 17)
-        fs:SetWidth(500)
+        fs:SetPoint("TOPLEFT", d, "TOPLEFT", 12, -62 - (i - 1) * 15)
+        fs:SetWidth(540)
         d.types[i] = fs
     end
     d.note = M.Text(d, 10, "mute")
     d.note:SetPoint("BOTTOMLEFT", d, "BOTTOMLEFT", 12, 8)
-    d.note:SetWidth(500)
+    d.note:SetWidth(540)
     d.note:SetWordWrap(true)
-    d.note:SetHeight(24)
+    d.note:SetHeight(26)
     d.note:SetJustifyV("BOTTOM")
 
     d.start = M.Button(d, "Start route", 190, 34, true)
@@ -227,7 +227,11 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
         d2.tiles[4].value:SetTextColor(M.RGB(route.eff >= 0.95 and "green" or "gold"))
         for i, fs in ipairs(d2.types) do
             local t = route.types[i]
-            if t then
+            if i == 3 and #route.types > 3 then
+                -- more kinds than fit: the third line says how many more there are (the table above names the biggest)
+                fs:SetText(("|cff8b93a0+ %d more kinds on this route|r"):format(#route.types - 2))
+                fs:Show()
+            elseif t then
                 local skill = t.req and t.req > 1 and ("  |cff8b93a0skill %d|r"):format(t.req) or ""
                 local extra = (t.chance or 0) > 0 and t.value > 0 and (t.chance / t.value) >= 0.02
                     and ("  |cff8b93a0%d%% from chance drops|r"):format(math.floor(t.chance / t.value * 100 + 0.5)) or ""
@@ -237,12 +241,12 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
                 fs:Hide()
             end
         end
-        local mountText = route.mount and "mounted on the long legs" or "on foot"
-        local extra = route.eff < 0.95 and ("  The loop is shorter than the respawn time (%s): only about %d%% of the stops are back."):format(
-            FG.FormatDuration and FG.FormatDuration(route.respawn) or "?", math.floor(route.eff * 100 + 0.5)) or "  The loop is long enough for everything to respawn."
-        local cal = route.cal and (("  Corrected by your last %d runs (x%.2f).")):format(route.calRuns, route.cal) or ""
-        local sat = (route.sat and route.sat < 0.98) and ("  Selling that much would lower the prices: values cut to %d%%."):format(math.floor(route.sat * 100 + 0.5)) or ""
-        d2.note:SetText(("%d stops, about %d yards, %s.%s%s%s"):format(route.stops, math.floor(route.yards), mountText, extra, sat, cal))
+        -- short: the long wording does not fit under the targets
+        local parts = { ("%d stops, %d yards, %s"):format(route.stops, math.floor(route.yards), route.mount and "mounted" or "on foot") }
+        if route.eff < 0.95 then parts[#parts + 1] = ("only ~%d%% of the stops are back by the next lap"):format(math.floor(route.eff * 100 + 0.5)) end
+        if route.sat and route.sat < 0.98 then parts[#parts + 1] = ("selling this much lowers prices (values cut to %d%%)"):format(math.floor(route.sat * 100 + 0.5)) end
+        if route.cal then parts[#parts + 1] = ("corrected by your last %d runs (x%.2f)"):format(route.calRuns, route.cal) end
+        d2.note:SetText(table.concat(parts, "  |  "))
     end
 
     local token = 0
