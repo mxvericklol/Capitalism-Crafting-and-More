@@ -218,7 +218,9 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
             local t = route.types[i]
             if t then
                 local skill = t.req and t.req > 1 and ("  |cff8b93a0skill %d|r"):format(t.req) or ""
-                fs:SetText(("|cffe8e6dc%s|r  |cff8b93a0x%d|r   %s each%s"):format(t.name, t.count, Money(t.value), skill))
+                local extra = (t.chance or 0) > 0 and t.value > 0 and (t.chance / t.value) >= 0.02
+                    and ("  |cff8b93a0%d%% from chance drops|r"):format(math.floor(t.chance / t.value * 100 + 0.5)) or ""
+                fs:SetText(("|cffe8e6dc%s|r  |cff8b93a0x%d|r   %s each%s%s"):format(t.name, t.count, Money(t.value), skill, extra))
                 fs:Show()
             else
                 fs:Hide()

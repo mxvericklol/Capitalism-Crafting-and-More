@@ -120,7 +120,7 @@ local function GatherTargets(kind)
             local name, req, zones, rate, sample = n[1], n[2], n[3], n[4], n[5]
             local skip = false
             for _, bad in ipairs(k.skip) do if name:find(bad, 1, true) then skip = true end end
-            if not skip and rate >= 0.3 and D.farmNodes and D.farmNodes[name] then
+            if not skip and rate > 0 and D.farmNodes and D.farmNodes[name] then
                 local a = acc[name]
                 if not a then a = { name = name, req = req, items = {}, sample = 0 }; acc[name] = a; order[#order + 1] = a end
                 local it = a.items[item]
@@ -132,15 +132,20 @@ local function GatherTargets(kind)
     end
     local list = {}
     for _, a in ipairs(order) do
-        local value, parts = 0, {}
+        -- what one node gives is every item it can give: the expected value is the sum of chance x quantity x price. Chance drops count
+        -- like the main item (a node that gives a 7% extra worth 20 gold is worth 1g 40s more). A chance seen on few nodes is pulled
+        -- towards zero (20 more samples of nothing), so one lucky find does not make a node look rich.
+        local value, chance, parts = 0, 0, {}
         for _, it in pairs(a.items) do
-            local avg = it.rs / math.max(it.s, 1) * (Farm.STACK[it.id] or 1)
+            local avg = it.rs / math.max(it.s, 1)
+            avg = avg * it.s / (it.s + 20) * (Farm.STACK[it.id] or 1)
             local unit = SellValue(it.id)
             value = value + avg * unit
+            if avg < 0.5 then chance = chance + avg * unit end
             parts[#parts + 1] = { id = it.id, rate = avg, unit = unit }
         end
         table.sort(parts, function(x, y) return x.rate * x.unit > y.rate * y.unit end)
-        list[#list + 1] = { name = a.name, req = a.req, value = value, parts = parts, handle = Farm.HANDLE[kind], respawn = Farm.RESPAWN[kind],
+        list[#list + 1] = { name = a.name, req = a.req, value = value, chance = chance, parts = parts, handle = Farm.HANDLE[kind], respawn = Farm.RESPAWN[kind],
                             points = D.farmNodes[a.name], icon = parts[1] and parts[1].id }
     end
     return list
@@ -148,12 +153,12 @@ end
 
 local function MobTargets(kind)
     local list = {}
-    local function Add(name, minL, maxL, value, parts, sample)
+    local function Add(name, minL, maxL, value, parts, sample, chance)
         local pts = D.farmMobs and D.farmMobs[name]
         if not pts then return end
         local lvl = math.floor((minL + maxL) / 2 + 0.5)
         list[#list + 1] = { name = name, req = FG.SkinSkillFor(lvl), level = lvl, levels = minL == maxL and tostring(minL) or (minL .. "-" .. maxL),
-                            value = value, parts = parts, respawn = Farm.RESPAWN.skinning, points = pts, mob = true, sample = sample,
+                            value = value, chance = chance or 0, parts = parts, respawn = Farm.RESPAWN.skinning, points = pts, mob = true, sample = sample,
                             icon = parts[1] and parts[1].id }
     end
     for _, m in ipairs(D.mobs or {}) do
@@ -163,8 +168,12 @@ local function MobTargets(kind)
         if class == 0 and not dungeon and sample >= 30 and not (list[name]) then
             local ev = FG:EvalMob(m)
             local parts = {}
-            for _, d in ipairs(ev.drops) do parts[#parts + 1] = { id = d.id, rate = d.rate * (d.stack or 1), unit = d.price * (1 - FG.AH_CUT) } end
-            if #parts > 0 then Add(name, minL, maxL, ev.ev, parts, sample) end
+            local chance = 0
+            for _, d in ipairs(ev.drops) do
+                parts[#parts + 1] = { id = d.id, rate = d.rate * (d.stack or 1), unit = d.price * (1 - FG.AH_CUT) }
+                if d.rate < 0.5 then chance = chance + d.value end
+            end
+            if #parts > 0 then Add(name, minL, maxL, ev.ev, parts, sample, chance) end
         end
     end
     local have = {}
@@ -420,7 +429,7 @@ local function RouteFor(kind, zone, chosen, stopsList, mount)
     ev.nodes = nodes
     for name, c in pairs(byName) do
         for _, t in ipairs(chosen) do
-            if t.name == name then types[#types + 1] = { name = name, count = c, value = t.value, req = t.req, icon = t.icon, parts = t.parts, level = t.levels } end
+            if t.name == name then types[#types + 1] = { name = name, count = c, value = t.value, chance = t.chance, req = t.req, icon = t.icon, parts = t.parts, level = t.levels } end
         end
     end
     table.sort(types, function(a, b) return a.value * a.count > b.value * b.count end)
