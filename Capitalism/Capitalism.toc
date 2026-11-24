@@ -21,6 +21,7 @@ Data_Tools.lua
 Data_NPCs.lua
 Data_Transport.lua
 Core.lua
+Debug.lua
 Sales.lua
 Scan.lua
 Calc.lua
