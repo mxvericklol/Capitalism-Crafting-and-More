@@ -114,7 +114,7 @@ local cache = {}
 -- The routes depend on the prices (a new scan or another price source), your measured kill speed, your finished runs (they correct the
 -- estimates) and the model itself (Farm.MODEL: raised whenever the way routes are worked out changes). Not on your bags: opening the window
 -- does not make the routes come out again.
-Farm.MODEL = 8
+Farm.MODEL = 9
 local function Stamp()
     local fs = FG.db.farm or {}
     local db = FG.db
@@ -528,22 +528,55 @@ end
 -- Tighten a loop: a stop that costs more time than it earns (a spot far off the way, or one where a node is rarely up) is dropped while
 -- that makes the loop pay more per hour. The loop stays closed and in order, so nothing has to be walked again.
 local function Prune(order, mount, respawn)
-    local best = Evaluate(order, mount, respawn)
-    while #order > 6 do
-        local n = #order
+    local n = #order
+    if n <= 6 then return order end
+    -- the stops as a ring (previous and next), with the totals of the lap kept up to date: dropping a stop only changes the two legs
+    -- around it, so every step is a few lookups, not a new lap
+    local prev, nxt, alive = {}, {}, {}
+    for i = 1, n do prev[i], nxt[i], alive[i] = (i - 2) % n + 1, i % n + 1, true end
+    local function Leg2(i, j) return Leg(Dist(order[i], order[j]), mount) end
+    local travel, work, value = 0, 0, 0
+    for i = 1, n do
+        travel = travel + Leg2(i, nxt[i])
+        work, value = work + order[i].work, value + order[i].value
+    end
+    local function Rate(tr, wk, vl)
+        local eff = 1
+        for _ = 1, 4 do eff = math.min(1, (tr + eff * wk) / respawn) end
+        local lap = tr + eff * wk
+        return lap > 0 and vl * eff * 3600 / lap or 0
+    end
+    local ratio = {}
+    local function Ratio(i)
+        local p, q = prev[i], nxt[i]
+        local saved = Leg2(p, i) + Leg2(i, q) - Leg2(p, q)
+        return order[i].value / math.max(saved + order[i].work, 0.1)
+    end
+    for i = 1, n do ratio[i] = Ratio(i) end
+    local best = Rate(travel, work, value)
+    local count = n
+    while count > 6 do
         local worst, wr
         for i = 1, n do
-            local prev, cur, nxt = order[(i - 2) % n + 1], order[i], order[i % n + 1]
-            local saved = Leg(Dist(prev, cur), mount) + Leg(Dist(cur, nxt), mount) - Leg(Dist(prev, nxt), mount)
-            local ratio = cur.value / math.max(saved + cur.work, 0.1)
-            if not wr or ratio < wr then worst, wr = i, ratio end
+            if alive[i] and (not wr or ratio[i] < wr) then worst, wr = i, ratio[i] end
         end
-        local trial = {}
-        for i = 1, n do if i ~= worst then trial[#trial + 1] = order[i] end end
-        local ev = Evaluate(trial, mount, respawn)
-        if ev.gph > best.gph * 1.001 then order, best = trial, ev else break end
+        local p, q = prev[worst], nxt[worst]
+        local newTravel = travel - Leg2(p, worst) - Leg2(worst, q) + Leg2(p, q)
+        local g = Rate(newTravel, work - order[worst].work, value - order[worst].value)
+        if g <= best * 1.001 then break end
+        travel, work, value, best = newTravel, work - order[worst].work, value - order[worst].value, g
+        alive[worst] = false
+        nxt[p], prev[q] = q, p
+        count = count - 1
+        ratio[p], ratio[q] = Ratio(p), Ratio(q)
     end
-    return order
+    if count == n then return order end
+    local out = {}
+    local start
+    for i = 1, n do if alive[i] then start = i break end end
+    local k = start
+    for _ = 1, count do out[#out + 1] = order[k]; k = nxt[k] end
+    return out
 end
 
 -- On the way: the loop is planned for the most valuable kinds, but it passes other spots (a vein of another kind next to the path, a lesser
@@ -780,6 +813,21 @@ local function Slim(routes)
         out[#out + 1] = c
     end
     return out
+end
+
+-- the routes if they are already there (in the memory, or saved for these prices and settings), without working anything out
+function Farm.Cached(kind, opts)
+    local key = kind .. "|" .. tostring(opts.skill) .. "|" .. tostring(opts.fit) .. "|" .. tostring(opts.mount) .. "|" .. (opts.level or 0) .. "|" .. Stamp()
+    local c = routeCache[kind]
+    if c and c.key == key and c.routes then return c.routes end
+    if c and c.key == key and not c.routes then return nil, true end                 -- being worked out right now
+    FG.db.farmCache = FG.db.farmCache or {}
+    local saved = FG.db.farmCache[kind .. "|" .. tostring(opts.skill) .. "|" .. tostring(opts.fit) .. "|" .. tostring(opts.mount)]
+    if saved and saved.key == key and saved.routes and #saved.routes > 0 then
+        routeCache[kind] = { key = key, routes = saved.routes, waiting = {} }
+        return saved.routes
+    end
+    return nil
 end
 
 -- Routes come from the memory, or from the saved ones, as long as the prices and the settings are the same; they are only worked out

@@ -203,8 +203,13 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
     d.rebuild = M.Button(d, "Recalculate", 190, 26)
     d.rebuild:SetPoint("TOPRIGHT", d, "TOPRIGHT", -12, -86)
     d.rebuild.tip = "Work the routes out again from the current prices."
-    d.rebuild:SetScript("OnClick", function() P.Refresh(true) end)
+    d.rebuild:SetScript("OnClick", function() P.Load(true) end)
 
+    P.autoLoad = {}
+    P.loadBtn = M.Button(p, "Load routes", 190, 36, true)
+    P.loadBtn:SetPoint("CENTER", P.list, "CENTER", 0, -34)
+    P.loadBtn:SetScript("OnClick", function() P.Load(false) end)
+    P.loadBtn:Hide()
     P.status = M.Text(p, 11, "mute")
     P.status:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 28, 12)
 
@@ -258,30 +263,62 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
         P.skillText:SetText(rank and ("Only my skill and level  |cff8b93a0(%s %d, level %d)|r"):format(kind.label, rank, lvl)
             or ("Only my skill and level  |cff8b93a0(%s not learned yet, level %d)|r"):format(kind.label, lvl))
         P.headNodes:SetText(kind.noun:upper())
+        P.loadBtn:Hide()
         if not FG:HasLiveData() then
             P.list:SetData({}, false); P.detail:Hide()
             P.empty:SetText("No price data yet. Scan the Auction House (or use Auctionator) and the routes fill in.")
             P.empty:Show(); P.status:SetText("")
             return
         end
+        if force then P.Load(true) return end
+        -- routes already worked out for these prices and settings come at once; otherwise nothing is worked out until you ask
+        -- (after the first time for a profession, changing a filter works them out again by itself)
+        local routes = Farm.Cached(kind.key, Opts())
+        if routes then P.Show(routes) return end
+        if P.autoLoad[kind.key] then P.Load(false) return end
+        token = token + 1
+        P.list:SetData({}, false)
+        P.detail:Hide()
+        P.empty:SetText(("The %s routes are not worked out yet for the current prices.\nIt takes a little while and the game may stutter."):format(kind.label))
+        P.empty:SetWordWrap(true)
+        P.empty:SetWidth(420)
+        P.empty:ClearAllPoints()
+        P.empty:SetPoint("CENTER", P.list, "CENTER", 0, 26)
+        P.empty:Show()
+        P.loadBtn:Show()
+        P.status:SetText("Prices: " .. FG:SourceDescription())
+    end
+
+    function P.Show(routes)
+        local cfg = Cfg()
+        for i, r in ipairs(routes) do r.key = r.zone .. ":" .. (r.types[1] and r.types[1].name or i) .. ":" .. i end
+        P.loadBtn:Hide()
+        P.list:SetData(routes, false)
+        P.empty:SetShown(#routes == 0)
+        P.empty:ClearAllPoints(); P.empty:SetPoint("CENTER", P.list, "CENTER", 0, 0)
+        if #routes == 0 then P.empty:SetText("No routes for this filter. Turn off 'Only my skill and level' to see them all.") end
+        local pick
+        for _, r in ipairs(routes) do if r.key == cfg.sel then pick = r end end
+        P.Select(pick or routes[1])
+        P.status:SetText(("%d routes   |   Prices: %s"):format(#routes, FG:SourceDescription()))
+    end
+
+    function P.Load(force)
+        local kind = KindInfo(Cfg().kind)
+        P.autoLoad[kind.key] = true
+        P.loadBtn:Hide()
         token = token + 1
         local mine = token
         P.list:SetData({}, false)
         P.detail:Hide()
+        P.empty:ClearAllPoints(); P.empty:SetPoint("CENTER", P.list, "CENTER", 0, 0)
         P.empty:SetText("Working out the routes...")
         P.empty:Show()
         P.status:SetText("Prices: " .. FG:SourceDescription())
         if force then Farm.Invalidate(kind.key) end
         Farm.Routes(kind.key, Opts(), function(routes)
             if mine ~= token or not p:IsVisible() then return end
-            for i, r in ipairs(routes) do r.key = r.zone .. ":" .. (r.types[1] and r.types[1].name or i) .. ":" .. i end
-            P.list:SetData(routes, false)
-            P.empty:SetShown(#routes == 0)
-            if #routes == 0 then P.empty:SetText("No routes for this filter. Turn off 'Only my skill and level' to see them all.") end
-            local pick
-            for _, r in ipairs(routes) do if r.key == cfg.sel then pick = r end end
-            P.Select(pick or routes[1])
-            P.status:SetText(("%d routes   |   Prices: %s"):format(#routes, FG:SourceDescription()))
+            P.Show(routes)
         end)
     end
 
