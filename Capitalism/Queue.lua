@@ -133,7 +133,7 @@ function FG:QueueCompute()
             local vendorNet = (r[4] and r[4] > 0) and (self:VendorSellPrice(r[4], r[6]) or 0) * row.made or 0
             local ahNet
             if ahUnit then
-                if self:PriceTrust(r[4], nil) then
+                if self:PriceTrust(r[4], rowCost and rowCost / math.max(1, row.made) or nil) then
                     out.sell = out.sell + vendorNet                                                -- not a market price
                     row.untrusted = true
                 else
