@@ -72,11 +72,11 @@ function M.Ensure()
     close:SetFrameLevel(content:GetFrameLevel() + 10)
 
     f.railButtons = {}
-    local y = -38
+    local y = -34
     for _, key in ipairs(M.order) do
         local pg = M.pages[key]
         local b = CreateFrame("Button", nil, rail)
-        b:SetSize(RAIL - 8, 54)
+        b:SetSize(RAIL - 8, 58)
         b:SetPoint("TOP", rail, "TOP", 0, y)
         b.bar = b:CreateTexture(nil, "OVERLAY")
         b.bar:SetColorTexture(M.RGB("gold"))
@@ -84,12 +84,12 @@ function M.Ensure()
         b.bar:Hide()
         -- the icon sits in a circle: a dark disc behind, the icon cut round, and a thin ring around it
         b.disc = b:CreateTexture(nil, "ARTWORK", nil, 0)
-        b.disc:SetSize(38, 38)
-        b.disc:SetPoint("TOP", 0, -3)
+        b.disc:SetSize(36, 36)
+        b.disc:SetPoint("TOP", 0, -2)
         b.disc:SetTexture(CIRCLE)
         b.disc:SetVertexColor(M.RGB("track"))
         b.icon = b:CreateTexture(nil, "ARTWORK", nil, 1)
-        b.icon:SetSize(32, 32)
+        b.icon:SetSize(30, 30)
         b.icon:SetPoint("CENTER", b.disc, "CENTER", 0, 0)
         b.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         local mask = b:CreateMaskTexture()
@@ -97,20 +97,20 @@ function M.Ensure()
         mask:SetAllPoints(b.icon)
         b.icon:AddMaskTexture(mask)
         b.ring = b:CreateTexture(nil, "ARTWORK", nil, 2)
-        b.ring:SetSize(38, 38)
+        b.ring:SetSize(36, 36)
         b.ring:SetPoint("CENTER", b.disc, "CENTER", 0, 0)
         b.ring:SetTexture(RING)
         b.ring:SetVertexColor(M.RGB("border"))
         if type(pg.icon) == "string" and pg.icon:find("^atlas:") then b.icon:SetAtlas(pg.icon:sub(7)) b.icon:SetTexCoord(0, 1, 0, 1)
         else b.icon:SetTexture(pg.icon) end
         b.label = M.Text(b, 10, "mute", "CENTER")
-        b.label:SetPoint("BOTTOM", 0, 6)
+        b.label:SetPoint("BOTTOM", 0, 4)
         b.label:SetText(pg.label)
         b:SetScript("OnEnter", function(s) if M.current ~= key then s.label:SetTextColor(M.RGB("text")); s.ring:SetVertexColor(M.RGB("mute")) end end)
         b:SetScript("OnLeave", function(s) if M.current ~= key then s.label:SetTextColor(M.RGB("mute")); s.ring:SetVertexColor(M.RGB("border")) end end)
         b:SetScript("OnClick", function() M.Show(key) end)
         f.railButtons[key] = b
-        y = y - 56
+        y = y - 60
     end
 
     local classic = M.Button(rail, "Classic", RAIL - 16, 22)
