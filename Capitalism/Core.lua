@@ -586,7 +586,7 @@ SlashCmdList["CAPITALISM"] = function(msg)
             tostring(c.scale or 1.55), tostring(c.x or 0), tostring(c.y or 0), tostring(c.z or 0)))
     elseif msg == "simall" then
         -- the gathering routes for every race, written to CapitalismDB.simLog (read it after /reload): for checking the starting zones
-        local races = { "Human", "Dwarf", "Gnome", "NightElf", "Orc", "Troll", "Tauren", "Scourge", "Zephras" }
+        local races = { "Human", "Dwarf", "Gnome", "NightElf", "Orc", "Troll", "Tauren", "Scourge", "Skyborne" }
         local out = {}
         for _, race in ipairs(races) do
             FG.testRace = race

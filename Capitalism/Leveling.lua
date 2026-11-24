@@ -707,7 +707,8 @@ local ZONE_FACTION = {
     [14] = "H", [215] = "H", [85] = "H", [130] = "H", [17] = "H", [1637] = "H", [1638] = "H", [1497] = "H",   -- 17: the Barrens
 }
 -- where each race starts (the zone of its first levels): used for the early examples of a route
-local RACE_START = { Human = 12, Dwarf = 1, Gnome = 1, NightElf = 141, Orc = 14, Troll = 14, Tauren = 215, Scourge = 85, Undead = 85 }
+local RACE_START = { Human = 12, Dwarf = 1, Gnome = 1, NightElf = 141, Orc = 14, Troll = 14, Tauren = 215, Scourge = 85, Undead = 85,
+                    Skyborne = 16593 }          -- Skyborne: neutral, starts on Zephras Isle
 FG.ZoneFactionTable = ZONE_FACTION
 
 -- races and their faction, for trying the routes of another race (/cap simall); the real race and faction are used otherwise
@@ -727,7 +728,7 @@ function FG:StartZone()
         raceFile = r
     end
     if not raceFile then return nil end
-    return RACE_START[raceFile] or NEUTRAL_START
+    return RACE_START[raceFile] or RACE_START[(raceFile:gsub("^%l", string.upper))] or NEUTRAL_START
 end
 
 -- the continent of a zone (for "near the start zone"), cached
