@@ -224,8 +224,8 @@ function FG:CalcQueueUpdate()
     local vals = {
         Money(c.cost) .. (c.snap and SNAP_MARK or ""),
         Money(c.buyCost),
-        c.sell > 0 and Money(c.sell) or (GRAY .. "no AH price|r"),
-        Signed(c.profit),
+        c.best > 0 and Money(c.best) or (GRAY .. "no sale price|r"),
+        Signed(c.bestProfit),
     }
     for i, v in ipairs(vals) do Q.sumR[i]:SetText(v) end
 end
@@ -305,6 +305,11 @@ function FG:BuildCalcQueueUI(calc, P)
                     GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
                     GameTooltip:AddLine(s.entry.r.levelName or "Craft", 1, 1, 1)
                 end
+                local en = s.entry
+                GameTooltip:AddLine(" ")
+                GameTooltip:AddDoubleLine("Auction House (after the cut):", en.ahNet and Money(en.ahNet) or (en.untrusted and "price not trusted" or "no price"))
+                GameTooltip:AddDoubleLine("Vendor:", en.vendorNet and en.vendorNet > 0 and Money(en.vendorNet) or "-")
+                GameTooltip:AddDoubleLine("Profit" .. (en.via == "vendor" and " (sold to a vendor)" or ""), Signed(en.profit))
                 GameTooltip:Show()
             end
         end)
@@ -388,7 +393,7 @@ function FG:BuildCalcQueueUI(calc, P)
     sep:SetColorTexture(1, 0.82, 0, 0.4)
     sep:SetSize(PANEL_W, 1)
     sep:SetPoint("TOPLEFT", Q, "TOPLEFT", PANEL_X, sepY)
-    local labels = { "Materials (full cost)", "Still to buy", "Sell on AH", "Profit on AH" }
+    local labels = { "Materials (full cost)", "Still to buy", "Sale value (AH or vendor)", "Projected profit" }
     Q.sumR = {}
     for i, text in ipairs(labels) do
         local y = sepY - 5 - (i - 1) * 15
