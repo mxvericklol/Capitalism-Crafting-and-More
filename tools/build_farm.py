@@ -109,7 +109,16 @@ if mob_file:
                 b[1] += outof
                 b[2] = max(b[2], stack)
         loot[nm] = {item: (b[0] / b[1], b[2]) for item, b in best.items() if b[1] and b[0] / b[1] >= 0.004}
-    source = "exact"
+    source = "exact (beasts of level 30 and up), 1 percent cells for the rest"
+    # beasts the page pull did not cover keep the 1 percent cells of the first pull
+    sk = load("Capitalism_skin_data.json")
+    for rec in sk["np1"].values():
+        if rec["name"] in mobs:
+            continue
+        for z, v in rec["spawns"].items():
+            if not str(z).lstrip("-").isdigit() or not isinstance(v, dict) or "cells" not in v or int(z) <= 0:
+                continue
+            mobs.setdefault(rec["name"], {}).setdefault(int(z), []).extend((c[0], c[1]) for c in v["cells"])
 else:
     sk = load("Capitalism_skin_data.json")
     for rec in sk["np1"].values():
@@ -148,5 +157,25 @@ for var, table_ in (("farmNodes", nodes), ("farmMobs", mobs)):
         if parts:
             lines.append("[%s]={%s}," % (json.dumps(nm), ",".join(parts)))
     lines.append("}")
+lines.append("-- mobInfo[beast name] = { level, health }")
+lines.append("FG.Data.mobInfo = {")
+for nm in sorted(info):
+    lines.append("[%s]={%d,%d}," % (json.dumps(nm), info[nm][0], info[nm][1]))
+lines.append("}")
+lines.append("-- mobLoot[beast name] = { item id, chance, average stack, ... }  everything it drops (loot and skin) at 0.4 percent or more")
+lines.append("FG.Data.mobLoot = {")
+for nm in sorted(loot):
+    if loot[nm]:
+        flat = []
+        for item, (rate, stack) in sorted(loot[nm].items(), key=lambda kv: -kv[1][0]):
+            flat.append("%d,%.4f,%.2f" % (item, rate, stack))
+        lines.append("[%s]={%s}," % (json.dumps(nm), ",".join(flat)))
+lines.append("}")
+lines.append("-- nodeExtra[node name] = { item id, chance, ... }  stones and gems a node can give (not in the herb and ore data)")
+lines.append("FG.Data.nodeExtra = {")
+for nm in sorted(extra):
+    flat = ",".join("%d,%.5f" % (item, c / o) for item, (c, o) in sorted(extra[nm].items()))
+    lines.append("[%s]={%s}," % (json.dumps(nm), flat))
+lines.append("}")
 open(OUT, "w", encoding="utf8", newline="\n").write("\n".join(lines) + "\n")
 print("points:", total, "nodes:", len(nodes), "mobs:", len(mobs), "source:", source, "bytes:", os.path.getsize(OUT))

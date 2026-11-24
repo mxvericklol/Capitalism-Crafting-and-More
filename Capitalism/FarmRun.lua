@@ -121,7 +121,16 @@ ev:SetScript("OnEvent", function(_, event, a, b, c)
     if event == "UNIT_SPELLCAST_SUCCEEDED" then
         if a == "player" then
             local name = GetSpellInfo and c and GetSpellInfo(c)
-            if name and HarvestNames()[name] then OnHarvest() end
+            if name then
+                -- the spells you cast during a run are kept (db.farmDebug) so a gathering spell this list does not know can be added
+                local dbg = FG.db.farmDebug or {}
+                FG.db.farmDebug = dbg
+                if not dbg[name] then dbg[name] = c end
+                if HarvestNames()[name] or name == "Skinning" or name == "Mining" or name == "Herb Gathering" or name:find("Herb", 1, true)
+                    or name:find("Mining", 1, true) or name:find("Skinning", 1, true) then
+                    OnHarvest()
+                end
+            end
         end
     elseif event == "CHAT_MSG_LOOT" then
         OnLoot(a)
