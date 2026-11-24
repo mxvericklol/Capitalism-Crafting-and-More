@@ -209,18 +209,14 @@ function M.Chip(parent, text, color)
 end
 
 -- an on/off switch: an oval track with a round knob that slides over
-local CIRCLE = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"
+local CIRCLE = "Interface\\AddOns\\Capitalism\\Modern\\circle.tga"   -- a smooth, anti-aliased white circle
 local function Pill(parent, w, h, level)
     local pill = { w = w, h = h }
     local function Cap(point, dx)
         local t = parent:CreateTexture(nil, "ARTWORK", nil, level)
         t:SetSize(h, h)
         t:SetPoint(point, parent, point, dx, 0)
-        t:SetColorTexture(1, 1, 1, 1)
-        local m = parent:CreateMaskTexture()
-        m:SetTexture(CIRCLE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-        m:SetAllPoints(t)
-        t:AddMaskTexture(m)
+        t:SetTexture(CIRCLE)
         return t
     end
     pill.l, pill.r = Cap("LEFT", 0), Cap("RIGHT", 0)
@@ -245,11 +241,7 @@ function M.Switch(parent, get, set)
     s.fill = Pill(inner, 36, 18, 1)
     s.knob = inner:CreateTexture(nil, "OVERLAY", nil, 3)           -- on the inner frame: a frame above the border and the fill
     s.knob:SetSize(14, 14)
-    s.knob:SetColorTexture(1, 1, 1, 1)
-    local km = inner:CreateMaskTexture()
-    km:SetTexture(CIRCLE, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-    km:SetAllPoints(s.knob)
-    s.knob:AddMaskTexture(km)
+    s.knob:SetTexture(CIRCLE)
     s.pos = nil                                           -- knob position: 0 off, 1 on
     local function Place(v) s.knob:ClearAllPoints(); s.knob:SetPoint("LEFT", s, "LEFT", 3 + v * 18, 0) end
     function s:Refresh(instant)
