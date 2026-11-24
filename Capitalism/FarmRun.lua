@@ -364,6 +364,7 @@ local function BuildHud()
     f.arrow = nav:CreateTexture(nil, "ARTWORK")
     f.arrow:SetSize(42, 42)
     f.arrow:SetPoint("LEFT", 8, 0)
+    f.arrow:SetVertexColor(FG.ARROW_COLOR[1], FG.ARROW_COLOR[2], FG.ARROW_COLOR[3])
     f.arrow:SetTexture("Interface\\AddOns\\Capitalism\\Modern\\arrow.tga")
     f.next = m.Text(nav, 12, "text")
     f.next:SetPoint("TOPLEFT", f.arrow, "TOPRIGHT", 10, 1)
@@ -490,6 +491,7 @@ local function Draw()
     if s.phase == "travel" then
         f.next:SetText("Heading to the route")
         f.dist:SetText("Follow the arrow panel at the top")
+        f.ae = nil
         f.arrow:SetVertexColor(0.6, 0.6, 0.6)
     end
 end
@@ -501,6 +503,7 @@ local acc = 0
 local function Update(_, dt)
     local s = state
     if not s then return end
+    if hud and hud.ae then FG.ArrowStep(hud.arrow, hud.ae, hud.as, dt) end        -- every frame, so the arrow turns smoothly
     acc = acc + dt
     if acc < 0.1 then return end
     local step = acc
@@ -527,12 +530,8 @@ local function Update(_, dt)
             end
         end
         if yards then
-            local facing = GetPlayerFacing and GetPlayerFacing()
-            if facing then
-                local turn = FG.NavTurn(ae, as, facing)
-                f.arrow:SetRotation(-turn)
-                f.arrow:SetVertexColor(FG.NavColor(turn))
-            end
+            f.ae, f.as = ae, as
+            f.arrow:SetVertexColor(FG.ARROW_COLOR[1], FG.ARROW_COLOR[2], FG.ARROW_COLOR[3])
             f.next:SetText(("Stop %d of %d"):format(s.idx, #s.stops))
             local what = ""
             for name, c in pairs(stop.types) do what = what .. (what ~= "" and ", " or "") .. name .. (c > 1 and (" x" .. c) or "") end
@@ -555,7 +554,8 @@ local function Update(_, dt)
         else
             f.next:SetText("Stop " .. s.idx .. " of " .. #s.stops)
             f.dist:SetText("No position (are you in the zone of the route?)")
-            f.arrow:SetVertexColor(0.6, 0.6, 0.6)
+            f.ae = nil
+        f.arrow:SetVertexColor(0.6, 0.6, 0.6)
         end
     end
     Draw()

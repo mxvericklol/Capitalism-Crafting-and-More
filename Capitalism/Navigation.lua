@@ -93,7 +93,22 @@ function FG.NavTurn(east, south, facing)
     return (math.atan2(east, -south) + facing) % TWO_PI
 end
 
--- green straight ahead, gold to the side, red behind
+-- The arrow is one calm colour (the gold of the add-on) and turns smoothly: every frame it eases towards the direction of the target, which
+-- is worked out again from where you face right now, so it follows a turn of the camera without steps.
+FG.ARROW_COLOR = { 0.95, 0.76, 0.31 }
+function FG.ArrowStep(tex, east, south, dt)
+    if not east or not GetPlayerFacing then return end
+    local facing = GetPlayerFacing()
+    if not facing then return end
+    local target = -FG.NavTurn(east, south, facing)             -- SetRotation turns counter-clockwise
+    local cur = tex.cur or target
+    local diff = (target - cur + math.pi) % (2 * math.pi) - math.pi
+    cur = cur + diff * (1 - math.exp(-math.min(dt, 0.1) * 18))
+    tex.cur = cur
+    tex:SetRotation(cur)
+end
+
+-- green straight ahead, gold to the side, red behind (no longer used by the arrows)
 function FG.NavColor(turn)
     local off = math.abs((turn + math.pi) % TWO_PI - math.pi) / math.pi
     local a, b, t = { 0.35, 1, 0.35 }, { 1, 0.82, 0.25 }, off * 2
@@ -186,6 +201,7 @@ end
 function FG:NavClear()
     local had = nav.dest ~= nil
     nav.dest, nav.arrived, nav.arrivedAt, nav.legs, nav.wpKey, nav.planAt = nil, false, nil, nil, nil, nil
+    nav.ae = nil
     nav.flying = nil
     if had and C_Map and C_Map.ClearUserWaypoint then                     -- the game's map pin goes with it
         pcall(C_Map.ClearUserWaypoint)

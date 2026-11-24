@@ -494,6 +494,7 @@ local function Build()
     n.arrow = n:CreateTexture(nil, "ARTWORK")
     n.arrow:SetSize(42, 42)
     n.arrow:SetPoint("LEFT", 11, 0)
+    n.arrow:SetVertexColor(FG.ARROW_COLOR[1], FG.ARROW_COLOR[2], FG.ARROW_COLOR[3])
     n.arrow:SetTexture("Interface\\AddOns\\Capitalism\\Modern\\arrow.tga")          -- a folded arrowhead, white: tinted by how far off course you are
     n.name = n:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     n.name:SetPoint("TOPLEFT", n.arrow, "TOPRIGHT", 10, 1)
@@ -519,6 +520,8 @@ local function Build()
 
     local acc = 0
     n:SetScript("OnUpdate", function(s, dt)
+        local nv = FG.Nav
+        if nv.ae then FG.ArrowStep(n.arrow, nv.ae, nv.as, dt) end             -- every frame, so the arrow turns smoothly
         acc = acc + dt
         if acc < 0.05 then return end
         acc = 0
@@ -699,6 +702,7 @@ function FG:NavUpdate()
                            next = nav.legs and nav.legs[2] }
         end
         local verb = ({ ship = "Sailing to ", ferry = "Crossing to ", zeppelin = "Riding the zeppelin to ", ride = "Travelling to " })[nav.flying.kind] or "Flying to "
+        nav.ae = nil
         n.arrow:SetVertexColor(0.4, 0.8, 1)
         n.name:SetText("|cff66ccff" .. verb .. nav.flying.to .. "|r")
         n.info:SetText("Sit back: the route goes on when you arrive.")
@@ -720,6 +724,7 @@ function FG:NavUpdate()
         local east, south = self:NavRelative(dest)
         n.then_:SetText("")
         if not east then
+            nav.ae = nil
             n.arrow:SetVertexColor(0.6, 0.6, 0.6)
             n.arrow:SetRotation(0)
             n.name:SetText(dest.name .. zone)
@@ -769,6 +774,7 @@ function FG:NavUpdate()
     elseif leg.kind == "ship" or leg.kind == "ferry" then where = "the dock" end
     if leg.kind == "walk" then
         if leg.target.kind == "dest" and yards and yards < 10 then
+            nav.ae = nil
             n.arrow:SetVertexColor(0.35, 1, 0.35)
             n.info:SetText("|cff40e040You have arrived.|r")
             n.then_:SetText("")
@@ -796,10 +802,11 @@ function FG:NavUpdate()
         local we, ws = self:NavWaypoint(dest)           -- round the mountains, along the roads
         if we then ae, as = we, ws end
     end
-    if east and facing and (not yards or yards >= 10) then
-        local turn = self.NavTurn(ae, as, facing)
-        n.arrow:SetRotation(-turn)
-        n.arrow:SetVertexColor(self.NavColor(turn))
+    if east and (not yards or yards >= 10) then
+        nav.ae, nav.as = ae, as
+        n.arrow:SetVertexColor(FG.ARROW_COLOR[1], FG.ARROW_COLOR[2], FG.ARROW_COLOR[3])
+    else
+        nav.ae = nil
     end
     local t = leg.target
     if t and t.map and t.x and nav.wpKey ~= (t.map .. ":" .. t.x .. ":" .. t.y) then
