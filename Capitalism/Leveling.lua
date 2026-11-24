@@ -724,6 +724,18 @@ local ZONE_LEVEL = {
     [490] = { 48, 55 }, [361] = { 48, 55 }, [46] = { 50, 58 }, [28] = { 51, 58 }, [139] = { 53, 60 }, [618] = { 53, 60 },
     [1377] = { 55, 60 },
 }
+-- is this zone worth farming for this node? A zone with only a few spawns next to the main zone is not (23 dire wolves in Elwynn Forest
+-- against 220 in Duskwood): fewer than a fifth of the best zone's spawns, and under 100 in all. Nothing is known about a node without
+-- spawn data, so it counts.
+local function Dense(n, z)
+    local spawns = D.nodeSpawns and D.nodeSpawns[n.name]
+    local sp = spawns and spawns[z]
+    if not sp then return spawns == nil end
+    local most = 0
+    for _, e in pairs(spawns) do if e[1] > most then most = e[1] end end
+    return sp[1] >= 100 or sp[1] >= most * 0.2
+end
+
 local function ZonePenalty(zones, skill)
     local comfy = skill / 4
     local best
@@ -946,7 +958,7 @@ end
 -- the plan from skill `from` up to `to`: { steps = { gather and train steps }, from, to, nodes, value, fees }
 -- the zones of a step, nearest first: the race's start zone, then your own faction's zones on the start zone's continent, then the
 -- rest of that continent, then your faction's zones elsewhere, then the rest (stable: the original order breaks ties)
-local function StartFirst(self, zones, startZone, skill)
+local function StartFirst(self, zones, startZone, skill, node)
     if not startZone then return zones end
     local f = self:EffectiveFaction()
     local mine = f and ((f == 1) and "A" or "H") or nil
@@ -956,7 +968,8 @@ local function StartFirst(self, zones, startZone, skill)
         local owner = ZONE_FACTION[z]
         local same = cont and ZoneContinent(self, z) == cont
         local score
-        if z == startZone then score = 0
+        if node and not Dense(node, z) then score = 9                         -- too few spawns to farm: last
+        elseif z == startZone then score = 0
         elseif same and owner and owner == mine then score = 1
         elseif same then score = 2
         elseif owner and owner == mine then score = 3
@@ -1037,11 +1050,13 @@ function FG:GatherPlan(key, from, to, opts)
                 -- (the plants, veins and beasts are right at the start), and later only by a little.
                 if startZone and not n.generic then
                     local inStart = false
-                    for _, z in ipairs(n.usableZones) do if z == startZone then key2 = key2 * (s < 100 and 0.3 or 0.8); inStart = true break end end
+                    for _, z in ipairs(n.usableZones) do
+                        if z == startZone and Dense(n, z) then key2 = key2 * (s < 100 and 0.3 or 0.8); inStart = true break end
+                    end
                     -- not in the start zone itself (Teldrassil has no ore): somewhere else on the same continent is still near
                     if not inStart and startCont and s < 100 then
                         for _, z in ipairs(n.usableZones) do
-                            if ZoneContinent(self, z) == startCont then key2 = key2 * 0.6 break end
+                            if ZoneContinent(self, z) == startCont and Dense(n, z) then key2 = key2 * 0.6 break end
                         end
                     end
                 end
@@ -1074,7 +1089,7 @@ function FG:GatherPlan(key, from, to, opts)
                 cur.s1 = s + 1
                 cur.expected = cur.expected + 1 / bestCh
             else
-                cur = { node = best, s0 = s, s1 = s + 1, expected = 1 / bestCh, zones = StartFirst(self, best.usableZones, startZone, s) }
+                cur = { node = best, s0 = s, s1 = s + 1, expected = 1 / bestCh, zones = StartFirst(self, best.usableZones, startZone, s, best) }
                 steps[#steps + 1] = cur
             end
         else
