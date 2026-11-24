@@ -917,15 +917,28 @@ local function OrePrice(self, id)
 end
 
 -- the plan from skill `from` up to `to`: { steps = { gather and train steps }, from, to, nodes, value, fees }
--- the zones with the race's start zone first
-local function StartFirst(zones, startZone)
+-- the zones of a step, nearest first: the race's start zone, then your own faction's zones on the start zone's continent, then the
+-- rest of that continent, then your faction's zones elsewhere, then the rest (stable: the original order breaks ties)
+local function StartFirst(self, zones, startZone)
     if not startZone then return zones end
-    local out, found = {}, false
-    for _, z in ipairs(zones) do
-        if z == startZone then found = true else out[#out + 1] = z end
+    local f = self:EffectiveFaction()
+    local mine = f and ((f == 1) and "A" or "H") or nil
+    local cont = ZoneContinent(self, startZone)
+    local scored = {}
+    for i, z in ipairs(zones) do
+        local owner = ZONE_FACTION[z]
+        local same = cont and ZoneContinent(self, z) == cont
+        local score
+        if z == startZone then score = 0
+        elseif same and owner and owner == mine then score = 1
+        elseif same then score = 2
+        elseif owner and owner == mine then score = 3
+        else score = 4 end
+        scored[#scored + 1] = { z, score, i }
     end
-    if not found then return zones end
-    table.insert(out, 1, startZone)
+    table.sort(scored, function(a, b) if a[2] ~= b[2] then return a[2] < b[2] end return a[3] < b[3] end)
+    local out = {}
+    for _, e in ipairs(scored) do out[#out + 1] = e[1] end
     return out
 end
 
@@ -1026,7 +1039,7 @@ function FG:GatherPlan(key, from, to, opts)
                 cur.s1 = s + 1
                 cur.expected = cur.expected + 1 / bestCh
             else
-                cur = { node = best, s0 = s, s1 = s + 1, expected = 1 / bestCh, zones = StartFirst(best.usableZones, startZone) }
+                cur = { node = best, s0 = s, s1 = s + 1, expected = 1 / bestCh, zones = StartFirst(self, best.usableZones, startZone) }
                 steps[#steps + 1] = cur
             end
         else
