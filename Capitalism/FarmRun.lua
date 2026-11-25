@@ -660,7 +660,7 @@ local function Overlay()
     if not canvas then return nil end
     local f = CreateFrame("Frame", nil, canvas)
     f:SetAllPoints(canvas)
-    f:SetFrameLevel(canvas:GetFrameLevel() + 40)
+    f:SetFrameLevel(FG:MapOverlayLevel(canvas, 40))
     MAP.frame = f
     return f
 end
@@ -695,10 +695,11 @@ function Run.MapRefresh()
     local route = MAP.route
     if not (route and route.order and WorldMapFrame and WorldMapFrame:IsShown()) then HideMap() return end
     local zy = FG.Farm.ZoneYards(route.zone)
-    local ok, mapId = pcall(WorldMapFrame.GetMapID, WorldMapFrame)
-    if not (zy and ok and mapId == zy.map) then HideMap() return end
+    local ox, oy, sx, sy = FG:MapFrame(zy and zy.map)           -- where the zone sits on the canvas (OpenMap's stitched map: anywhere)
+    if not ox then HideMap() return end
     local f = Overlay()
     if not f then return end
+    f:SetFrameLevel(FG:MapOverlayLevel(f:GetParent(), 40))       -- (OpenMap raises its art when the view changes)
     local w, h = f:GetWidth(), f:GetHeight()
     if not w or w <= 0 then return end
     local order = route.order
@@ -752,7 +753,7 @@ function Run.MapRefresh()
         end
         local carry = 0
         for k = 1, #pts - 1 do
-            carry = Lay(pts[k][1] * w, pts[k][2] * h, pts[k + 1][1] * w, pts[k + 1][2] * h, carry)
+            carry = Lay((ox + pts[k][1] * sx) * w, (oy + pts[k][2] * sy) * h, (ox + pts[k + 1][1] * sx) * w, (oy + pts[k + 1][2] * sy) * h, carry)
         end
         local pin = MAP.pins[i]
         if not pin then
@@ -771,7 +772,7 @@ function Run.MapRefresh()
         pin.icon:SetSize(size - 3, size - 3)
         pin.ring:SetSize(size, size)
         pin.icon:ClearAllPoints(); pin.ring:ClearAllPoints()
-        pin.icon:SetPoint("CENTER", f, "TOPLEFT", s.px / 100 * w, -s.py / 100 * h)
+        pin.icon:SetPoint("CENTER", f, "TOPLEFT", (ox + s.px / 100 * sx) * w, -(oy + s.py / 100 * sy) * h)
         pin.ring:SetPoint("CENTER", pin.icon, "CENTER", 0, 0)
         local ic = best and iconOf[best]
         pin.icon:SetTexture(ic and FG:ItemIcon(ic) or "Interface\\Icons\\INV_Misc_QuestionMark")
@@ -787,6 +788,7 @@ end
 local function HookMap()
     if MAP.hooked or not WorldMapFrame then return end
     MAP.hooked = true
+    FG:WatchMapView(Run.MapRefresh)                          -- OpenMap: zoom and pan
     if WorldMapFrame.HookScript then pcall(WorldMapFrame.HookScript, WorldMapFrame, "OnShow", function() C_Timer.After(0.05, Run.MapRefresh) end) end
     if hooksecurefunc and WorldMapFrame.OnMapChanged then
         pcall(hooksecurefunc, WorldMapFrame, "OnMapChanged", function() C_Timer.After(0.05, Run.MapRefresh) end)

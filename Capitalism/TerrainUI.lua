@@ -231,7 +231,7 @@ local function Overlay()
     if not canvas then return nil end
     overlay = CreateFrame("Frame", nil, canvas)
     overlay:SetAllPoints(canvas)
-    overlay:SetFrameLevel(canvas:GetFrameLevel() + 60)
+    overlay:SetFrameLevel(FG:MapOverlayLevel(canvas, 60))
     return overlay
 end
 
@@ -262,6 +262,7 @@ function UI.HeatRefresh()
     if not (ok and map) then dbg.stage = "no map id" HideHeat() return end
     local f = Overlay()
     if not f then dbg.stage = "no overlay" return end
+    f:SetFrameLevel(FG:MapOverlayLevel(f:GetParent(), 60))
     local w, h = f:GetWidth(), f:GetHeight()
     dbg.w, dbg.h = w, h
     if not w or w <= 0 then dbg.stage = "no width" return end

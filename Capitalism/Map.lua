@@ -86,3 +86,65 @@ function FG:ShowZonesOnMap(zones, what)
     self:Print(("The map for %s could not be opened (this client has no map with that name)."):format(firstName or "that location"))
     return false
 end
+
+---------------------------------------------------------------------------
+-- The world map with OpenMap (a stitched map you can zoom over the whole world): the canvas then shows more than the zone, and the map's id
+-- is that of the zone under the view. Anything drawn on the canvas has to be placed in the canvas's own space: FG:MapFrame gives the
+-- way from a zone's 0-1 coordinates to the canvas's (canvas = offset + coordinate * scale), the same on the plain map and on OpenMap's.
+---------------------------------------------------------------------------
+function FG:MapStitched()
+    local api = _G.OpenMapAPI
+    return api and api.IsStitched and api.IsStitched() and true or false
+end
+
+-- ox, oy, sx, sy for a zone's map on the canvas now showing; nil when that zone is not on it
+function FG:MapFrame(zoneMap)
+    if not (zoneMap and WorldMapFrame and WorldMapFrame.GetMapID) then return nil end
+    local ok, host = pcall(WorldMapFrame.GetMapID, WorldMapFrame)
+    if not (ok and host) then return nil end
+    if self:MapStitched() then
+        local api = _G.OpenMapAPI
+        local u0, v0 = api.WorldFromMap(zoneMap, 0, 0)
+        local u1, v1 = api.WorldFromMap(zoneMap, 1, 1)
+        if not (u0 and u1) then return nil end
+        local x0, y0 = api.MapFromWorld(host, u0, v0)
+        local x1, y1 = api.MapFromWorld(host, u1, v1)
+        if not (x0 and x1) then return nil end
+        return x0, y0, x1 - x0, y1 - y0
+    end
+    if host ~= zoneMap then return nil end
+    return 0, 0, 1, 1
+end
+
+-- the frame level for what we draw on the canvas: over OpenMap's stitched art when that is up
+function FG:MapOverlayLevel(canvas, extra)
+    local base = canvas:GetFrameLevel() + extra
+    local api = _G.OpenMapAPI
+    if self:MapStitched() and api.ArtTopLevel then
+        local top = api.ArtTopLevel()
+        if top and top + 2 > base then base = top + 2 end
+    end
+    return math.min(base, 9990)
+end
+
+-- called when the map's view changes (zoom, pan, switch between OpenMap's map and the game's): fn is run a moment later, once
+local mapWatchers, mapWatchHooked = {}, false
+function FG:WatchMapView(fn)
+    mapWatchers[#mapWatchers + 1] = fn
+    if mapWatchHooked then return end
+    local api = _G.OpenMapAPI
+    if not (api and api.RegisterCallback) then return end
+    mapWatchHooked = true
+    local owner = {}
+    local pending = false
+    local function Fire()
+        if pending then return end
+        pending = true
+        C_Timer.After(0.15, function()
+            pending = false
+            for _, f in ipairs(mapWatchers) do pcall(f) end
+        end)
+    end
+    pcall(api.RegisterCallback, owner, "OpenMap_ViewChanged", Fire)
+    pcall(api.RegisterCallback, owner, "OpenMap_StitchedChanged", Fire)
+end
