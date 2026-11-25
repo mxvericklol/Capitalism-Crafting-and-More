@@ -136,7 +136,7 @@ local function BuildHud()
     if hud then return hud end
     local m = M()
     local f = m.Panel(UIParent, "bg", "frame")
-    f:SetSize(264, 214)
+    f:SetSize(264, 246)
     f:SetFrameStrata("HIGH")
     f:SetToplevel(true)
     f:SetClampedToScreen(true)
@@ -157,7 +157,7 @@ local function BuildHud()
     f.title = m.Text(f, 13, "text")
     f.title:SetPoint("TOPLEFT", f.icon, "TOPRIGHT", 8, -1)
     f.title:SetWidth(180)
-    f.title:SetText("Profit tracker")
+    f.title:SetText("Tracking Profit")
     f.sub = m.Text(f, 10, "mute")
     f.sub:SetPoint("TOPLEFT", f.title, "BOTTOMLEFT", 0, -3)
     f.sub:SetWidth(180)
@@ -190,7 +190,7 @@ local function BuildHud()
         f.stats[i] = t
     end
     f.counts = m.Text(f, 10, "mute")
-    f.counts:SetPoint("TOPLEFT", 12, -190)
+    f.counts:SetPoint("TOPLEFT", 12, -192)
     f.counts:SetWidth(240)
 
     f.pause = m.Button(f, "Pause", 74, 22)
@@ -313,7 +313,7 @@ function T.Start()
     h.loot:Hide()
     h:Show()
     Draw()
-    FG:Print("Profit tracker started: what comes into your bags, the coin you loot and the gold quests give you are being counted.")
+    FG:Print("Tracking profit: what comes into your bags, the coin you loot and the gold quests give you are being counted.")
     if FG.TrackerChanged then FG:TrackerChanged() end
 end
 
