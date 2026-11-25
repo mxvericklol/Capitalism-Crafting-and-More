@@ -236,14 +236,13 @@ local function Build(p)
         P.RefreshNav()
     end)
 
-    -- bottom left: the nearest auction house, only when the item picked is one of the Auction House
+    -- bottom left: the nearest auction house
     P.aucBtn = M.Button(rp, "Navigate to closest auctioneer", 230, 30)
     P.aucBtn:SetPoint("BOTTOMLEFT", rp, "BOTTOMLEFT", 14, 12)
     P.aucBtn:SetScript("OnClick", function()
         FG.Dir.NavigateClosestAuctioneer()
         P.RefreshNav()
     end)
-    P.aucBtn:Hide()
 
     -------------------------------------------------------------- the matches of the search
     local dd = M.Panel(p, "panel2", "gold")
@@ -329,8 +328,9 @@ end
 function P.RefreshNav()
     if not P.navBtn then return end
     local navigating = FG.NavActive and FG:NavActive()
-    -- the auctioneer button: only for an item of the Auction House, and not while a navigation runs (the big button stops it)
-    P.aucBtn:SetShown(not navigating and P.item ~= nil and FG.Dir.ahItems[P.item.id] == true)
+    -- the auctioneer button is always there: the nearest auction house, whatever is shown
+    P.aucBtn:Show()
+    P.aucBtn:SetEnabled(#FG.Dir.auctioneers > 0)
     if navigating then
         P.navBtn:SetLabel("Stop Navigating")
         P.navBtn:SetEnabled(true)
