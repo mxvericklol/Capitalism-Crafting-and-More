@@ -23,7 +23,9 @@ local function Zone(e)
     if e.zoneName == nil then
         local ok, spots = pcall(FG.NPCSpots, FG, e.id)
         local z = ok and spots and spots[1] and spots[1].zone
-        e.zoneName = z or (e.zone and FG:ZoneName(e.zone)) or ""
+        local name = z or (e.zone and FG:ZoneName(e.zone)) or ""
+        if name:find("^Forever zone") then name = "" end              -- a zone the game has no name for
+        e.zoneName = name
     end
     return e.zoneName
 end
@@ -59,7 +61,7 @@ end
 ---------------------------------------------------------------------------
 -- Building
 ---------------------------------------------------------------------------
-local COLS = { { "Name", 0, 164 }, { "Tier", 170, 156 }, { "Skill", 330, 76 }, { "Zone", 410, 112 } }
+local COLS = { { "Name", 0, 140 }, { "Tier", 146, 146 }, { "Skill", 296, 66 }, { "Zone", 366, 134 } }
 
 local function Build(p)
     M.Heading(p, "Trainers & Vendors", "Every trainer, vendor and auctioneer, by what they do. Search an item to see who provides it.")
@@ -92,7 +94,9 @@ local function Build(p)
     P.faction:SetPoint("TOPLEFT", fp, "TOPLEFT", 14, -46)
     local ft = M.Text(fp, 11, "text")
     ft:SetPoint("LEFT", P.faction, "RIGHT", 8, 0)
-    ft:SetText("Other faction too")
+    -- the other faction: Horde for an Alliance player, Alliance for a Horde one
+    local mine = UnitFactionGroup and UnitFactionGroup("player")
+    ft:SetText("Show " .. (mine == "Horde" and "Alliance" or "Horde"))
 
     P.catList = M.List(fp, LEFT_W - 22, 17 * 22, 22, function(list, i)
         local r = CreateFrame("Button", nil, list)

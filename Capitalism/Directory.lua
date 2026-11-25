@@ -144,6 +144,27 @@ local function LoadTrainers()
     end
 end
 
+-- the auctioneers (Data_Auctioneers.lua): they need no other addon; their spots are put with the NPC spots the navigation reads
+local function LoadAuctioneers()
+    D.npcSpots = D.npcSpots or {}
+    for _, a in ipairs(D.auctioneers or {}) do
+        local id, name, fac, spots = a[1], a[2], a[3], a[4]
+        local e = Entry(id, name)
+        e.fac = e.fac or (fac ~= "" and fac or nil)
+        e.zone = e.zone or (spots[1] and spots[1][1])
+        if not e.auctioneer then
+            e.auctioneer = true
+            Dir.auctioneers[#Dir.auctioneers + 1] = e
+            AddToCategory(e, "Services", "Auctioneers")
+        end
+        if not D.npcSpots[id] then
+            local list = {}
+            for _, sp in ipairs(spots) do list[#list + 1] = { sp[1], 0, sp[2], sp[3] } end
+            D.npcSpots[id] = list
+        end
+    end
+end
+
 -- the vendors of the staples we know (no QuestieDB): item -> vendors
 local function LoadSeed()
     for item, list in pairs(D.vendorSeed or {}) do
@@ -196,7 +217,7 @@ local function Work(npcDB, itemDB)
             Dir.flagCount = Dir.flagCount or {}
             Dir.flagCount[flags] = (Dir.flagCount[flags] or 0) + 1
             local isT, isV = band(flags, FLAG_TRAINER) > 0, (band(flags, FLAG_VENDOR) > 0 or band(flags, FLAG_INN) > 0)
-            local isA = band(flags, FLAG_AUCTIONEER) > 0
+            local isA = band(flags, FLAG_AUCTIONEER) > 0 and npcDB.spawns and npcDB.spawns(id) ~= nil
             if isT or isV or isA then
                 local name = npcDB.name(id)
                 if name then
@@ -313,6 +334,27 @@ function Dir.Tiers(e)
     return tier, skill, minLevel
 end
 
+-- the order of the trainers: the lowest tiers first (a trainer that carries you to 75, then 150, then 225, then 300), the highest at the bottom
+function Dir.TrainerKey(e)
+    if not (e.ranks and #e.ranks > 0) then return 9000 end
+    local hi, lo = 0, 99999
+    for _, rk in ipairs(e.ranks) do hi, lo = math.max(hi, rk.rank), math.min(lo, rk.skill) end
+    return hi * 1000 + lo / 1000
+end
+
+-- the auctioneers as the game's databases give them: written to the saved variables as lines (a tool: /cap dir export); tools/build_auctioneers.py makes Data_Auctioneers.lua of them
+function Dir.ExportAuctioneers()
+    local out = {}
+    for _, e in ipairs(Dir.auctioneers) do
+        local spots = FG.QuestieSpots and FG:QuestieSpots(e.id) or (D.npcSpots and D.npcSpots[e.id]) or {}
+        local parts = {}
+        for _, sp in ipairs(spots) do parts[#parts + 1] = ("%d,%.1f,%.1f"):format(sp[1], sp[3], sp[4]) end
+        if #parts > 0 then out[#out + 1] = ("%d|%s|%s|%s"):format(e.id, e.name, e.fac or "", table.concat(parts, ";")) end
+    end
+    FG.db.dirExport = table.concat(out, "#")
+    return #out
+end
+
 -- a few numbers about what was read (for /cap dir)
 function Dir.Stats()
     local nT, nV, nCat = 0, 0, #Dir.cats
@@ -333,6 +375,13 @@ function Dir.Stats()
         if e.name == "Borya" or e.name == "Alexandra Bolero" then ex = ex .. (" %s:%s:%s:%s"):format(e.name, tostring(e.fac), tostring(e.zone), tostring(rawget(_G, "NpcDB") and NpcDB.friendlyToFaction(e.id))) end
     end
     Dir.sampleFac = ex
+    local au = {}
+    for i, e in ipairs(Dir.auctioneers) do
+        local sp = FG:NPCSpots(e.id)
+        au[#au + 1] = ("%s[%s|%s|%d]"):format(e.name, tostring(e.zone), sp[1] and sp[1].zone or "-", #sp)
+    end
+    ex = ex .. " AUC=" .. #Dir.auctioneers .. ": " .. table.concat(au, "; ")
+    if FG.db then FG.db.dirDebug = table.concat(au, "; ") end
     return ("faction=%s/%s side=%s ready=%s questie=%s trainers=%d vendors=%d categories=%d itemsSold=%d names=%d flags: %s |%s"):format(tostring(g1), tostring(g2), tostring(PlayerSide()), tostring(Dir.ready), tostring(Dir.HasQuestie()), nT, nV, nCat, nSold, #Dir.itemNames, table.concat(s, " "), ex)
 end
 
@@ -344,6 +393,7 @@ function Dir.Load(done)
     end
     loading = true
     LoadTrainers()
+    LoadAuctioneers()
     LoadSeed()
     IndexRecipes()
     local npcDB, itemDB = Questie()
@@ -368,7 +418,15 @@ function Dir.Load(done)
             return a.label < b.label
         end)
         for _, c in ipairs(Dir.cats) do
-            table.sort(c.entries, function(a, b) return (a.name or "") < (b.name or "") end)
+            if c.group == "Trainers" then
+                table.sort(c.entries, function(a, b)
+                    local ka, kb = Dir.TrainerKey(a), Dir.TrainerKey(b)
+                    if ka ~= kb then return ka < kb end
+                    return (a.name or "") < (b.name or "")
+                end)
+            else
+                table.sort(c.entries, function(a, b) return (a.name or "") < (b.name or "") end)
+            end
         end
         if done then done() end
     end
@@ -452,6 +510,8 @@ function Dir.Providers(itemId)
         if (a.kind == "auctioneer") ~= (b.kind == "auctioneer") then return b.kind == "auctioneer" end
         local ua, ub = Dir.Usable(a.e), Dir.Usable(b.e)
         if ua ~= ub then return ua end
+        local ka, kb = Dir.TrainerKey(a.e), Dir.TrainerKey(b.e)
+        if ka ~= kb then return ka < kb end
         return (a.e.name or "") < (b.e.name or "")
     end)
     return out

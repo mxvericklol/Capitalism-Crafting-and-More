@@ -29,5 +29,14 @@ for item in sorted(data, key=int):
         rows.append('{%d,"%s",%d,%d,%d}' % (e["id"], name, loc[0], react(r[0], r[1] if len(r) > 1 else None), react(r[1] if len(r) > 1 else None, r[0])))
     lines.append("[%s]={%s}," % (item, ",".join(rows)))
 lines.append("}")
+# the auctioneers (tools/build_auctioneers.py): { npc id, name, faction, { {zone id, x, y}, ... } }
+AUC = os.path.join(HERE, "data", "auctioneers.json")
+if os.path.exists(AUC):
+    lines.append("-- auctioneers = { {npc id, name, faction (A, H, AH or empty), { {zone id, x, y in percent of the zone map}, ... }}, ... }")
+    lines.append("FG.Data.auctioneers = {")
+    for npc, name, fac, spots in json.load(open(AUC, encoding="utf8")):
+        sp = ",".join("{%d,%.1f,%.1f}" % (z, x, y) for z, x, y in spots)
+        lines.append('{%d,"%s","%s",{%s}},' % (npc, name.replace('"', '\\"'), fac, sp))
+    lines.append("}")
 open(OUT, "w", encoding="utf8", newline="\n").write("\n".join(lines) + "\n")
 print("items", len(data), "bytes", os.path.getsize(OUT))
