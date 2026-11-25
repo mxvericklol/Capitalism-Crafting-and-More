@@ -474,7 +474,7 @@ end
 
 -- the NPCs that provide an item: vendors that sell it, trainers that teach the craft that makes it, and who sells the recipe
 -- returns rows { e = entry, note = "sells it" | "teaches <recipe>" | "sells the recipe" }
-function Dir.Providers(itemId)
+function Dir.Providers(itemId, withOther)
     IndexRecipes()
     local out, seen = {}, {}
     local function Add(id, note, kind, name, zone)
@@ -505,6 +505,9 @@ function Dir.Providers(itemId)
     end
     if Dir.ahItems[itemId] then
         for _, e in ipairs(Dir.NearestAuctioneers(6)) do out[#out + 1] = { e = e, note = "Auction House", kind = "auctioneer" } end
+        if withOther then                                    -- the other faction's houses too (the page's switch is on)
+            for _, e in ipairs(Dir.NearestAuctioneers(6, true)) do out[#out + 1] = { e = e, note = "Auction House", kind = "auctioneer" } end
+        end
     end
     table.sort(out, function(a, b)
         if (a.kind == "auctioneer") ~= (b.kind == "auctioneer") then return b.kind == "auctioneer" end
@@ -598,12 +601,12 @@ function Dir.Closest(rows)
     return best.e, best.s, bt
 end
 
--- the n auctioneers nearest to the player that the player can use
-function Dir.NearestAuctioneers(n)
+-- the n auctioneers nearest to the player that the player can use (other = true: the ones the player cannot use, the other faction's)
+function Dir.NearestAuctioneers(n, other)
     local pc, px, py = PlayerPoint()
     local cands = {}
     for _, e in ipairs(Dir.auctioneers) do
-        if Dir.Usable(e) then
+        if Dir.Usable(e) ~= (other and true or false) then
             local s, c = BestSpot(e, pc, px, py)
             if s then cands[#cands + 1] = { e = e, cost = c } end
         end

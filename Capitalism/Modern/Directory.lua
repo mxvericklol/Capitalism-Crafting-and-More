@@ -379,7 +379,7 @@ function P.Refresh()
         P.title:Hide()
         P.itemBox.icon:SetIcon(FG:ItemIcon(P.item.id))
         P.itemBox.name:SetText(ItemLabel(P.item.id, P.item.name))
-        local list = Dir.Providers(P.item.id)
+        local list = Dir.Providers(P.item.id, P.other)
         local shown, usable = {}, {}
         for _, r in ipairs(list) do
             if P.other or Dir.Usable(r.e) then shown[#shown + 1] = r end
