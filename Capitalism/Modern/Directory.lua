@@ -1,20 +1,31 @@
 -- Capitalism!: Modern GUI - Trainers & Vendors.
--- Left: the categories (the trainers of each profession, the vendors by what they do). Right: the NPCs of the chosen category.
--- Search an item by name: pick it from the list and the page shows who provides it (vendors that sell it, trainers that teach the craft that
--- makes it), with a button to navigate to the nearest. Right-click any NPC to navigate to it.
+-- Left (blue outline): the search and its filter, and the categories (the trainers of each profession, the vendors by what they do, the
+-- auctioneers). Right (green outline): the NPCs of the chosen category, or of an item you searched. The button at the bottom right
+-- navigates to the nearest of the list, and while a navigation runs it stops it.
+-- Search an item by name: vendor items, craftable items and every item of the Auction House. Pick one and the page shows who provides it
+-- (vendors that sell it, trainers that teach the craft that makes it, the nearest auctioneers). Right-click any NPC to navigate to it.
 -- The data is in Directory.lua.
 local ADDON, FG = ...
 local M = FG.M
 
-local CW = 766
-local LEFT_W, RIGHT_X, RIGHT_W = 224, 266, 528
 local ROW_H = 24
+local PANEL_TOP, PANEL_H = -84, 470
+local LEFT_X, LEFT_W = 22, 236
+local RIGHT_X, RIGHT_W = 264, 536
 
 local P = { cat = nil, item = nil, other = false }
 
+local FILTER = { fill = { 0.07, 0.10, 0.17 }, line = { 0.30, 0.52, 0.85 } }           -- search and categories: blue
+local RESULT = { fill = { 0.07, 0.135, 0.10 }, line = { 0.25, 0.65, 0.45 } }           -- the list of NPCs: green
+
+-- the zone of an NPC: where its coordinates are (the same as the navigation uses), else the zone the database names for it
 local function Zone(e)
-    if not e.zone then return "" end
-    return FG:ZoneName(e.zone) or ""
+    if e.zoneName == nil then
+        local ok, spots = pcall(FG.NPCSpots, FG, e.id)
+        local z = ok and spots and spots[1] and spots[1].zone
+        e.zoneName = z or (e.zone and FG:ZoneName(e.zone)) or ""
+    end
+    return e.zoneName
 end
 
 local function ItemTip(owner, id)
@@ -33,14 +44,14 @@ local function ItemLabel(id, name)
 end
 
 local function Kind(e)
+    if e.auctioneer then return "auctioneer" end
     if e.trainer and not e.vendor then return "trainer" end
     return "vendor"
 end
 
 local function NavMenu(owner, e)
-    local kind = Kind(e)
     FG:ShowMenu(owner, e.name, {
-        { text = "Navigate to this " .. kind, func = function() FG.Dir.NavigateTo(e) end },
+        { text = "Navigate to this " .. Kind(e), func = function() FG.Dir.NavigateTo(e); P.RefreshNav() end },
         { text = "Show on the map", func = function() if not FG:ShowNPC(e.id, e.name) then FG:Print(("No coordinates are known for %s."):format(e.name)) end end },
     })
 end
@@ -48,42 +59,49 @@ end
 ---------------------------------------------------------------------------
 -- Building
 ---------------------------------------------------------------------------
+local COLS = { { "Name", 0, 164 }, { "Tier", 170, 156 }, { "Skill", 330, 76 }, { "Zone", 410, 112 } }
+
 local function Build(p)
-    M.Heading(p, "Trainers & Vendors", "Every trainer and vendor, by what they do. Search an item to see who provides it.")
+    M.Heading(p, "Trainers & Vendors", "Every trainer, vendor and auctioneer, by what they do. Search an item to see who provides it.")
     P.root = p
     local Dir = FG.Dir
 
-    -- search
-    local sbox = M.Panel(p, "track", "border")
-    sbox:SetSize(340, 28)
-    sbox:SetPoint("TOPLEFT", p, "TOPLEFT", 28, -88)
+    -------------------------------------------------------------- the left panel: search and categories
+    local fp = M.Panel(p, FILTER.fill, FILTER.line)
+    fp:SetPoint("TOPLEFT", p, "TOPLEFT", LEFT_X, PANEL_TOP)
+    fp:SetSize(LEFT_W, PANEL_H)
+    local fstrip = fp:CreateTexture(nil, "ARTWORK")
+    fstrip:SetColorTexture(FILTER.line[1], FILTER.line[2], FILTER.line[3], 1)
+    fstrip:SetPoint("TOPLEFT", 0, 0); fstrip:SetPoint("BOTTOMLEFT", 0, 0); fstrip:SetWidth(4)
+    P.fp = fp
+
+    local sbox = M.Panel(fp, "track", "border")
+    sbox:SetSize(LEFT_W - 24, 28)
+    sbox:SetPoint("TOPLEFT", fp, "TOPLEFT", 14, -10)
     local eb = CreateFrame("EditBox", nil, sbox)
-    eb:SetPoint("TOPLEFT", 10, -3); eb:SetPoint("BOTTOMRIGHT", -10, 3)
+    eb:SetPoint("TOPLEFT", 8, -3); eb:SetPoint("BOTTOMRIGHT", -8, 3)
     eb:SetFont(M.FONT, 12, "")
     eb:SetTextColor(M.RGB("text"))
     eb:SetAutoFocus(false)
     local hint = M.Text(sbox, 12, "dim")
-    hint:SetPoint("LEFT", 12, 0)
-    hint:SetText("Search an item: thread, heavy leather, spring water...")
+    hint:SetPoint("LEFT", 10, 0)
+    hint:SetText("Search any item...")
     P.search = eb
-    P.status = M.Text(p, 11, "mute")
-    P.status:SetPoint("LEFT", sbox, "RIGHT", 14, 0)
 
-    P.faction = M.Switch(p, function() return P.other end, function(v) P.other = v; P.Refresh() end)
-    P.faction:SetPoint("TOPRIGHT", p, "TOPRIGHT", -150, -91)
-    local ft = M.Text(p, 11, "text")
+    P.faction = M.Switch(fp, function() return P.other end, function(v) P.other = v; P.Refresh() end)
+    P.faction:SetPoint("TOPLEFT", fp, "TOPLEFT", 14, -46)
+    local ft = M.Text(fp, 11, "text")
     ft:SetPoint("LEFT", P.faction, "RIGHT", 8, 0)
     ft:SetText("Other faction too")
 
-    -- the categories (left)
-    P.catList = M.List(p, LEFT_W, 17 * 22, 22, function(list, i)
+    P.catList = M.List(fp, LEFT_W - 22, 17 * 22, 22, function(list, i)
         local r = CreateFrame("Button", nil, list)
         r.bg = r:CreateTexture(nil, "BACKGROUND")
-        r.bg:SetAllPoints(); r.bg:SetColorTexture(M.RGB("panel2")); r.bg:SetAlpha(0)
-        r.text = M.Text(r, 12, "text"); r.text:SetPoint("LEFT", 10, 0); r.text:SetWidth(150)
+        r.bg:SetAllPoints(); r.bg:SetColorTexture(FILTER.line[1], FILTER.line[2], FILTER.line[3]); r.bg:SetAlpha(0)
+        r.text = M.Text(r, 12, "text"); r.text:SetPoint("LEFT", 10, 0); r.text:SetWidth(140)
         r.count = M.Text(r, 10, "dim", "RIGHT"); r.count:SetPoint("RIGHT", -4, 0); r.count:SetWidth(40)
-        r:SetScript("OnEnter", function(s) if s.cat then s.bg:SetAlpha(0.5) end end)
-        r:SetScript("OnLeave", function(s) s.bg:SetAlpha(s.cat == P.cat and 0.9 or 0) end)
+        r:SetScript("OnEnter", function(s) if s.cat then s.bg:SetAlpha(0.22) end end)
+        r:SetScript("OnLeave", function(s) s.bg:SetAlpha(s.cat == P.cat and 0.4 or 0) end)
         r:SetScript("OnClick", function(s)
             if not s.cat then return end
             P.cat, P.item = s.cat, nil
@@ -100,53 +118,61 @@ local function Build(p)
             r.cat = d.cat
             r.text:SetText(d.cat.label); r.text:SetTextColor(M.RGB("text")); r.text:SetFont(M.FONT, 12, "")
             r.count:SetText(d.n)
-            r.bg:SetAlpha(d.cat == P.cat and 0.9 or 0)
+            r.bg:SetAlpha(d.cat == P.cat and 0.4 or 0)
         end
     end)
-    P.catList:SetPoint("TOPLEFT", p, "TOPLEFT", 28, -128)
+    P.catList:SetPoint("TOPLEFT", fp, "TOPLEFT", 8, -80)
 
-    -- the NPCs (right)
-    P.head = {}
-    local cols = { { "Name", 0, 190 }, { "What they do", 196, 170 }, { "Zone", 370, 150 } }
-    for i, c in ipairs(cols) do
-        local h = M.Text(p, 9, "dim")
-        h:SetPoint("TOPLEFT", p, "TOPLEFT", RIGHT_X + 8 + c[2], -166)
-        h:SetWidth(c[3])
-        h:SetText(c[1]:upper())
-        P.head[i] = h
-    end
-    P.title = M.Text(p, 13, "text")
-    P.title:SetPoint("TOPLEFT", p, "TOPLEFT", RIGHT_X, -134)
-    P.title:SetWidth(340)
+    -------------------------------------------------------------- the right panel: the NPCs
+    local rp = M.Panel(p, RESULT.fill, RESULT.line)
+    rp:SetPoint("TOPLEFT", p, "TOPLEFT", RIGHT_X, PANEL_TOP)
+    rp:SetSize(RIGHT_W, PANEL_H)
+    local rstrip = rp:CreateTexture(nil, "ARTWORK")
+    rstrip:SetColorTexture(RESULT.line[1], RESULT.line[2], RESULT.line[3], 1)
+    rstrip:SetPoint("TOPLEFT", 0, 0); rstrip:SetPoint("BOTTOMLEFT", 0, 0); rstrip:SetWidth(4)
+    P.rp = rp
 
-    P.itemBox = M.Panel(p, "panel", "gold")
-    P.itemBox:SetPoint("TOPLEFT", p, "TOPLEFT", RIGHT_X, -128)
-    P.itemBox:SetSize(RIGHT_W, 34)
-    P.itemBox.icon = M.IconBox(P.itemBox, 24, nil, "gold")
+    P.status = M.Text(rp, 10, "mute", "RIGHT")
+    P.status:SetPoint("TOPRIGHT", rp, "TOPRIGHT", -14, -10)
+    P.status:SetWidth(330)
+
+    P.title = M.Text(rp, 13, "text")
+    P.title:SetPoint("TOPLEFT", rp, "TOPLEFT", 16, -10)
+    P.title:SetWidth(180)
+
+    P.itemBox = M.Panel(rp, "panel", RESULT.line)
+    P.itemBox:SetPoint("TOPLEFT", rp, "TOPLEFT", 12, -6)
+    P.itemBox:SetSize(RIGHT_W - 24, 30)
+    P.itemBox.icon = M.IconBox(P.itemBox, 22, nil, "gold")
     P.itemBox.icon:SetPoint("LEFT", 6, 0)
     P.itemBox.name = M.Text(P.itemBox, 13, "text")
-    P.itemBox.name:SetPoint("LEFT", P.itemBox.icon, "RIGHT", 8, 0); P.itemBox.name:SetWidth(210)
-    P.itemBox.nav = M.Button(P.itemBox, "Navigate to closest", 160, 24, true)
-    P.itemBox.nav:SetPoint("RIGHT", -34, 0)
-    P.itemBox.nav:SetScript("OnClick", function()
-        if P.rows then FG.Dir.NavigateClosest(P.rows) end
-    end)
+    P.itemBox.name:SetPoint("LEFT", P.itemBox.icon, "RIGHT", 8, 0); P.itemBox.name:SetWidth(380)
     P.itemBox.clear = M.Button(P.itemBox, "x", 22, 22)
-    P.itemBox.clear:SetPoint("RIGHT", -6, 0)
+    P.itemBox.clear:SetPoint("RIGHT", -4, 0)
     P.itemBox.clear.tip = "Back to the categories"
     P.itemBox.clear:SetScript("OnClick", function() P.item = nil; eb:SetText(""); P.Refresh() end)
     P.itemBox:Hide()
 
-    P.npcList = M.List(p, RIGHT_W, 13 * ROW_H, ROW_H, function(list, i)
+    P.head = {}
+    for i, c in ipairs(COLS) do
+        local h = M.Text(rp, 9, "dim")
+        h:SetPoint("TOPLEFT", rp, "TOPLEFT", 20 + c[2], -46)
+        h:SetWidth(c[3])
+        h:SetText(c[1]:upper())
+        P.head[i] = h
+    end
+
+    P.npcList = M.List(rp, RIGHT_W - 20, 14 * ROW_H, ROW_H, function(list, i)
         local r = CreateFrame("Button", nil, list)
         r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
         r.bg = r:CreateTexture(nil, "BACKGROUND")
-        r.bg:SetAllPoints(); r.bg:SetColorTexture(M.RGB("panel")); r.bg:SetAlpha(i % 2 == 0 and 0.5 or 0.25)
+        r.bg:SetAllPoints(); r.bg:SetColorTexture(RESULT.line[1] * 0.5, RESULT.line[2] * 0.5, RESULT.line[3] * 0.5); r.bg:SetAlpha(i % 2 == 0 and 0.30 or 0.14)
         r.hl = r:CreateTexture(nil, "HIGHLIGHT")
         r.hl:SetAllPoints(); r.hl:SetColorTexture(M.RGB("gold")); r.hl:SetAlpha(0.08)
-        r.name = M.Text(r, 12, "text"); r.name:SetPoint("LEFT", 8, 0); r.name:SetWidth(186)
-        r.role = M.Text(r, 11, "mute"); r.role:SetPoint("LEFT", 204, 0); r.role:SetWidth(166)
-        r.zone = M.Text(r, 11, "mute"); r.zone:SetPoint("LEFT", 378, 0); r.zone:SetWidth(140)
+        r.name = M.Text(r, 12, "text"); r.name:SetPoint("LEFT", 8, 0); r.name:SetWidth(COLS[1][3] - 4)
+        r.tier = M.Text(r, 11, "mute"); r.tier:SetPoint("LEFT", 8 + COLS[2][2], 0); r.tier:SetWidth(COLS[2][3])
+        r.skill = M.Text(r, 11, "mute"); r.skill:SetPoint("LEFT", 8 + COLS[3][2], 0); r.skill:SetWidth(COLS[3][3])
+        r.zone = M.Text(r, 11, "mute"); r.zone:SetPoint("LEFT", 8 + COLS[4][2], 0); r.zone:SetWidth(COLS[4][3])
         r:SetScript("OnClick", function(s, button)
             if button == "RightButton" and s.entry then NavMenu(s, s.entry) end
         end)
@@ -156,23 +182,22 @@ local function Build(p)
             GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
             GameTooltip:AddLine(e.name, 1, 1, 1)
             if e.sub and e.sub ~= "" then GameTooltip:AddLine(e.sub, 0.7, 0.7, 0.7) end
+            if s.note and s.note ~= "" then GameTooltip:AddLine(s.note, 0.5, 1, 0.5) end
             local z = Zone(e)
             if z ~= "" then GameTooltip:AddLine(z, 0.9, 0.8, 0.4) end
             if e.fac == "A" then GameTooltip:AddLine("Alliance", 0.4, 0.6, 1) elseif e.fac == "H" then GameTooltip:AddLine("Horde", 1, 0.4, 0.4) end
             if e.ranks then
                 GameTooltip:AddLine(" ")
+                table.sort(e.ranks, function(a, b) return a.rank < b.rank end)
                 for _, rk in ipairs(e.ranks) do
-                    GameTooltip:AddLine(("Rank %d: skill %d, level %d, %s"):format(rk.rank, rk.skill, rk.level, FG.FormatMoney(rk.cost or 0, true)), 0.8, 0.8, 0.8)
+                    GameTooltip:AddLine(("%s: skill %d - %d, character level %d, %s"):format(FG.Dir.TIER_NAMES[rk.rank] or "?", rk.skill, rk.rank * 75, rk.level, FG.FormatMoney(rk.cost or 0, true)), 0.8, 0.8, 0.8)
                 end
             end
             local sold = FG.Dir.Sold(e.id, 12)
             if #sold > 0 then
                 GameTooltip:AddLine(" ")
                 GameTooltip:AddLine("Sells (some of it):", 1, 0.82, 0.25)
-                for _, id in ipairs(sold) do
-                    local nm = FG.Dir.itemSeen[id] and nil
-                    GameTooltip:AddLine(FG:ColoredItemName(id) or ("item " .. id), 1, 1, 1)
-                end
+                for _, id in ipairs(sold) do GameTooltip:AddLine(ItemLabel(id), 1, 1, 1) end
             end
             GameTooltip:AddLine(" ")
             GameTooltip:AddLine("Right-click to navigate.", 0.6, 0.6, 0.6)
@@ -182,19 +207,32 @@ local function Build(p)
         return r
     end, function(r, d)
         local e = d.e
-        r.entry = e
+        r.entry, r.note = e, d.note
         r.name:SetText(e.name)
-        local usable = Dir.Usable(e)
-        r.name:SetTextColor(M.RGB(usable and "text" or "dim"))
-        r.role:SetText(d.note or e.sub or "")
+        r.name:SetTextColor(M.RGB(Dir.Usable(e) and "text" or "dim"))
+        local tier, skill = Dir.Tiers(e)
+        r.tier:SetText(tier or (d.note == "sells the recipe" and "recipe vendor") or "")
+        r.skill:SetText(skill or "")
         r.zone:SetText(Zone(e))
     end)
-    P.npcList:SetPoint("TOPLEFT", p, "TOPLEFT", RIGHT_X, -182)
-    P.empty = M.Text(p, 12, "mute", "CENTER")
-    P.empty:SetPoint("TOP", p, "TOP", RIGHT_X + RIGHT_W / 2 - CW / 2 + 14, -300)
-    P.empty:SetWidth(440); P.empty:SetWordWrap(true)
+    P.npcList:SetPoint("TOPLEFT", rp, "TOPLEFT", 10, -60)
+    P.empty = M.Text(rp, 12, "mute", "CENTER")
+    P.empty:SetPoint("TOP", rp, "TOP", 0, -190)
+    P.empty:SetWidth(420); P.empty:SetWordWrap(true)
 
-    -- the matches of the search: a list that opens under the box
+    -- the button: navigate to the nearest of the list, or stop navigating
+    P.navBtn = M.Button(rp, "Navigate to closest trainer", 230, 30, true)
+    P.navBtn:SetPoint("BOTTOMRIGHT", rp, "BOTTOMRIGHT", -14, 12)
+    P.navBtn:SetScript("OnClick", function()
+        if FG.NavActive and FG:NavActive() then
+            FG:NavClear()                                         -- the arrow, the navigation panel and the map pin go
+        elseif P.rows then
+            FG.Dir.NavigateClosest(P.rows)
+        end
+        P.RefreshNav()
+    end)
+
+    -------------------------------------------------------------- the matches of the search
     local dd = M.Panel(p, "panel2", "gold")
     dd:SetPoint("TOPLEFT", sbox, "BOTTOMLEFT", 0, -2)
     dd:SetSize(340, 9 * 24 + 6)
@@ -235,8 +273,7 @@ local function Build(p)
         pending = true
         C_Timer.After(0.2, function()
             pending = false
-            local text = eb:GetText()
-            local res = FG.Dir.Search(text, 40)
+            local res = FG.Dir.Search(eb:GetText(), 40)
             if #res == 0 then dd:Hide() return end
             dd.list.data = res
             dd.list.offset = 0
@@ -247,7 +284,15 @@ local function Build(p)
     end)
     eb:SetScript("OnEscapePressed", function(s) s:ClearFocus(); dd:Hide() end)
     eb:SetScript("OnEditFocusGained", function() sbox:SetBackdropBorderColor(M.RGB("gold")) end)
-    eb:SetScript("OnEditFocusLost", function() sbox:SetBackdropBorderColor(M.RGB("border")); C_Timer.After(0.15, function() if not (dd:IsMouseOver()) then dd:Hide() end end) end)
+    eb:SetScript("OnEditFocusLost", function() sbox:SetBackdropBorderColor(M.RGB("border")); C_Timer.After(0.15, function() if not dd:IsMouseOver() then dd:Hide() end end) end)
+
+    -- the button follows the navigation: it says "Stop Navigating" while one runs
+    local old = FG.NavChanged
+    FG.NavChanged = function(...)
+        if old then old(...) end
+        if P.root and P.root:IsVisible() then P.RefreshNav() end
+    end
+    p:SetScript("OnShow", function() P.RefreshNav() end)
 end
 
 ---------------------------------------------------------------------------
@@ -267,6 +312,29 @@ local function CatRows()
     return rows
 end
 
+-- the label of the big button: what it would navigate to, or "Stop Navigating" while a navigation runs
+function P.RefreshNav()
+    if not P.navBtn then return end
+    if FG.NavActive and FG:NavActive() then
+        P.navBtn:SetLabel("Stop Navigating")
+        P.navBtn:SetEnabled(true)
+        return
+    end
+    local rows = P.rows or {}
+    local text = "Navigate to closest"
+    if #rows > 0 then
+        if P.item then
+            local onlyTrainers = true
+            for _, r in ipairs(rows) do if (r.kind or Kind(r.e)) ~= "trainer" then onlyTrainers = false break end end
+            text = onlyTrainers and "Navigate to closest trainer" or "Navigate to closest"
+        elseif P.cat then
+            text = "Navigate to closest " .. ((P.cat.group == "Trainers") and "trainer" or ((P.cat.label == "Auctioneers") and "auctioneer" or "vendor"))
+        end
+    end
+    P.navBtn:SetLabel(text)
+    P.navBtn:SetEnabled(#rows > 0)
+end
+
 function P.Refresh()
     local Dir = FG.Dir
     if not P.root then return end
@@ -276,13 +344,14 @@ function P.Refresh()
     end
     if Dir.Loading() then
         P.status:SetText(("Loading vendors and items... %d%%"):format(math.floor(Dir.progress * 100)))
+        P.status:SetTextColor(M.RGB("mute"))
         if not P.polling then
             P.polling = true
             C_Timer.After(0.5, function() P.polling = false; if P.root and P.root:IsVisible() then P.Refresh() end end)
         end
     else
-        P.status:SetText(Dir.HasQuestie() and "" or "The complete vendor list needs the QuestieDB addon: only the vendors of the crafting staples are known without it.")
-        P.status:SetTextColor(M.RGB(Dir.HasQuestie() and "mute" or "gold"))
+        P.status:SetText(Dir.HasQuestie() and "" or "The complete list needs the QuestieDB addon: only the vendors of the crafting staples are known without it.")
+        P.status:SetTextColor(M.RGB("gold"))
     end
     local rows = CatRows()
     if not P.cat and not P.item and rows[2] then P.cat = rows[2].cat end
@@ -301,35 +370,33 @@ function P.Refresh()
             if Dir.Usable(r.e) then usable[#usable + 1] = r end
         end
         P.rows = usable
-        local onlyTrainers = #usable > 0
-        for _, r in ipairs(usable) do if r.kind ~= "trainer" then onlyTrainers = false break end end
-        P.itemBox.nav:SetLabel(onlyTrainers and "Navigate to closest trainer" or "Navigate to closest")
-        P.itemBox.nav:SetSize(onlyTrainers and 200 or 160, 24)
-        P.itemBox.nav:SetEnabled(#usable > 0)
         P.npcList.data = shown
+        P.npcList.offset = 0
         P.npcList:Update()
         P.empty:SetShown(#shown == 0)
-        P.empty:SetText(Dir.Loading() and "Still reading the databases..." or "No vendor or trainer is known for this item.")
+        P.empty:SetText(Dir.Loading() and "Still reading the databases..." or "No vendor, trainer or auctioneer is known for this item.")
     else
         P.itemBox:Hide()
-        P.rows = nil
         P.title:Show()
         local c = P.cat
-        local data = {}
+        local data, usable = {}, {}
         if c then
             for _, e in ipairs(c.entries) do
+                if Dir.Usable(e) then usable[#usable + 1] = { e = e } end
                 if P.other or Dir.Usable(e) then data[#data + 1] = { e = e } end
             end
             P.title:SetText(("%s  |cff8890a0%d|r"):format(c.label, #data))
         else
             P.title:SetText("")
         end
+        P.rows = usable
         P.npcList.data = data
         P.npcList.offset = 0
         P.npcList:Update()
         P.empty:SetShown(#data == 0)
         P.empty:SetText(Dir.Loading() and "Loading..." or "Nothing in this category for your faction.")
     end
+    P.RefreshNav()
 end
 
 -- replaces the page the window held for Trainers (it keeps its place in the rail)
