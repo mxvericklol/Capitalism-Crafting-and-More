@@ -185,7 +185,7 @@ local function BuildCrafts(v)
         hd:SetPoint("TOPLEFT", box, "TOPLEFT", 14, -8)
         hd:SetText(sec.title:upper())
         local sum = M.Text(box, 10, "mute", "RIGHT")
-        sum:SetPoint("TOPRIGHT", box, "TOPRIGHT", -16, -8)
+        sum:SetPoint("TOPRIGHT", box, "TOPRIGHT", -50, -8)       -- the right edge of the last column
         for _, c in ipairs(sec.cols) do
             local h = M.Text(box, 9, "dim", "RIGHT")
             h:SetPoint("TOPLEFT", box, "TOPLEFT", c[2] - 22, -22)
