@@ -23,6 +23,7 @@ Data_Crates.lua
 Data_Writs.lua
 Data_Leveling.lua
 Data_Training.lua
+Data_Vendors.lua
 Data_Tools.lua
 Data_NPCs.lua
 Data_Transport.lua
@@ -40,6 +41,7 @@ Profit.lua
 ProfitUI.lua
 Ledger.lua
 Tracker.lua
+Directory.lua
 Leveling.lua
 LevelingUI.lua
 Map.lua
@@ -57,5 +59,6 @@ Modern\Economy.lua
 Modern\CraftQueue.lua
 Modern\Gather.lua
 Modern\Profit.lua
+Modern\Directory.lua
 TerrainUI.lua
 Modern\Setup.lua

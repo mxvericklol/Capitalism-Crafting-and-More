@@ -1,0 +1,476 @@
+-- Capitalism!: the directory of trainers and vendors (engine). The Modern page "Trainers & Vendors" (Modern/Directory.lua) shows it.
+--
+-- Trainers : our own list of the profession trainers (Data_Training.lua: every rank, who can use them), and with the QuestieDB addon
+--            installed every NPC that is flagged as a trainer.
+-- Vendors  : with QuestieDB (its NPC and item databases, read through their public API only) every NPC that sells things and every item a
+--            vendor sells; without it, the vendors we know for the crafting staples (Data_Vendors.lua).
+-- Both are put in categories by what they do (cooking supplies, the cooking trainer, ...), and an item name can be searched: the item's
+-- sellers, and for a craft the trainers who teach it, are listed, and the nearest one can be navigated to.
+local ADDON, FG = ...
+local D = FG.Data
+
+local Dir = { byId = {}, cats = {}, catByKey = {}, soldBy = {}, sells = {}, itemNames = {}, itemSeen = {}, progress = 0 }
+FG.Dir = Dir
+
+local FLAG_TRAINER, FLAG_VENDOR = 16, 128
+
+local band = (bit and bit.band) or function(a, b) return (a % (b * 2) >= b) and b or 0 end
+
+---------------------------------------------------------------------------
+-- Which side can use an NPC
+---------------------------------------------------------------------------
+local function PlayerSide()
+    local f = UnitFactionGroup and UnitFactionGroup("player")
+    return f == "Horde" and "H" or (f == "Alliance" and "A" or nil)
+end
+
+function Dir.Usable(e)
+    local side = PlayerSide()
+    if not side or not e.fac or e.fac == "" then return true end
+    return e.fac:find(side, 1, true) ~= nil
+end
+
+---------------------------------------------------------------------------
+-- Categories: what an NPC does
+---------------------------------------------------------------------------
+local PROFS = D.trainingOrder or { "Leatherworking", "Engineering", "Alchemy", "Blacksmithing", "Tailoring", "Enchanting", "Cooking", "First Aid", "Fishing", "Herbalism", "Mining", "Skinning" }
+
+-- vendor categories, first match wins: { label, { words in the NPC's title or name } }
+local VENDOR_RULES = {
+    { "Cooking supplies", { "cooking" } },
+    { "Alchemy supplies", { "alchemy", "alchemist" } },
+    { "Blacksmithing & mining supplies", { "blacksmith", "mining", "miner" } },
+    { "Engineering supplies", { "engineer" } },
+    { "Leatherworking & skinning supplies", { "leatherwork", "skinning", "tanner" } },
+    { "Tailoring supplies", { "tailor", "cloth" } },
+    { "Enchanting supplies", { "enchant" } },
+    { "First aid supplies", { "first aid", "bandage" } },
+    { "Fishing supplies", { "fishing", "fisher" } },
+    { "Herbalism supplies", { "herb" } },
+    { "Reagents", { "reagent", "poison", "gem" } },
+    { "Food & drink", { "food", "drink", "baker", "bread", "vintner", "butcher", "fruit", "cheese", "tavern", "innkeeper", "barkeep" } },
+    { "Ammunition & ranged", { "ammo", "arrow", "bullet", "bow", "gun", "ranged", "thrown" } },
+    { "Weapons", { "weapon", "sword", "axe", "mace", "dagger", "staff", "polearm" } },
+    { "Armor", { "armor", "armour", "shield", "mail", "plate" } },
+    { "Mounts & pets", { "mount", "horse", "ram", "kodo", "raptor", "wolf", "pet", "riding", "stable" } },
+    { "Trade goods", { "trade goods", "trade supplies", "supplies" } },
+    { "General goods", { "general", "merchant", "vendor", "goods", "wares" } },
+}
+
+local function Has(s, words)
+    for _, w in ipairs(words) do if s:find(w, 1, true) then return true end end
+    return false
+end
+
+local function VendorCategory(sub, name)
+    local s = ((sub or "") .. " " .. (name or "")):lower()
+    for _, r in ipairs(VENDOR_RULES) do
+        if Has(s, r[2]) then return r[1] end
+    end
+    return "Other vendors"
+end
+
+local function TrainerCategory(sub, name, prof)
+    if prof then return prof end
+    local s = ((sub or "") .. " " .. (name or "")):lower()
+    for _, p in ipairs(PROFS) do
+        if s:find(p:lower(), 1, true) then return p end
+    end
+    if s:find("class", 1, true) or s:find("warrior") or s:find("mage") or s:find("rogue") or s:find("priest") or s:find("paladin") or s:find("hunter")
+        or s:find("druid") or s:find("shaman") or s:find("warlock") then return "Class trainers" end
+    if s:find("weapon", 1, true) then return "Weapon masters" end
+    if s:find("riding", 1, true) or s:find("mount", 1, true) then return "Riding trainers" end
+    return "Other trainers"
+end
+
+local function Category(group, label)
+    local key = group .. "|" .. label
+    local c = Dir.catByKey[key]
+    if not c then
+        c = { key = key, group = group, label = label, entries = {} }
+        Dir.catByKey[key] = c
+        Dir.cats[#Dir.cats + 1] = c
+    end
+    return c
+end
+
+local function AddToCategory(e, group, label)
+    local c = Category(group, label)
+    c.entries[#c.entries + 1] = e
+    e.cats = e.cats or {}
+    e.cats[#e.cats + 1] = c
+end
+
+---------------------------------------------------------------------------
+-- Entries
+---------------------------------------------------------------------------
+-- an NPC: { id, name, sub (title), zone, fac ("A", "H", "AH" or nil), trainer, vendor, prof, ranks }
+local function Entry(id, name)
+    local e = Dir.byId[id]
+    if not e then
+        e = { id = id, name = name or ("NPC " .. id) }
+        Dir.byId[id] = e
+    elseif name and (not e.name or e.name:find("^NPC ")) then
+        e.name = name
+    end
+    return e
+end
+Dir.Entry = Entry
+
+local function FactionOf(a, h)
+    local ua, uh = (a or 0) >= 0, (h or 0) >= 0
+    if ua and uh then return "AH" elseif ua then return "A" elseif uh then return "H" end
+    return nil
+end
+
+-- our own profession trainers: instant
+local function LoadTrainers()
+    for prof, ranks in pairs(D.training or {}) do
+        for _, row in ipairs(ranks) do
+            local rank, minSkill, minLevel, cost, _, list = row[1], row[2], row[3], row[4], row[5], row[6]
+            for _, t in ipairs(list or {}) do
+                local e = Entry(t[1], t[2])
+                if not e.trainer then
+                    e.trainer, e.prof, e.sub = true, prof, prof .. " Trainer"
+                    e.zone = (t[3] and t[3][1]) or e.zone
+                    e.fac = FactionOf(t[4], t[5])
+                    e.ranks = {}
+                    AddToCategory(e, "Trainers", prof)
+                end
+                e.ranks[#e.ranks + 1] = { rank = rank, skill = minSkill, level = minLevel, cost = cost }
+            end
+        end
+    end
+end
+
+-- the vendors of the staples we know (no QuestieDB): item -> vendors
+local function LoadSeed()
+    for item, list in pairs(D.vendorSeed or {}) do
+        for _, v in ipairs(list) do
+            local e = Entry(v[1], v[2])
+            if not e.vendor then
+                e.vendor = true
+                e.zone = e.zone or v[3]
+                e.fac = e.fac or FactionOf(v[4], v[5])
+                e.seed = true
+            end
+            local sold = Dir.sells[e.id]
+            if not sold then sold = {}; Dir.sells[e.id] = sold end
+            sold[#sold + 1] = item
+        end
+        Dir.soldBy[item] = Dir.soldBy[item] or {}
+        local s = Dir.soldBy[item]
+        for _, v in ipairs(list) do s[#s + 1] = v[1] end
+    end
+end
+
+---------------------------------------------------------------------------
+-- QuestieDB: every trainer and vendor, and what vendors sell (read in slices, so the game keeps drawing)
+---------------------------------------------------------------------------
+local function Questie()
+    local n, i = rawget(_G, "NpcDB"), rawget(_G, "ItemDB")
+    if n and n.GetAllIds and n.npcFlags then return n, i end
+    return nil
+end
+
+function Dir.HasQuestie() return Questie() ~= nil end
+
+local co, loading
+function Dir.Loading() return loading end
+function Dir.Ready() return Dir.ready end
+
+local function Work(npcDB, itemDB)
+    local function Slice()
+        if debugprofilestop() - Dir.sliceStart > 8 then
+            coroutine.yield()
+        end
+    end
+    -- 1. NPCs
+    local ids = npcDB.GetAllIds()
+    local total = #ids
+    for i = 1, total do
+        local id = ids[i]
+        local flags = npcDB.npcFlags(id)
+        if flags and flags > 0 then
+            local isT, isV = band(flags, FLAG_TRAINER) > 0, band(flags, FLAG_VENDOR) > 0
+            if isT or isV then
+                local name = npcDB.name(id)
+                if name then
+                    local e = Entry(id, name)
+                    e.sub = e.sub or npcDB.subName(id)
+                    e.zone = e.zone or npcDB.zoneID(id)
+                    e.fac = e.fac or npcDB.friendlyToFaction(id)
+                    if isT and not e.trainer then
+                        e.trainer = true
+                        AddToCategory(e, "Trainers", TrainerCategory(e.sub, name, nil))
+                    end
+                    if isV and not e.vendorCat then
+                        e.vendor, e.vendorCat = true, true
+                        AddToCategory(e, "Vendors", VendorCategory(e.sub, name))
+                    end
+                end
+            end
+        end
+        Dir.progress = 0.5 * i / total
+        Slice()
+    end
+    -- 2. items: who sells what
+    if itemDB and itemDB.GetAllIds and itemDB.vendors then
+        local items = itemDB.GetAllIds()
+        local n = #items
+        for i = 1, n do
+            local id = items[i]
+            local v = itemDB.vendors(id)
+            if v and #v > 0 then
+                Dir.soldBy[id] = Dir.soldBy[id] or v
+                local nm = itemDB.name(id)
+                if nm and not Dir.itemSeen[id] then
+                    Dir.itemSeen[id] = true
+                    Dir.itemNames[#Dir.itemNames + 1] = { id = id, name = nm, low = nm:lower() }
+                end
+                for _, npc in ipairs(v) do
+                    local list = Dir.sells[npc]
+                    if not list then list = {}; Dir.sells[npc] = list end
+                    list[#list + 1] = id
+                end
+            end
+            Dir.progress = 0.5 + 0.5 * i / n
+            Slice()
+        end
+    end
+    -- the vendors of the seed that QuestieDB does not flag: they are vendors all the same
+    for npc in pairs(Dir.sells) do
+        local e = Dir.byId[npc]
+        if e and not e.vendorCat then
+            e.vendor, e.vendorCat = true, true
+            AddToCategory(e, "Vendors", VendorCategory(e.sub, e.name))
+        end
+    end
+end
+
+-- the crafts: what teaches an item, and the recipes we can search by their product
+local productRecipes, recipeItem
+local function IndexRecipes()
+    if productRecipes then return end
+    productRecipes, recipeItem = {}, {}
+    for _, r in ipairs(D.recipes or {}) do
+        local list = productRecipes[r[4]]
+        if not list then list = {}; productRecipes[r[4]] = list end
+        list[#list + 1] = r
+        local src = D.recipeSrc and D.recipeSrc[r[1]]
+        if src and src[1] and src[1] ~= 0 then
+            recipeItem[src[1]] = recipeItem[src[1]] or {}
+            table.insert(recipeItem[src[1]], r)
+        end
+        local nm = D.names and D.names[r[4]]
+        if nm and not Dir.itemSeen[r[4]] then
+            Dir.itemSeen[r[4]] = true
+            Dir.itemNames[#Dir.itemNames + 1] = { id = r[4], name = nm, low = nm:lower() }
+        end
+    end
+end
+
+-- starts reading everything (once); done() when finished; progress is Dir.progress (0 to 1)
+function Dir.Load(done)
+    if Dir.ready or loading then
+        if done and Dir.ready then done() end
+        return
+    end
+    loading = true
+    LoadTrainers()
+    LoadSeed()
+    IndexRecipes()
+    local npcDB, itemDB = Questie()
+    local function Finish()
+        loading, Dir.ready, Dir.progress = false, true, 1
+        -- the seed vendors that nothing else categorised
+        for _, e in pairs(Dir.byId) do
+            if e.vendor and not e.vendorCat then
+                e.vendorCat = true
+                AddToCategory(e, "Vendors", VendorCategory(e.sub, e.name))
+            end
+        end
+        local order = {}
+        for i, p in ipairs(PROFS) do order[p] = i end
+        table.sort(Dir.cats, function(a, b)
+            if a.group ~= b.group then return a.group == "Trainers" end
+            local oa, ob = order[a.label], order[b.label]
+            if oa or ob then return (oa or 99) < (ob or 99) end
+            return a.label < b.label
+        end)
+        for _, c in ipairs(Dir.cats) do
+            table.sort(c.entries, function(a, b) return (a.name or "") < (b.name or "") end)
+        end
+        if done then done() end
+    end
+    if not npcDB then Finish() return end
+    co = coroutine.create(function() Work(npcDB, itemDB) end)
+    local function Pump()
+        Dir.sliceStart = debugprofilestop()
+        local ok, err = coroutine.resume(co)
+        if not ok then
+            if geterrorhandler then geterrorhandler()(err) end
+            Finish()
+        elseif coroutine.status(co) == "dead" then
+            Finish()
+        else
+            C_Timer.After(0.03, Pump)
+        end
+    end
+    Pump()
+end
+
+---------------------------------------------------------------------------
+-- Searching items, and who provides one
+---------------------------------------------------------------------------
+-- the items whose name contains the text (the names that start with it first)
+function Dir.Search(text, limit)
+    text = (text or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+    if #text < 2 then return {} end
+    local starts, has = {}, {}
+    for _, it in ipairs(Dir.itemNames) do
+        local p = it.low:find(text, 1, true)
+        if p == 1 then starts[#starts + 1] = it elseif p then has[#has + 1] = it end
+    end
+    local function ByName(a, b) return a.low < b.low end
+    table.sort(starts, ByName)
+    table.sort(has, ByName)
+    local out = {}
+    for _, t in ipairs({ starts, has }) do
+        for _, it in ipairs(t) do
+            if #out >= (limit or 30) then return out end
+            out[#out + 1] = it
+        end
+    end
+    return out
+end
+
+-- the NPCs that provide an item: vendors that sell it, trainers that teach the craft that makes it, and who sells the recipe
+-- returns rows { e = entry, note = "sells it" | "teaches <recipe>" | "sells the recipe" }
+function Dir.Providers(itemId)
+    IndexRecipes()
+    local out, seen = {}, {}
+    local function Add(id, note, kind, name, zone)
+        local key = id .. "|" .. note
+        if seen[key] then return end
+        seen[key] = true
+        local e = Entry(id, name)
+        if not e.sub and rawget(_G, "NpcDB") then e.sub = NpcDB.subName and NpcDB.subName(id) end
+        if not e.zone then e.zone = zone or (rawget(_G, "NpcDB") and NpcDB.zoneID and NpcDB.zoneID(id)) end
+        if rawget(_G, "NpcDB") and NpcDB.name and (not name) and e.name:find("^NPC ") then e.name = NpcDB.name(id) or e.name end
+        if not e.fac and rawget(_G, "NpcDB") and NpcDB.friendlyToFaction then e.fac = NpcDB.friendlyToFaction(id) end
+        out[#out + 1] = { e = e, note = note, kind = kind }
+    end
+    for _, id in ipairs(Dir.soldBy[itemId] or {}) do Add(id, "sells it", "vendor") end
+    for _, r in ipairs(productRecipes[itemId] or {}) do
+        local src = D.recipeSrc and D.recipeSrc[r[1]]
+        local rname = src and src[2] or "the recipe"
+        for _, s in ipairs(src and src[3] or {}) do
+            if s[1] == "t" then Add(s[2], "teaches " .. rname:gsub("^%a+:%s*", ""), "trainer", s[3], s[6] and s[6][1])
+            elseif s[1] == "v" then Add(s[2], "sells the recipe", "vendor", s[3], s[6] and s[6][1]) end
+        end
+    end
+    for _, r in ipairs(recipeItem[itemId] or {}) do
+        local src = D.recipeSrc and D.recipeSrc[r[1]]
+        for _, s in ipairs(src and src[3] or {}) do
+            if s[1] == "v" then Add(s[2], "sells it", "vendor", s[3], s[6] and s[6][1]) end
+        end
+    end
+    table.sort(out, function(a, b)
+        local ua, ub = Dir.Usable(a.e), Dir.Usable(b.e)
+        if ua ~= ub then return ua end
+        return (a.e.name or "") < (b.e.name or "")
+    end)
+    return out
+end
+
+-- the items a vendor sells (names), for a tooltip
+function Dir.Sold(npcId, limit)
+    local out = {}
+    for _, id in ipairs(Dir.sells[npcId] or {}) do
+        out[#out + 1] = id
+        if #out >= (limit or 14) then break end
+    end
+    return out
+end
+
+---------------------------------------------------------------------------
+-- Where, and the nearest
+---------------------------------------------------------------------------
+local function PlayerPoint()
+    if not (C_Map and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition) then return nil end
+    local map = C_Map.GetBestMapForUnit("player")
+    local pos = map and C_Map.GetPlayerMapPosition(map, "player")
+    if not pos then return nil end
+    local x, y = pos:GetXY()
+    if not x or (x == 0 and y == 0) then return nil end
+    return FG:NavPoint(map, x, y)
+end
+
+-- the best spot of an NPC for the player now, with a rough cost in seconds (same continent: the walk; elsewhere: a large number)
+local function BestSpot(e, pc, px, py)
+    local spots = FG:NPCSpots(e.id)
+    local best, bc
+    for _, s in ipairs(spots) do
+        local cont, ex, sy = FG:NavPoint(s.mapID, s.x / 100, s.y / 100)
+        local cost
+        if cont and pc and cont == pc then cost = FG.NavSeconds(math.sqrt((ex - px) ^ 2 + (sy - py) ^ 2)) else cost = 5000 end
+        if not bc or cost < bc then best, bc = s, cost end
+    end
+    return best, bc
+end
+
+local function Go(e, s)
+    FG:SetWaypoint(s.mapID, s.x, s.y, e.name)
+    if FG.NavSet then FG:NavSet({ map = s.mapID, x = s.x, y = s.y, name = e.name, zone = s.zone }) end
+    FG:Print(("Navigating to %s in %s (%.1f, %.1f)."):format(e.name, s.zone or "?", s.x, s.y))
+end
+
+-- navigate to this NPC (its nearest spot); false when no coordinates are known
+function Dir.NavigateTo(e)
+    local pc, px, py = PlayerPoint()
+    local s = BestSpot(e, pc, px, py)
+    if not s then
+        FG:Print(("No coordinates are known for %s."):format(e.name))
+        return false
+    end
+    Go(e, s)
+    return true
+end
+
+-- the nearest of some entries ({ e = entry } rows), by the time it takes to get there; the ones the player cannot use are left out
+function Dir.Closest(rows)
+    local pc, px, py = PlayerPoint()
+    local cands = {}
+    for _, r in ipairs(rows) do
+        local e = r.e or r
+        if Dir.Usable(e) then
+            local s, c = BestSpot(e, pc, px, py)
+            if s then cands[#cands + 1] = { e = e, s = s, cost = c } end
+        end
+    end
+    if #cands == 0 then return nil end
+    table.sort(cands, function(a, b) return a.cost < b.cost end)
+    -- the few nearest by distance get the route assistant's estimate (flights, boats, zeppelins), the others cannot beat them
+    local best, bt
+    for i = 1, math.min(4, #cands) do
+        local c = cands[i]
+        local t = c.cost
+        if FG.PlanTravel then
+            local ok, legs, total = pcall(FG.PlanTravel, FG, { map = c.s.mapID, x = c.s.x, y = c.s.y, name = c.e.name })
+            if ok and legs and total then t = total end
+        end
+        if not bt or t < bt then best, bt = c, t end
+    end
+    return best.e, best.s, bt
+end
+
+function Dir.NavigateClosest(rows)
+    local e, s = Dir.Closest(rows)
+    if not e then
+        FG:Print("None of them has known coordinates that you can use.")
+        return false
+    end
+    Go(e, s)
+    return true
+end

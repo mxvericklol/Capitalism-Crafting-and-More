@@ -105,6 +105,13 @@ function M.Ensure()
         else b.icon:SetTexture(pg.icon) end
         b.label = M.Text(b, 10, "mute", "CENTER")
         b.label:SetPoint("BOTTOM", 0, 4)
+        if #pg.label > 11 then                                -- a long name takes two small lines
+            b.label:SetFont(M.FONT, 9, "")
+            b.label:SetWidth(RAIL - 6)
+            b.label:SetWordWrap(true)
+            b.label:SetSpacing(0)
+            b.label:SetPoint("BOTTOM", 0, 1)
+        end
         b.label:SetText(pg.label)
         b:SetScript("OnEnter", function(s) if M.current ~= key then s.label:SetTextColor(M.RGB("text")); s.ring:SetVertexColor(M.RGB("mute")) end end)
         b:SetScript("OnLeave", function(s) if M.current ~= key then s.label:SetTextColor(M.RGB("mute")); s.ring:SetVertexColor(M.RGB("border")) end end)
@@ -310,7 +317,7 @@ local function Staged(key, label, icon, title, sub)
     end)
 end
 Staged("profit", "Profit", ICON.profit, "Profit", "What sells, and what it is worth.")
-Staged("train", "Trainers", ICON.train, "Trainers", "Nearest trainers and the way there.")
+Staged("train", "Trainers & Vendors", ICON.train, "Trainers & Vendors", "Every trainer and vendor, and the way there.")
 
 M.AddPage("settings", "Settings", ICON.gear, function(p)
     Heading(p, "Settings", "Saved automatically.")
