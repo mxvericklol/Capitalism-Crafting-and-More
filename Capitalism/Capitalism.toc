@@ -38,6 +38,8 @@ Settings.lua
 Items.lua
 Profit.lua
 ProfitUI.lua
+Ledger.lua
+Tracker.lua
 Leveling.lua
 LevelingUI.lua
 Map.lua
@@ -54,5 +56,6 @@ Modern\Professions.lua
 Modern\Economy.lua
 Modern\CraftQueue.lua
 Modern\Gather.lua
+Modern\Profit.lua
 TerrainUI.lua
 Modern\Setup.lua

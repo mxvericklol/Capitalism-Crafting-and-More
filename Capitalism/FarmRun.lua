@@ -647,6 +647,10 @@ function Run.Stop(silent)
                                        kills = s.kills, laps = s.laps, estimate = s.route.rawGph or s.route.gph, at = s.startedAt })
         while #FG.db.farmRuns > 60 do table.remove(FG.db.farmRuns, 1) end
     end
+    if FG.LedgerRoute and s.gold > 0 then
+        local kindName = (s.route.kind or "route"):gsub("^%l", string.upper)
+        pcall(FG.LedgerRoute, FG, kindName .. ": " .. (s.route.zoneName or "?"), s.route.kind, s.gold, math.floor(s.active), s.itemList)
+    end
     if not silent then
         local rate = s.active > 0 and s.gold * 3600 / s.active or 0
         FG:Print(("Route finished: %s in %s, %s made (%s an hour), %d %s."):format(s.route.zoneName, Clock(s.active), Money(s.gold), Money(rate),
