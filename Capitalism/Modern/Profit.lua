@@ -1,12 +1,12 @@
 -- Capitalism!: Modern GUI - Profit.
--- Overview (lifetime profit, the stock in each state, the last two weeks), Crafts (every crafted item: unsold, auctioned, sold, profit),
--- Best Earners (what made the most gold: crafts, routes, items gathered, quests) and Tracker (the manual realtime profit tracker).
+-- Three tabs: Overview (lifetime profit, the stock in each state, the last two weeks and the best earners), Crafts (the crafted items in three
+-- sections: Unsold, Auctioned, Sold) and Manual Profit Tracker (the manual realtime profit tracker).
 -- The numbers come from the ledger (Ledger.lua) and the tracker (Tracker.lua).
 local ADDON, FG = ...
 local M = FG.M
 
 local CW = 766
-local ROWS, ROW_H = 13, 24
+local ROW_H = 24
 
 local function Money(c)
     if c == nil then return "|cff8890a0?|r" end
@@ -31,7 +31,7 @@ local function ItemTip(owner, id)
     return ok
 end
 
-local P = { sub = "overview", stockFilter = "all", earnFilter = "all" }
+local P = { sub = "overview" }
 
 local function Tile(parent, x, y, w, h, label, tip)
     local b = M.Panel(parent, "panel", "border")
@@ -57,26 +57,10 @@ FG.LedgerChanged = function() M.ProfitRefresh() end
 FG.TrackerChanged = function() M.ProfitRefresh() end
 FG.TrackerTick = function() if P.sub == "tracker" and P.root and P.root:IsVisible() then P.RefreshTracker() end end
 
-local function Build(p)
-    M.Heading(p, "Profit", "What your crafts, routes and quests have made, and what is still waiting to sell.")
-    P.root = p
-
-    local subs = M.Segments(p, { { "overview", "Overview" }, { "crafts", "Crafts" }, { "earners", "Best Earners" }, { "tracker", "Tracker" } },
-        function() return P.sub end,
-        function(k) P.sub = k; P.Refresh() end, 480)
-    subs:SetPoint("TOPLEFT", p, "TOPLEFT", 28, -88)
-
-    P.views = {}
-    for _, k in ipairs({ "overview", "crafts", "earners", "tracker" }) do
-        local v = CreateFrame("Frame", nil, p)
-        v:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -124)
-        v:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 0)
-        v:Hide()
-        P.views[k] = v
-    end
-
-    ------------------------------------------------------------ Overview
-    local v = P.views.overview
+---------------------------------------------------------------------------
+-- Overview
+---------------------------------------------------------------------------
+local function BuildOverview(v)
     local labels = {
         { "Lifetime profit", "Crafting + routes + tracker + quests. Items you sold that you did not craft are not added again: they were counted when you gathered them." },
         { "Crafting", "Profit of crafted items that were sold: what they fetched after the Auction House cut, minus the cost of their materials." },
@@ -134,135 +118,135 @@ local function Build(p)
     end
     P.chart = chart
 
+    -- the best earners: only the top few, all kinds together
     local rec = M.Text(v, 10, "mute")
     rec:SetPoint("TOPLEFT", v, "TOPLEFT", 28, -256)
-    rec:SetText("RECENT")
-    P.recent = {}
-    for i = 1, 6 do
-        local r = CreateFrame("Frame", nil, v)
-        r:SetSize(CW, 22)
-        r:SetPoint("TOPLEFT", v, "TOPLEFT", 28, -272 - (i - 1) * 24)
-        r.bg = r:CreateTexture(nil, "BACKGROUND")
-        r.bg:SetAllPoints(); r.bg:SetColorTexture(M.RGB("panel")); r.bg:SetAlpha(i % 2 == 0 and 0.5 or 0.25)
-        r.kind = M.Text(r, 10, "mute"); r.kind:SetPoint("LEFT", 10, 0); r.kind:SetWidth(90)
-        r.label = M.Text(r, 12, "text"); r.label:SetPoint("LEFT", 108, 0); r.label:SetWidth(440)
-        r.val = M.Text(r, 12, "text", "RIGHT"); r.val:SetPoint("RIGHT", -10, 0); r.val:SetWidth(120)
-        r.when = M.Text(r, 10, "dim", "RIGHT"); r.when:SetPoint("RIGHT", r.val, "LEFT", -10, 0); r.when:SetWidth(70)
-        P.recent[i] = r
-    end
-    P.empty = M.Text(v, 12, "mute", "CENTER")
-    P.empty:SetPoint("TOP", v, "TOP", 0, -300)
-    P.empty:SetWidth(600); P.empty:SetWordWrap(true)
-    P.empty:SetText("Nothing booked yet. Craft something, post it at the Auction House, finish a route or start the tracker, and it shows up here.")
-
-    ------------------------------------------------------------ Crafts
-    v = P.views.crafts
-    local seg = M.Segments(v, { { "all", "All" }, { "unsold", "Unsold" }, { "auctioned", "Auctioned" }, { "sold", "Sold" } },
-        function() return P.stockFilter end,
-        function(k) P.stockFilter = k; P.RefreshCrafts() end, 340)
-    seg:SetPoint("TOPLEFT", v, "TOPLEFT", 28, 0)
-    local cols = { { "Item", 28, 250, "LEFT" }, { "Made", 282, 50, "RIGHT" }, { "Unsold", 340, 60, "RIGHT" }, { "Auctioned", 408, 74, "RIGHT" },
-                   { "Sold", 490, 50, "RIGHT" }, { "Cost", 548, 90, "RIGHT" }, { "Profit", 646, 112, "RIGHT" } }
-    for _, c in ipairs(cols) do
-        local h = M.Text(v, 10, "mute", c[4])
-        h:SetPoint("TOPLEFT", v, "TOPLEFT", c[2], -36)
-        h:SetWidth(c[3])
-        h:SetText(c[1]:upper())
-    end
-    P.stockList = M.List(v, CW, ROWS * ROW_H, ROW_H, function(list, i)
-        local r = CreateFrame("Button", nil, list)
-        r.bg = r:CreateTexture(nil, "BACKGROUND")
-        r.bg:SetAllPoints(); r.bg:SetColorTexture(M.RGB("panel")); r.bg:SetAlpha(i % 2 == 0 and 0.5 or 0.25)
-        r.icon = r:CreateTexture(nil, "ARTWORK")
-        r.icon:SetSize(18, 18); r.icon:SetPoint("LEFT", 6, 0); r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-        r.name = M.Text(r, 12, "text"); r.name:SetPoint("LEFT", 30, 0); r.name:SetWidth(226)
-        r.c = {}
-        for k = 2, 7 do
-            r.c[k] = M.Text(r, 12, "text", "RIGHT")
-            r.c[k]:SetPoint("LEFT", r, "LEFT", cols[k][2] - 28, 0)
-            r.c[k]:SetWidth(cols[k][3])
-        end
-        r:SetScript("OnEnter", function(s)
-            if not s.id then return end
-            if ItemTip(s, s.id) then
-                local ls = FG:LedgerListings(s.id)
-                if #ls > 0 then
-                    GameTooltip:AddLine(" ")
-                    GameTooltip:AddLine("Auctioned:", 1, 0.82, 0.25)
-                    for _, a in ipairs(ls) do
-                        GameTooltip:AddLine(("%dx at %s each, listed %s"):format(a.qty, FG.FormatMoney(a.unit, true), date("%d %b %H:%M", a.t)), 0.8, 0.8, 0.8)
-                    end
-                end
-                GameTooltip:Show()
-            end
-        end)
-        r:SetScript("OnLeave", function() GameTooltip:Hide() end)
-        return r
-    end, function(r, d)
-        r.id = d.id
-        r.icon:SetTexture(FG:ItemIcon(d.id))
-        r.name:SetText(FG:ColoredItemName(d.id))
-        r.c[2]:SetText(d.made)
-        r.c[3]:SetText(d.unsold > 0 and ("|cffffd24d" .. d.unsold .. "|r") or "|cff6b7280-|r")
-        r.c[4]:SetText(d.listed > 0 and ("|cff6fa8ff" .. d.listed .. "|r") or "|cff6b7280-|r")
-        r.c[5]:SetText(d.sold > 0 and d.sold or "|cff6b7280-|r")
-        r.c[6]:SetText(Money(math.floor(d.cost)))
-        r.c[7]:SetText(d.sold > 0 and Signed(math.floor(d.profit)) or "|cff6b7280waiting|r")
-    end)
-    P.stockList:SetPoint("TOPLEFT", v, "TOPLEFT", 28, -52)
-    P.stockEmpty = M.Text(v, 12, "mute", "CENTER")
-    P.stockEmpty:SetPoint("TOP", v, "TOP", 0, -140)
-    P.stockEmpty:SetWidth(560); P.stockEmpty:SetWordWrap(true)
-
-    ------------------------------------------------------------ Best earners
-    v = P.views.earners
-    local eseg = M.Segments(v, { { "all", "All" }, { "craft", "Crafting" }, { "route", "Routes" }, { "item", "Items gathered" }, { "sold", "Items sold" }, { "quest", "Quests" } },
-        function() return P.earnFilter end,
-        function(k) P.earnFilter = k; P.RefreshEarners() end, 560)
-    eseg:SetPoint("TOPLEFT", v, "TOPLEFT", 28, 0)
-    P.earnList = M.List(v, CW, ROWS * ROW_H, ROW_H, function(list, i)
-        local r = CreateFrame("Button", nil, list)
+    rec:SetText("BEST EARNERS")
+    P.best = {}
+    for i = 1, 5 do
+        local r = CreateFrame("Button", nil, v)
+        r:SetSize(CW, 24)
+        r:SetPoint("TOPLEFT", v, "TOPLEFT", 28, -272 - (i - 1) * 26)
         r.bg = r:CreateTexture(nil, "BACKGROUND")
         r.bg:SetAllPoints(); r.bg:SetColorTexture(M.RGB("panel")); r.bg:SetAlpha(i % 2 == 0 and 0.5 or 0.25)
         r.bar = r:CreateTexture(nil, "BORDER")
         r.bar:SetColorTexture(M.RGB("gold")); r.bar:SetAlpha(0.14)
         r.bar:SetPoint("TOPLEFT"); r.bar:SetPoint("BOTTOMLEFT")
-        r.rank = M.Text(r, 11, "dim", "RIGHT"); r.rank:SetPoint("LEFT", 0, 0); r.rank:SetWidth(24)
+        r.rank = M.Text(r, 11, "dim", "CENTER"); r.rank:SetPoint("LEFT", 0, 0); r.rank:SetWidth(26)
         r.icon = r:CreateTexture(nil, "ARTWORK")
         r.icon:SetSize(18, 18); r.icon:SetPoint("LEFT", 32, 0); r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-        r.name = M.Text(r, 12, "text"); r.name:SetPoint("LEFT", 58, 0); r.name:SetWidth(330)
-        r.kind = M.Text(r, 10, "mute"); r.kind:SetPoint("LEFT", 396, 0); r.kind:SetWidth(110)
-        r.n = M.Text(r, 10, "dim", "RIGHT"); r.n:SetPoint("LEFT", 508, 0); r.n:SetWidth(50)
-        r.val = M.Text(r, 12, "text", "RIGHT"); r.val:SetPoint("RIGHT", -2, 0); r.val:SetWidth(180)
+        r.name = M.Text(r, 12, "text"); r.name:SetPoint("LEFT", 58, 0); r.name:SetWidth(380)
+        r.kind = M.Text(r, 10, "mute"); r.kind:SetPoint("LEFT", 446, 0); r.kind:SetWidth(120)
+        r.val = M.Text(r, 12, "text", "RIGHT"); r.val:SetPoint("RIGHT", -10, 0); r.val:SetWidth(160)
         r:SetScript("OnEnter", function(s) if s.id then ItemTip(s, s.id); GameTooltip:Show() end end)
         r:SetScript("OnLeave", function() GameTooltip:Hide() end)
-        return r
-    end, function(r, d, idx)
-        r.id = d.id
-        r.rank:SetText(idx)
-        local icon = d.id and FG:ItemIcon(d.id) or (d.kind == "route" and "Interface\\Icons\\INV_Pick_02") or (d.kind == "quest" and "Interface\\Icons\\INV_Misc_Note_01")
-            or (d.kind == "tracker" and "Interface\\Icons\\INV_Misc_Coin_17") or "Interface\\Icons\\INV_Misc_QuestionMark"
-        r.icon:SetTexture(icon)
-        r.name:SetText(d.id and FG:ColoredItemName(d.id) or d.label)
-        local k = KIND[d.kind] or { d.kind, "mute" }
-        r.kind:SetText(k[1]); r.kind:SetTextColor(M.RGB(k[2]))
-        r.n:SetText(d.n > 1 and ("x" .. d.n) or "")
-        r.val:SetText(Signed(d.copper))
-        r.bar:SetWidth(math.max(2, (CW - 10) * math.max(0, d.copper) / math.max(1, P.earnMax or 1)))
-    end)
-    P.earnList:SetPoint("TOPLEFT", v, "TOPLEFT", 28, -40)
-    P.earnEmpty = M.Text(v, 12, "mute", "CENTER")
-    P.earnEmpty:SetPoint("TOP", v, "TOP", 0, -140)
-    P.earnEmpty:SetWidth(560); P.earnEmpty:SetWordWrap(true)
-    P.earnEmpty:SetText("Nothing to rank yet. Sell something you crafted, finish a route or run the tracker.")
+        P.best[i] = r
+    end
+    P.empty = M.Text(v, 12, "mute", "CENTER")
+    P.empty:SetPoint("TOP", v, "TOP", 0, -310)
+    P.empty:SetWidth(600); P.empty:SetWordWrap(true)
+    P.empty:SetText("Nothing earned yet. Sell something you crafted, finish a route or run the tracker, and your best earners show up here.")
+end
 
-    ------------------------------------------------------------ Tracker
-    v = P.views.tracker
+---------------------------------------------------------------------------
+-- Crafts: three sections
+---------------------------------------------------------------------------
+local SEC = {
+    { key = "unsold", title = "Unsold", cols = { { "Pieces", 330, 70 }, { "Cost", 410, 110 }, { "Would fetch", 530, 220 } } },
+    { key = "auctioned", title = "Auctioned", cols = { { "Pieces", 330, 70 }, { "Price each", 410, 110 }, { "Listed", 530, 220 } } },
+    { key = "sold", title = "Sold", cols = { { "Pieces", 330, 70 }, { "Cost", 410, 110 }, { "Profit", 530, 220 } } },
+}
+local SECTION_ROWS = 4
+local EMPTY = {
+    unsold = "Nothing waiting. Items you craft show up here until you list or sell them.",
+    auctioned = "Nothing listed. Items you post at the Auction House show up here until they sell.",
+    sold = "Nothing sold yet.",
+}
+
+local function BuildCrafts(v)
+    P.sec = {}
+    local top = 0
+    for si, sec in ipairs(SEC) do
+        local hd = M.Text(v, 11, "gold")
+        hd:SetPoint("TOPLEFT", v, "TOPLEFT", 28, top)
+        hd:SetText(sec.title:upper())
+        local sum = M.Text(v, 10, "mute", "RIGHT")
+        sum:SetPoint("TOPRIGHT", v, "TOPRIGHT", -38, top)
+        for _, c in ipairs(sec.cols) do
+            local h = M.Text(v, 9, "dim", "RIGHT")
+            h:SetPoint("TOPLEFT", v, "TOPLEFT", c[2], top - 16)
+            h:SetWidth(c[3])
+            h:SetText(c[1]:upper())
+        end
+        local list = M.List(v, CW, SECTION_ROWS * ROW_H, ROW_H, function(l, i)
+            local r = CreateFrame("Button", nil, l)
+            r.bg = r:CreateTexture(nil, "BACKGROUND")
+            r.bg:SetAllPoints(); r.bg:SetColorTexture(M.RGB("panel")); r.bg:SetAlpha(i % 2 == 0 and 0.5 or 0.25)
+            r.icon = r:CreateTexture(nil, "ARTWORK")
+            r.icon:SetSize(18, 18); r.icon:SetPoint("LEFT", 6, 0); r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+            r.name = M.Text(r, 12, "text"); r.name:SetPoint("LEFT", 30, 0); r.name:SetWidth(270)
+            r.c = {}
+            for k, c in ipairs(sec.cols) do
+                r.c[k] = M.Text(r, 12, "text", "RIGHT")
+                r.c[k]:SetPoint("LEFT", r, "LEFT", c[2] - 28, 0)
+                r.c[k]:SetWidth(c[3])
+            end
+            r:SetScript("OnEnter", function(s)
+                if not s.id then return end
+                if ItemTip(s, s.id) then
+                    local ls = FG:LedgerListings(s.id)
+                    if #ls > 0 then
+                        GameTooltip:AddLine(" ")
+                        GameTooltip:AddLine("Auctioned:", 1, 0.82, 0.25)
+                        for _, a in ipairs(ls) do
+                            GameTooltip:AddLine(("%dx at %s each, listed %s"):format(a.qty, FG.FormatMoney(a.unit, true), date("%d %b %H:%M", a.t)), 0.8, 0.8, 0.8)
+                        end
+                    end
+                    GameTooltip:Show()
+                end
+            end)
+            r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+            return r
+        end, function(r, d)
+            r.id = d.id
+            r.icon:SetTexture(FG:ItemIcon(d.id))
+            r.name:SetText(FG:ColoredItemName(d.id))
+            if sec.key == "unsold" then
+                r.c[1]:SetText("|cffffd24d" .. d.unsold .. "|r")
+                r.c[2]:SetText(Money(math.floor(d.cost * d.unsold / math.max(1, d.made))))
+                local w = FG.ProfitUnitValue and FG:ProfitUnitValue(d.id) or 0
+                r.c[3]:SetText(w > 0 and Money(math.floor(w * d.unsold)) or "|cff8890a0no price|r")
+            elseif sec.key == "auctioned" then
+                r.c[1]:SetText("|cff6fa8ff" .. d.listed .. "|r")
+                local unit, when = 0, 0
+                for _, a in ipairs(FG:LedgerListings(d.id)) do unit, when = math.max(unit, a.unit), math.max(when, a.t) end
+                r.c[2]:SetText(unit > 0 and Money(unit) or "|cff8890a0?|r")
+                r.c[3]:SetText(when > 0 and date("%d %b %H:%M", when) or "")
+            else
+                r.c[1]:SetText(d.sold)
+                r.c[2]:SetText(Money(math.floor(d.cost * d.sold / math.max(1, d.made))))
+                r.c[3]:SetText(Signed(math.floor(d.profit)))
+            end
+        end)
+        list:SetPoint("TOPLEFT", v, "TOPLEFT", 28, top - 30)
+        local empty = M.Text(v, 11, "dim", "CENTER")
+        empty:SetPoint("TOP", v, "TOP", 0, top - 56)
+        empty:SetWidth(560)
+        empty:SetText(EMPTY[sec.key])
+        P.sec[si] = { key = sec.key, list = list, empty = empty, sum = sum }
+        top = top - 30 - SECTION_ROWS * ROW_H - 14
+    end
+end
+
+---------------------------------------------------------------------------
+-- Manual Profit Tracker
+---------------------------------------------------------------------------
+local function BuildTracker(v)
     local d = M.Text(v, 12, "mute")
     d:SetPoint("TOPLEFT", v, "TOPLEFT", 28, 0)
     d:SetWidth(CW); d:SetWordWrap(true); d:SetHeight(34); d:SetJustifyV("TOP")
     d:SetText("Run your own route, quest, or farm anything: start the tracker and it counts what comes into your bags (at what it sells for), the coin you loot and the gold quests give you.")
-    P.trackBtn = M.Button(v, "Start tracker", 190, 34, true)
+    P.trackBtn = M.Button(v, "Start Tracker", 190, 34, true)
     P.trackBtn:SetPoint("TOPLEFT", v, "TOPLEFT", 28, -44)
     P.trackBtn:SetScript("OnClick", function()
         local T = FG.Tracker
@@ -299,6 +283,26 @@ local function Build(p)
     P.sessEmpty:SetPoint("TOP", v, "TOP", 0, -200)
     P.sessEmpty:SetWidth(560)
     P.sessEmpty:SetText("No sessions yet.")
+end
+
+local function Build(p)
+    M.Heading(p, "Profit", "What your crafts, routes and quests have made, and what is still waiting to sell.")
+    P.root = p
+    local subs = M.Segments(p, { { "overview", "Overview" }, { "crafts", "Crafts" }, { "tracker", "Manual Profit Tracker" } },
+        function() return P.sub end,
+        function(k) P.sub = k; P.Refresh() end, 560)
+    subs:SetPoint("TOPLEFT", p, "TOPLEFT", 28, -88)
+    P.views = {}
+    for _, k in ipairs({ "overview", "crafts", "tracker" }) do
+        local v = CreateFrame("Frame", nil, p)
+        v:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -124)
+        v:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 0)
+        v:Hide()
+        P.views[k] = v
+    end
+    BuildOverview(P.views.overview)
+    BuildCrafts(P.views.crafts)
+    BuildTracker(P.views.tracker)
 
     local clear = M.Button(p, "Clear profit data", 140, 22)
     clear:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -32, 12)
@@ -318,14 +322,6 @@ local function Clock(s)
     local m = math.floor((s % 3600) / 60)
     if h > 0 then return ("%d:%02d:%02d"):format(h, m, s % 60) end
     return ("%d:%02d"):format(m, s % 60)
-end
-
-local function Ago(t)
-    local s = time() - t
-    if s < 90 then return "just now" end
-    if s < 5400 then return math.floor(s / 60 + 0.5) .. " min ago" end
-    if s < 129600 then return math.floor(s / 3600 + 0.5) .. " h ago" end
-    return math.floor(s / 86400 + 0.5) .. " d ago"
 end
 
 function P.RefreshOverview()
@@ -349,45 +345,46 @@ function P.RefreshOverview()
         if d.copper < 0 then b.fill:SetColorTexture(M.RGB("red")) else b.fill:SetColorTexture(M.RGB("gold")) end
     end
     P.chart.max:SetText("top day " .. FG.FormatMoney(mx, true))
-    local L = FG:Ledger()
-    for i, r in ipairs(P.recent) do
-        local e = L.recent[i]
-        if e then
-            local k = KIND[e.kind] or { e.kind, "mute" }
+    local top = FG:LedgerEarners("all")
+    local best = math.max(1, top[1] and top[1].copper or 1)
+    for i, r in ipairs(P.best) do
+        local d = top[i]
+        if d and d.copper > 0 then
+            r.id = d.id
+            r.rank:SetText(i)
+            local icon = d.id and FG:ItemIcon(d.id) or (d.kind == "route" and "Interface\\Icons\\INV_Pick_02") or (d.kind == "quest" and "Interface\\Icons\\INV_Misc_Note_01")
+                or "Interface\\Icons\\INV_Misc_Coin_17"
+            r.icon:SetTexture(icon)
+            r.name:SetText(d.id and FG:ColoredItemName(d.id) or d.label)
+            local k = KIND[d.kind] or { d.kind, "mute" }
             r.kind:SetText(k[1]); r.kind:SetTextColor(M.RGB(k[2]))
-            r.label:SetText(e.label or "")
-            r.val:SetText(Signed(e.copper))
-            r.when:SetText(Ago(e.t))
+            r.val:SetText(Signed(d.copper))
+            r.bar:SetWidth(math.max(2, (CW - 10) * d.copper / best))
             r:Show()
         else
             r:Hide()
         end
     end
-    P.empty:SetShown(#L.recent == 0)
+    P.empty:SetShown(not (top[1] and top[1].copper > 0))
 end
 
 function P.RefreshCrafts()
-    local data = FG:LedgerStock(P.stockFilter)
-    P.stockList.data = data
-    P.stockList:Update()
-    P.stockEmpty:SetShown(#data == 0)
-    P.stockEmpty:SetText(P.stockFilter == "all" and "Nothing crafted yet. Items you make appear here as Unsold, move to Auctioned when you post them, and to Sold when they sell."
-        or ("No " .. P.stockFilter .. " items."))
-end
-
-function P.RefreshEarners()
-    local data = FG:LedgerEarners(P.earnFilter)
-    P.earnMax = 1
-    for _, d in ipairs(data) do P.earnMax = math.max(P.earnMax, d.copper) end
-    P.earnList.data = data
-    P.earnList:Update()
-    P.earnEmpty:SetShown(#data == 0)
+    local t = FG:LedgerTotals()
+    for _, sec in ipairs(P.sec) do
+        local data = FG:LedgerStock(sec.key)
+        sec.list.data = data
+        sec.list:Update()
+        sec.empty:SetShown(#data == 0)
+        if sec.key == "unsold" then sec.sum:SetText(("%d pieces, would fetch %s"):format(t.unsold, FG.FormatMoney(math.floor(t.unsoldValue), true)))
+        elseif sec.key == "auctioned" then sec.sum:SetText(("%d pieces, will fetch %s"):format(t.listed, FG.FormatMoney(math.floor(t.listedValue), true)))
+        else sec.sum:SetText(("%d pieces, %s profit"):format(t.soldPieces, FG.FormatMoney(t.craft, true))) end
+    end
 end
 
 function P.RefreshTracker()
     local T = FG.Tracker
     local s = T.State()
-    P.trackBtn:SetLabel(s and "Stop and book" or "Start tracker")
+    P.trackBtn:SetLabel(s and "Stop Tracker" or "Start Tracker")
     P.trackPause:SetEnabled(s ~= nil)
     P.trackPause:SetLabel(s and s.paused and "Resume" or "Pause")
     P.trackShow:SetEnabled(s ~= nil)
@@ -420,7 +417,6 @@ function P.Refresh()
     for k, v in pairs(P.views) do v:SetShown(k == P.sub) end
     if P.sub == "overview" then P.RefreshOverview()
     elseif P.sub == "crafts" then P.RefreshCrafts()
-    elseif P.sub == "earners" then P.RefreshEarners()
     else P.RefreshTracker() end
 end
 
