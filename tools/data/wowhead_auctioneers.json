@@ -1,0 +1,7 @@
+{
+"258878": {"name": "Auctioneer Quickcoin", "faction": "Booty Bay", "zones": {"17": [[49.8, 29.4]], "44": [[9.4, 71.8], [9.6, 71.8]]}},
+"8661": {"name": "Auctioneer Beardo", "faction": "Gadgetzan", "zones": {"440": [[52, 29.4], [52, 29.6]]}},
+"9858": {"name": "Auctioneer Kresky", "faction": "Booty Bay", "zones": {"33": [[27.8, 77]]}},
+"8723": {"name": "Auctioneer Golothas", "faction": "Darnassus", "zones": {"1657": [[56.4, 53.4], [56.4, 53.8], [56.6, 53.8]]}},
+"8673": {"name": "Auctioneer Thathung", "faction": "Orgrimmar", "zones": {"1637": [[55.4, 62.8], [55.6, 62.8]]}}
+}

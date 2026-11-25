@@ -614,6 +614,13 @@ function Dir.NearestAuctioneers(n)
     return out
 end
 
+-- the nearest auctioneer of all of them (not only the few listed): false when none has a known place
+function Dir.NavigateClosestAuctioneer()
+    local rows = {}
+    for _, e in ipairs(Dir.auctioneers) do rows[#rows + 1] = { e = e } end
+    return Dir.NavigateClosest(rows)
+end
+
 function Dir.NavigateClosest(rows)
     local e, s = Dir.Closest(rows)
     if not e then
