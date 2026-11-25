@@ -190,11 +190,22 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
     end)
     d.map = M.Button(d, "Preview route", 190, 26)
     d.map:SetPoint("TOPRIGHT", d, "TOPRIGHT", -12, -54)
+    -- the button previews the selected route on the map, and while it is on the map it stops the preview
+    function P.PreviewLabel()
+        local run = FG.FarmRun
+        local on = run and run.IsPreviewing and P.selected and run.IsPreviewing(P.selected)
+        d.map:SetLabel(on and "Stop Preview" or "Preview route")
+    end
     d.map:SetScript("OnClick", function()
         local r = P.selected
-        if r and FG.FarmRun and FG.FarmRun.ShowOnMap then FG.FarmRun.ShowOnMap(r, true)
+        local run = FG.FarmRun
+        if r and run and run.IsPreviewing and run.IsPreviewing(r) then
+            run.StopPreview()
+        elseif r and run and run.ShowOnMap then run.ShowOnMap(r, true, true)
         elseif r and FG.ShowZonesOnMap then FG:ShowZonesOnMap({ r.zone }, r.types[1] and r.types[1].name or "Route") end
+        P.PreviewLabel()
     end)
+    d.map:HookScript("OnShow", function() P.PreviewLabel() end)
     -- the ground the add-on knows (recorded from the players' walks): the window to see, share and merge it
     local md = M.Button(p, "Map data", 96, 24)
     md:SetPoint("TOPRIGHT", p, "TOPRIGHT", -28, -52)
@@ -216,6 +227,7 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
     ---------------------------------------------------------------- behaviour
     function P.Select(route)
         P.selected = route
+        if P.PreviewLabel then P.PreviewLabel() end
         P.list:Update()
         local d2 = P.detail
         d2:SetShown(route ~= nil)

@@ -90,5 +90,12 @@ def finish(path, code):
     out[walk] = 0
     out[road] = 4
     out[cliff & ~road] = 5                # a cliff is a wall (the road is never taken through one)
+    # the dark hatched cliffs of the map (the Shrine of Aviana kind: tools/cliff_detect.py) are walls too, wherever they are, except on ground that is
+    # flat and coloured (the user's rule: flat coloured land is always walkable)
+    import cliff_detect
+    img = cv2.imread(path)
+    found = cliff_detect.detect(img, top_hidden=TOP_HIDDEN, density=0.06)
+    found = cv2.resize(found.astype(np.float32), (G, G), interpolation=cv2.INTER_AREA) >= 0.30
+    out[found & ~walk & ~road] = 5
     return out
 

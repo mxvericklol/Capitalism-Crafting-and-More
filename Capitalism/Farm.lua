@@ -126,7 +126,7 @@ local cache = {}
 -- The routes depend on the prices (a new scan or another price source), your measured kill speed, your finished runs (they correct the
 -- estimates) and the model itself (Farm.MODEL: raised whenever the way routes are worked out changes). Not on your bags: opening the window
 -- does not make the routes come out again.
-Farm.MODEL = 24
+Farm.MODEL = 25
 local function Stamp()
     local fs = FG.db.farm or {}
     local db = FG.db
