@@ -643,8 +643,8 @@ end
 -- The route on the world map: the loop as a line, an icon on every spawn (the item the spot gives), the stop you are heading for ringed
 -- in gold. It shows while the world map is on the zone of the route, for a running route and for the preview of the Gather page.
 ---------------------------------------------------------------------------
-local MAP = { lines = {}, pins = {}, dots = {} }
-local DOT_TEX = "Interface\\AddOns\\Capitalism\\Modern\\circle.tga"
+local MAP = { lines = {}, pins = {}, dots = {}, legs = {} }
+local LINE_TEX = "Interface\\AddOns\\Capitalism\\Modern\\line.tga"
 local RING_TEX = "Interface\\AddOns\\Capitalism\\Modern\\ring.tga"
 local PALETTE = { { 1, 0.82, 0.25 }, { 0.35, 0.9, 0.5 }, { 0.4, 0.7, 1 }, { 0.95, 0.5, 0.35 }, { 0.8, 0.5, 1 }, { 0.9, 0.9, 0.9 } }
 
@@ -663,6 +663,26 @@ local function Overlay()
     f:SetFrameLevel(canvas:GetFrameLevel() + 40)
     MAP.frame = f
     return f
+end
+
+-- The way between two stops as map fractions (0-1): the cheapest way over the ground when the add-on knows it, else straight. Worked out a few
+-- legs at a time (a small time budget per refresh) and kept, so opening the map never stalls.
+local function LegPath(route, i, a, b)
+    local key = route.zone .. ":" .. i
+    local leg = MAP.legs[key]
+    if leg and leg.ax == a.px and leg.ay == a.py and leg.bx == b.px and leg.by == b.py then return leg.pts end
+    if MAP.budget and debugprofilestop() > MAP.budget then return nil end
+    local pts
+    if FG.Terrain and FG.Terrain.FindPath and FG.Terrain.Field then
+        local ok, p = pcall(FG.Terrain.FindPath, FG.Terrain.Field(route.zone), a.px / 100, a.py / 100, b.px / 100, b.py / 100)
+        if ok and p and #p >= 1 then
+            pts = { { a.px / 100, a.py / 100 } }                  -- the waypoints start after the first cell
+            for _, q in ipairs(p) do pts[#pts + 1] = q end
+        end
+    end
+    pts = pts or { { a.px / 100, a.py / 100 }, { b.px / 100, b.py / 100 } }
+    MAP.legs[key] = { ax = a.px, ay = a.py, bx = b.px, by = b.py, pts = pts }
+    return pts
 end
 
 local function HideMap()
@@ -691,28 +711,48 @@ function Run.MapRefresh()
     end
     local current = state and state.route == route and state.idx or (MAP.idx or 0)
     local dotN = 0
+    local ratio = UIParent:GetEffectiveScale() / math.max(f:GetEffectiveScale(), 0.01)
+    local tile = 14 * ratio                                    -- one piece of the line: a square that holds a bar the full width of it
+    local pending = false
+    MAP.budget = debugprofilestop() + 12                       -- ms of path finding this pass; the rest follows in the next one
+    local function Lay(x1, y1, x2, y2, carry)
+        -- lay tiles end to end along one stretch; carry is the distance already covered inside the current tile
+        local dx, dy = x2 - x1, y2 - y1
+        local len = math.sqrt(dx * dx + dy * dy)
+        if len < 0.01 then return carry end
+        local ux, uy = dx / len, dy / len
+        local angle = math.atan2(-dy, dx)
+        local pos = -carry
+        while pos + tile <= len + 0.5 do
+            if dotN >= 3000 then break end
+            dotN = dotN + 1
+            local t = MAP.dots[dotN]
+            if not t then
+                t = f:CreateTexture(nil, "OVERLAY", nil, 1)
+                t:SetTexture(LINE_TEX)
+                MAP.dots[dotN] = t
+            end
+            local mid = pos + tile / 2
+            t:SetSize(tile, tile)
+            t:ClearAllPoints()
+            t:SetPoint("CENTER", f, "TOPLEFT", x1 + ux * mid, -(y1 + uy * mid))
+            t:SetRotation(angle)
+            t:SetVertexColor(1, 0.82, 0.25, 0.95)
+            t:Show()
+            pos = pos + tile
+        end
+        return len - pos                                       -- what is left over after the last whole tile
+    end
     for i, s in ipairs(order) do
         local nxt = order[i % n + 1]
-        -- the loop is drawn as a trail of small dots (a line widget is not drawn on this map)
-        local x1, y1, x2, y2 = s.px / 100 * w, s.py / 100 * h, nxt.px / 100 * w, nxt.py / 100 * h
-        local len = math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
-        local ratio = UIParent:GetEffectiveScale() / math.max(f:GetEffectiveScale(), 0.01)
-        local steps = math.max(1, math.floor(len / (7 * ratio)))
-        for k2 = 0, steps - 1 do
-            if dotN >= 4000 then break end
-            dotN = dotN + 1
-            local d = MAP.dots[dotN]
-            if not d then
-                d = f:CreateTexture(nil, "OVERLAY", nil, 1)
-                d:SetTexture(DOT_TEX)
-                MAP.dots[dotN] = d
-            end
-            local fr = k2 / steps
-            d:SetSize(4 * ratio, 4 * ratio)
-            d:ClearAllPoints()
-            d:SetPoint("CENTER", f, "TOPLEFT", x1 + (x2 - x1) * fr, -(y1 + (y2 - y1) * fr))
-            d:SetVertexColor(1, 0.82, 0.25, 0.9)
-            d:Show()
+        local pts = LegPath(route, i, s, nxt)
+        if not pts then
+            pending = true
+            pts = { { s.px / 100, s.py / 100 }, { nxt.px / 100, nxt.py / 100 } }
+        end
+        local carry = 0
+        for k = 1, #pts - 1 do
+            carry = Lay(pts[k][1] * w, pts[k][2] * h, pts[k + 1][1] * w, pts[k + 1][2] * h, carry)
         end
         local pin = MAP.pins[i]
         if not pin then
@@ -734,11 +774,12 @@ function Run.MapRefresh()
         pin.icon:SetPoint("CENTER", f, "TOPLEFT", s.px / 100 * w, -s.py / 100 * h)
         pin.ring:SetPoint("CENTER", pin.icon, "CENTER", 0, 0)
         local ic = best and iconOf[best]
-        pin.icon:SetTexture(ic and FG:ItemIcon(ic) or "Interface\Icons\INV_Misc_QuestionMark")
+        pin.icon:SetTexture(ic and FG:ItemIcon(ic) or "Interface\\Icons\\INV_Misc_QuestionMark")
         if i == current then pin.ring:SetVertexColor(1, 0.9, 0.3) else pin.ring:SetVertexColor(col[1], col[2], col[3]) end
         pin.icon:Show(); pin.ring:Show()
     end
     for i = dotN + 1, #MAP.dots do MAP.dots[i]:Hide() end
+    if pending then C_Timer.After(0.05, Run.MapRefresh) end
     if FG.db then FG.db.farmDebugMap = { dots = dotN, stops = n, w = w, h = h, scale = f:GetEffectiveScale(), ui = UIParent:GetEffectiveScale() } end
     for i = n + 1, #MAP.pins do MAP.pins[i].icon:Hide(); MAP.pins[i].ring:Hide() end
 end

@@ -188,7 +188,7 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
         if not r then return end
         if FG.FarmRun and FG.FarmRun.Start then FG.FarmRun.Start(r) else FG:Print("The route runner is not loaded.") end
     end)
-    d.map = M.Button(d, "Show on map", 190, 26)
+    d.map = M.Button(d, "Preview route", 190, 26)
     d.map:SetPoint("TOPRIGHT", d, "TOPRIGHT", -12, -54)
     d.map:SetScript("OnClick", function()
         local r = P.selected
