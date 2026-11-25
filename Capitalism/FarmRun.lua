@@ -10,9 +10,7 @@ local D = FG.Data
 local Run = {}
 FG.FarmRun = Run
 
-local RADIUS = 18                  -- yards: close enough to harvest
-local WAIT_AFTER = 3.5             -- seconds to wait for another node of the same stop after one is picked
-local GIVE_UP = 9                  -- seconds at a stop where nothing was picked (it has not respawned): on to the next one
+local RADIUS = 18                  -- yards: close enough to a step to be on it, and on to the next one
 
 local state                        -- the run in progress, or nil
 local hud
@@ -551,19 +549,13 @@ local function Update(_, dt)
             f.dist:SetText(("%d yards  -  %s"):format(math.floor(yards + 0.5), what))
             local now = GetTime()
             if yards <= RADIUS and not stop.arrived then stop.arrived = now end
-            if stop.arrived and stop.flight then
-                if now - stop.arrived > 1.5 then Advance() end           -- a flight master: nothing to gather here
-            elseif stop.arrived then
-                local inCombat = UnitAffectingCombat and UnitAffectingCombat("player")
-                local picked = stop.got or 0
-                local want = math.max(1, math.floor(stop.n * (s.route.kind == "skinning" and 1 or 1)))
-                if not inCombat then
-                    -- a vein is tapped several times (2 to 4): wait for the next cast before moving on
-                    local mining = s.route.kind == "mining"
-                    if not mining and picked >= want and now - (stop.lastGot or now) > 1.2 then Advance()
-                    elseif mining and picked >= want * 4 and now - (stop.lastGot or now) > 2 then Advance()
-                    elseif picked > 0 and now - (stop.lastGot or now) > (mining and 5 or WAIT_AFTER) then Advance()
-                    elseif picked == 0 and now - stop.arrived > GIVE_UP then Advance() end
+            if stop.arrived then
+                -- On to the next step as soon as you are at this one: the node (herb, ore, beast) is not always there, and one that is can be
+                -- gathered while the arrow already points on. A flight master waits a moment (you board it, or land from it).
+                if stop.flight then
+                    if now - stop.arrived > 1.5 then Advance() end
+                else
+                    Advance()
                 end
             end
         else
