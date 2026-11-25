@@ -32,6 +32,14 @@ Farm.DOWNTIME = 2
 Farm.DETOUR = 1.1                                                       -- paths are not straight lines (the ground cost of the map is in the distances too)
 Farm.RUN = 7
 Farm.STOP_RADIUS = 25
+-- A zone with one way through it (Mount Hyjal) is a sweep, not a loop: it starts at a flight master at the bottom, works up through the zone and
+-- ends at the flight master at the top, and the way back is the flight. start / finish are flight masters of the zone (percent of its map).
+Farm.SWEEP = {
+    [616] = { start = { name = "Bluebell", px = 55.0, py = 82.8 }, finish = { name = "Fayran Elthas", px = 68.6, py = 44.0 } },
+}
+Farm.REACH_MAX_OPEN = 260                                                -- the same for a zone with more ground to walk on: only spots deep inside a mountain or behind a cliff go
+Farm.REACH_MAX = 130                                                     -- how hard a spot may be to reach from the walkable ground (cost units: about 6 cells of slope)
+Farm.FLIGHT_SPEED, Farm.FLIGHT_LOAD = 32, 12                             -- yards a second on a taxi, and the seconds to board and land
 Farm.MAX_LAP_YARDS = 7000                                               -- a loop longer than this loses pay in the choice of route
 -- rare nodes: the data lists every place the node can be, but only a few of them have one at a time
 Farm.RARE = { ["Black Lotus"] = { active = 0.12, respawn = 2700 }, ["Hakkari Thorium Vein"] = { active = 0.3, respawn = 1800 },
@@ -81,6 +89,7 @@ local function Unpack(p)
     return xi / 10, (p - xi * 1001) / 10
 end
 Farm.Unpack = Unpack
+local function PointKey(px, py) return math.floor(px * 10 + 0.5) * 1001 + math.floor(py * 10 + 0.5) end
 
 local zoneSize = {}
 local function ZoneYards(zone)
@@ -117,7 +126,7 @@ local cache = {}
 -- The routes depend on the prices (a new scan or another price source), your measured kill speed, your finished runs (they correct the
 -- estimates) and the model itself (Farm.MODEL: raised whenever the way routes are worked out changes). Not on your bags: opening the window
 -- does not make the routes come out again.
-Farm.MODEL = 11
+Farm.MODEL = 24
 local function Stamp()
     local fs = FG.db.farm or {}
     local db = FG.db
@@ -311,20 +320,83 @@ end
 ---------------------------------------------------------------------------
 -- the distance between two stops in yards of walking: the straight distance times how hard the ground between them is (Terrain.lua: the 2D
 -- map says where the mountains and roads are, what players walked overrides it). Worked out once per pair.
+-- True walking distances. A zone whose ground the add-on knows (a prior) has them for the pairs of stops whose straight line crosses ridges or cliffs
+-- (the line would go through them; the way goes round): from such a stop the cheapest way over the ground to every spawn point of the zone, as how many
+-- times longer than the straight line it is, worked out once and kept. A zone with one way through it (Farm.SWEEP) has them for every stop.
+Farm.BLOCK_M = 2.5                         -- a straight line whose average ground cost is above this crosses hard ground
+Farm.ROW_BUDGET_MS = 1800                  -- the time a zone may spend on them in a session (after it, the straight line's cost is used)
+
+local function Universe(f)
+    if f.universe then return f.universe end
+    local all = {}
+    local cfg = Farm.SWEEP[f.zone]
+    if cfg then
+        all[PointKey(cfg.start.px, cfg.start.py)] = { cfg.start.px / 100, cfg.start.py / 100 }
+        all[PointKey(cfg.finish.px, cfg.finish.py)] = { cfg.finish.px / 100, cfg.finish.py / 100 }
+    end
+    for _, p in ipairs(FG.Terrain.SpawnPoints(f.zone) or {}) do all[PointKey(p[1] * 100, p[2] * 100)] = { p[1], p[2] } end      -- (their points are 0 to 1)
+    f.universe = all
+    return all
+end
+
+local function Row(f, s)
+    f.exact = f.exact or {}
+    local row = f.exact[s.pk]
+    if row then return row end
+    local t0 = debugprofilestop and debugprofilestop() or 0
+    row = FG.Terrain.RatiosFrom(f, s.px / 100, s.py / 100, Universe(f))
+    f.exact[s.pk] = row
+    f.rowMs = (f.rowMs or 0) + ((debugprofilestop and debugprofilestop() or 0) - t0)
+    return row
+end
+
 local function Dist(a, b)
+    if a.flight and b.flight then return 0 end                      -- the flight back from the end of a sweep to its start: no walking
     local e = math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
     local f = a.field
     if not f or not a.k or not b.k then return e end
+    local ex = f.exact
+    if ex and a.pk and b.pk then
+        local row = ex[a.pk]
+        local m = row and row[b.pk]
+        if not m then
+            row = ex[b.pk]
+            m = row and row[a.pk]
+        end
+        if m then return e * m end
+    end
     local key = a.k < b.k and (a.k * 1048576 + b.k) or (b.k * 1048576 + a.k)
     local m = f.pairs[key]
     if not m then
         m = FG.Terrain.LineMult(f, a.px / 100, a.py / 100, b.px / 100, b.py / 100)
+        if m > Farm.BLOCK_M and f.prior and a.pk and b.pk and (f.rowMs or 0) < Farm.ROW_BUDGET_MS then
+            local row = Row(f, a)
+            if Farm.Yielder then Farm.Yielder() end
+            m = row[b.pk] or m
+        end
         f.pairs[key] = m
     end
     return e * m
 end
 
 local stopKey = 0
+
+-- the two flight masters of a sweep as stops with nothing to gather
+local function SweepEnds(zone, zy)
+    local cfg = Farm.SWEEP[zone]
+    if not (cfg and zy) then return nil end
+    local field = FG.Terrain and FG.Terrain.Field(zone) or nil
+    local function Make(p, role)
+        stopKey = stopKey + 1
+        return { x = p.px / 100 * zy.w, y = p.py / 100 * zy.h, px = p.px, py = p.py, n = 0, value = 0, work = 0, types = {}, k = stopKey, field = field,
+                 flight = true, keep = true, label = p.name, role = role, pk = PointKey(p.px, p.py) }
+    end
+    local a, b = Make(cfg.start, "start"), Make(cfg.finish, "finish")
+    local yards = math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
+    a.backSeconds = yards / Farm.FLIGHT_SPEED + Farm.FLIGHT_LOAD
+    b.backSeconds = a.backSeconds
+    return a, b
+end
 
 -- stops: the spawn points of the chosen targets in one zone, points closer than STOP_RADIUS are one stop
 local function MakeStops(zone, targets)
@@ -365,7 +437,7 @@ local function MakeStops(zone, targets)
                 else
                     stopKey = stopKey + 1
                     local s = { x = x, y = y, px = px, py = py, n = share, value = t.value * share, work = t.work * share * Farm.DOWNTIME, types = { [t.name] = share },
-                                k = stopKey, field = field }
+                                k = stopKey, field = field, pk = p }
                     stops[#stops + 1] = s
                     local key = gx * 4096 + gy
                     grid[key] = grid[key] or {}
@@ -374,42 +446,77 @@ local function MakeStops(zone, targets)
             end
         end
     end
+    if field and field.prior and FG.Terrain.Reach then
+        -- only spots a player can get to: on the road or open ground, or a short climb from it (not deep inside a mountain, not behind a cliff)
+        local reach = FG.Terrain.Reach(field)
+        local kept = {}
+        for _, s in ipairs(stops) do
+            local r = reach[FG.Terrain.CoarseCell(s.px / 100, s.py / 100)]
+            if r and r <= (Farm.SWEEP[zone] and Farm.REACH_MAX or Farm.REACH_MAX_OPEN) then kept[#kept + 1] = s end
+        end
+        stops = kept
+    end
     return stops, zy
 end
 
 -- a short closed tour: nearest neighbour, then 2-opt for a little while
-local function Tour(stops)
+-- True walking distances for a zone (Farm.SWEEP): from every spawn point (and the two flight masters) the cheapest way over the ground to every other,
+-- kept as how many times longer than the straight line it is. Done a few points at a time (Yield) while the routes are built.
+local function Exact(zone, list, Yield)
+    local cfg = Farm.SWEEP[zone]
+    if not (cfg and FG.Terrain and FG.Terrain.RatiosFrom) then return end
+    local f = FG.Terrain.Field(zone)
+    for _, st in ipairs(list) do
+        if st.pk and not (f.exact and f.exact[st.pk]) then
+            Row(f, st)
+            if Yield then Yield() end
+        end
+    end
+end
+
+local function Tour(stops, sweep)
     local n = #stops
     if n <= 2 then return stops end
     local order, used = {}, {}
     local cur = 1
-    for i = 2, n do if stops[i].x < stops[cur].x then cur = i end end
-    for _ = 1, n do
+    local last
+    if sweep then
+        -- start at the first flight master, end at the second: the others are visited in between
+        for i, s in ipairs(stops) do
+            if s.role == "start" then cur = i elseif s.role == "finish" then last = i; used[i] = true end
+        end
+    else
+        for i = 2, n do if stops[i].x < stops[cur].x then cur = i end end
+    end
+    for _ = 1, (last and n - 1 or n) do
         order[#order + 1] = stops[cur]
         used[cur] = true
         local best, bd
         local c = stops[cur]
         for i = 1, n do
             if not used[i] then
-                local d = (stops[i].x - c.x) ^ 2 + (stops[i].y - c.y) ^ 2
+                local d
+                if sweep then d = Dist(stops[i], c) else d = (stops[i].x - c.x) ^ 2 + (stops[i].y - c.y) ^ 2 end      -- a sweep: the way over the ground, not the straight line across a cliff
                 if not bd or d < bd then best, bd = i, d end
             end
         end
         if not best then break end
         cur = best
     end
+    if last then order[#order + 1] = stops[last] end
     local start = debugprofilestop and debugprofilestop() or 0
+    local budget = sweep and 120 or 25
     local improved = true
     local passes = 0
-    while improved and passes < 12 do
+    while improved and passes < (sweep and 40 or 12) do
         improved = false
         passes = passes + 1
         for i = 1, n - 2 do
-            if debugprofilestop and debugprofilestop() - start > 25 then improved = false break end
+            if debugprofilestop and debugprofilestop() - start > budget then improved = false break end
             local a, b = order[i], order[i + 1]
             for j = i + 2, n do
                 local c, e = order[j], order[j % n + 1]
-                if a ~= e then
+                if a ~= e and not (sweep and j == n) then               -- (the flight back is not an edge to move)
                     local delta = Dist(a, c) + Dist(b, e) - Dist(a, b) - Dist(c, e)
                     if delta < -1e-6 then
                         local lo, hi = i + 1, j
@@ -420,7 +527,7 @@ local function Tour(stops)
                 end
             end
         end
-        if debugprofilestop and debugprofilestop() - start > 25 then break end
+        if debugprofilestop and debugprofilestop() - start > budget then break end
     end
     return order
 end
@@ -432,6 +539,12 @@ local function Leg(d, mountSpeed)
     return d / Farm.RUN * Farm.DOWNTIME
 end
 
+-- seconds from one stop to the next: the flight back of a sweep takes what it takes, the rest is a walk or a ride
+local function Hop(a, b, mountSpeed)
+    if a.flight and b.flight then return a.backSeconds or 60 end
+    return Leg(Dist(a, b), mountSpeed)
+end
+
 -- the numbers of a lap over `order`
 local function Evaluate(order, mountSpeed, respawn)
     local n = #order
@@ -439,7 +552,7 @@ local function Evaluate(order, mountSpeed, respawn)
     for i = 1, n do
         local d = Dist(order[i], order[i % n + 1])
         yards = yards + d
-        travel = travel + Leg(d, mountSpeed)
+        travel = travel + Hop(order[i], order[i % n + 1], mountSpeed)
         value = value + order[i].value
         work = work + order[i].work
     end
@@ -538,7 +651,7 @@ local function Prune(order, mount, respawn)
     -- around it, so every step is a few lookups, not a new lap
     local prev, nxt, alive = {}, {}, {}
     for i = 1, n do prev[i], nxt[i], alive[i] = (i - 2) % n + 1, i % n + 1, true end
-    local function Leg2(i, j) return Leg(Dist(order[i], order[j]), mount) end
+    local function Leg2(i, j) return Hop(order[i], order[j], mount) end
     local travel, work, value = 0, 0, 0
     for i = 1, n do
         travel = travel + Leg2(i, nxt[i])
@@ -554,6 +667,7 @@ local function Prune(order, mount, respawn)
     local function Ratio(i)
         local p, q = prev[i], nxt[i]
         local saved = Leg2(p, i) + Leg2(i, q) - Leg2(p, q)
+        if order[i].keep then return math.huge end                  -- the flight masters of a sweep stay
         return order[i].value / math.max(saved + order[i].work, 0.1)
     end
     for i = 1, n do ratio[i] = Ratio(i) end
@@ -592,7 +706,8 @@ local function Absorb(order, rest, mount, respawn)
     for _, s2 in ipairs(order) do
         local types = {}
         for k2, v in pairs(s2.types) do types[k2] = v end
-        out[#out + 1] = { x = s2.x, y = s2.y, px = s2.px, py = s2.py, n = s2.n, value = s2.value, work = s2.work, types = types, k = s2.k, field = s2.field }
+        out[#out + 1] = { x = s2.x, y = s2.y, px = s2.px, py = s2.py, n = s2.n, value = s2.value, work = s2.work, types = types, k = s2.k, field = s2.field, pk = s2.pk,
+                          flight = s2.flight, keep = s2.keep, label = s2.label, role = s2.role, backSeconds = s2.backSeconds }
     end
     if not rest or #rest == 0 or #out < 2 then return out end
     local ev = Evaluate(out, mount, respawn)
@@ -601,7 +716,7 @@ local function Absorb(order, rest, mount, respawn)
         if r.value > 0 then
             local merged
             for _, o in ipairs(out) do
-                if (o.x - r.x) ^ 2 + (o.y - r.y) ^ 2 <= Farm.STOP_RADIUS ^ 2 then merged = o break end
+                if not o.flight and (o.x - r.x) ^ 2 + (o.y - r.y) ^ 2 <= Farm.STOP_RADIUS ^ 2 then merged = o break end
             end
             if merged then
                 merged.n = merged.n + r.n
@@ -615,15 +730,15 @@ local function Absorb(order, rest, mount, respawn)
                     local a, b = out[i], out[i % n + 1]
                     -- straight distances only: a spot worth picking up is next to the path, and this is the cheap way to find which leg
                     local d = math.sqrt((a.x - r.x) ^ 2 + (a.y - r.y) ^ 2) + math.sqrt((r.x - b.x) ^ 2 + (r.y - b.y) ^ 2) - math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
-                    if not bd or d < bd then bi, bd = i, d end
+                    if not (a.flight and b.flight) and (not bd or d < bd) then bi, bd = i, d end
                 end
                 if bd and bd <= Farm.ON_THE_WAY_YARDS then
                     local a, b = out[bi], out[bi % n + 1]
-                    local detour = Leg(Dist(a, r), mount) + Leg(Dist(r, b), mount) - Leg(Dist(a, b), mount)
+                    local detour = Hop(a, r, mount) + Hop(r, b, mount) - Hop(a, b, mount)
                     if r.value >= 0.5 * rate * (detour + r.work) then
                         local types = {}
                         for k2, v in pairs(r.types) do types[k2] = v end
-                        table.insert(out, bi + 1, { x = r.x, y = r.y, px = r.px, py = r.py, n = r.n, value = r.value, work = r.work, types = types, k = r.k, field = r.field })
+                        table.insert(out, bi + 1, { x = r.x, y = r.y, px = r.px, py = r.py, n = r.n, value = r.value, work = r.work, types = types, k = r.k, field = r.field, pk = r.pk })
                     end
                 end
             end
@@ -633,7 +748,19 @@ local function Absorb(order, rest, mount, respawn)
 end
 
 local function RouteFor(kind, zone, chosen, stopsList, mount, restStops, rest)
-    local order = Tour(stopsList)
+    local sweep = Farm.SWEEP[zone]
+    local sa, sb
+    if sweep then
+        sa, sb = SweepEnds(zone, ZoneYards(zone))
+        if sa then
+            local withEnds = { sa, sb }
+            for _, s in ipairs(stopsList) do withEnds[#withEnds + 1] = s end
+            stopsList = withEnds
+        else
+            sweep = nil
+        end
+    end
+    local order = Tour(stopsList, sweep ~= nil)
     local respawn, wsum, rsum = 300, 0, 0
     for _, t in ipairs(chosen) do                 -- the respawn of the mix: weighted by what each kind is worth in the loop
         local w = t.value * #(t.points[zone] or {})
@@ -653,7 +780,8 @@ local function RouteFor(kind, zone, chosen, stopsList, mount, restStops, rest)
     order = Absorb(order, restStops, mount, respawn)
     local ev = Evaluate(order, mount, respawn)
     ev.kind, ev.zone, ev.order, ev.respawn = kind, zone, order, respawn
-    ev.stops = #order
+    ev.sweep = sweep ~= nil or nil
+    ev.stops = #order - (sweep and 2 or 0)
     local nodes, types, byName = 0, {}, {}
     for _, s in ipairs(order) do
         for name, c in pairs(s.types) do
@@ -745,6 +873,12 @@ function Farm.Build(kind, opts, done)
             if FG.Terrain then FG.Terrain.Field(z).pairs = {} end                      -- the line costs of the zone before: not needed any more
             table.sort(ts, function(a, b) if a.value ~= b.value then return a.value > b.value end return a.name < b.name end)
             local best
+            if Farm.SWEEP[z] then
+                local ends = { SweepEnds(z, ZoneYards(z)) }
+                local everything = MakeStops(z, ts) or {}
+                for _, e in ipairs(ends) do everything[#everything + 1] = e end
+                Exact(z, everything, Yield)
+            end
             -- the best few kinds of target together (the most valuable first), the whole zone or just its best part
             for cut = 1, math.min(#ts, 3) do
                 local chosen = {}
@@ -757,7 +891,7 @@ function Farm.Build(kind, opts, done)
                 Yield()
                 if stops and #stops >= 3 then
                     local variants = { { stops = stops, k = 1, g = 1 } }
-                    if #stops >= 24 then                                  -- a small zone is one loop: no regions to choose from
+                    if #stops >= 24 and not Farm.SWEEP[z] then            -- a small zone is one loop (a sweep is one whole way through): no regions to choose from
                         for k = 2, 4 do
                             local rg = Regions(stops, k)
                             if rg then for gi, g in ipairs(rg) do variants[#variants + 1] = { stops = g, k = k, g = gi } end end
@@ -783,6 +917,8 @@ function Farm.Build(kind, opts, done)
         Farm.progress.done = #zoneList
     end
     local co = coroutine.create(Work)
+    -- the ground distances are worked out as the routes are made: they give the game its turn too (only inside this work, never in another call)
+    Farm.Yielder = function() if coroutine.running() == co then Yield() end end
     local function Finish()
         -- what your own runs of this profession made against the estimate corrects every route of it
         local cal, calRuns = 1, 0
@@ -798,6 +934,7 @@ function Farm.Build(kind, opts, done)
             r.zoneName = FG:ZoneName(r.zone)
         end
         Farm.progress = nil
+        Farm.Yielder = nil
         if done then done(routes) end
     end
     local function Pump()
@@ -825,6 +962,16 @@ local function Slim(routes)
         local c = {}
         for k2, v in pairs(r) do
             if k2 ~= "order" and k2 ~= "satItems" then c[k2] = v end
+        end
+        if r.sweep and r.order then
+            -- a sweep keeps its stops (making them again takes a search of the whole zone); only what the route needs, not the ground
+            c.order = {}
+            for i, s2 in ipairs(r.order) do
+                local types = {}
+                for k2, v in pairs(s2.types) do types[k2] = v end
+                c.order[i] = { x = s2.x, y = s2.y, px = s2.px, py = s2.py, n = s2.n, value = s2.value, work = s2.work, types = types, k = s2.k, pk = s2.pk,
+                               flight = s2.flight, keep = s2.keep, label = s2.label, role = s2.role, backSeconds = s2.backSeconds }
+            end
         end
         c.types = {}
         for i, t in ipairs(r.types) do

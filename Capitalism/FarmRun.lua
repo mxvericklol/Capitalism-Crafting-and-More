@@ -208,6 +208,15 @@ end
 local function Rotate(route)
     local order = route.order
     local n = #order
+    if route.sweep then                                -- a sweep starts at its first flight master and ends at the last: no turning it round
+        local out = {}
+        for i, s in ipairs(order) do
+            s.got, s.lastGot, s.arrived = nil, nil, nil
+            out[i] = s
+        end
+        local east, south = Relative(route, out[1])
+        return out, east and math.sqrt(east * east + south * south) or nil
+    end
     local zy = FG.Farm.ZoneYards(route.zone)
     if zy then
         for _, s in ipairs(order) do
@@ -534,11 +543,17 @@ local function Update(_, dt)
             f.arrow:SetVertexColor(FG.ARROW_COLOR[1], FG.ARROW_COLOR[2], FG.ARROW_COLOR[3])
             f.next:SetText(("Stop %d of %d"):format(s.idx, #s.stops))
             local what = ""
+            if stop.flight then
+                f.next:SetText(stop.role == "start" and (s.laps > 0 and ("Fly back to " .. stop.label) or ("Start at " .. stop.label)) or ("Finish at " .. stop.label))
+                what = stop.role == "start" and "flight master" or "flight master: take the flight back"
+            end
             for name, c in pairs(stop.types) do what = what .. (what ~= "" and ", " or "") .. name .. (c > 1 and (" x" .. c) or "") end
             f.dist:SetText(("%d yards  -  %s"):format(math.floor(yards + 0.5), what))
             local now = GetTime()
             if yards <= RADIUS and not stop.arrived then stop.arrived = now end
-            if stop.arrived then
+            if stop.arrived and stop.flight then
+                if now - stop.arrived > 1.5 then Advance() end           -- a flight master: nothing to gather here
+            elseif stop.arrived then
                 local inCombat = UnitAffectingCombat and UnitAffectingCombat("player")
                 local picked = stop.got or 0
                 local want = math.max(1, math.floor(stop.n * (s.route.kind == "skinning" and 1 or 1)))
@@ -674,7 +689,8 @@ local function LegPath(route, i, a, b)
     if MAP.budget and debugprofilestop() > MAP.budget then return nil end
     local pts
     if FG.Terrain and FG.Terrain.FindPath and FG.Terrain.Field then
-        local ok, p = pcall(FG.Terrain.FindPath, FG.Terrain.Field(route.zone), a.px / 100, a.py / 100, b.px / 100, b.py / 100)
+        local search = (route.sweep and FG.Terrain.CoarsePath) or FG.Terrain.FindPath      -- a zone with true distances: the same coarse ground they came from
+        local ok, p = pcall(search, FG.Terrain.Field(route.zone), a.px / 100, a.py / 100, b.px / 100, b.py / 100)
         if ok and p and #p >= 1 then
             pts = { { a.px / 100, a.py / 100 } }                  -- the waypoints start after the first cell
             for _, q in ipairs(p) do pts[#pts + 1] = q end
@@ -746,13 +762,14 @@ function Run.MapRefresh()
     end
     for i, s in ipairs(order) do
         local nxt = order[i % n + 1]
-        local pts = LegPath(route, i, s, nxt)
-        if not pts then
+        local flightLeg = s.flight and nxt.flight
+        local pts = (not flightLeg) and LegPath(route, i, s, nxt) or nil
+        if not pts and not flightLeg then
             pending = true
             pts = { { s.px / 100, s.py / 100 }, { nxt.px / 100, nxt.py / 100 } }
         end
         local carry = 0
-        for k = 1, #pts - 1 do
+        for k = 1, (pts and #pts or 1) - 1 do
             carry = Lay((ox + pts[k][1] * sx) * w, (oy + pts[k][2] * sy) * h, (ox + pts[k + 1][1] * sx) * w, (oy + pts[k + 1][2] * sy) * h, carry)
         end
         local pin = MAP.pins[i]
@@ -775,7 +792,7 @@ function Run.MapRefresh()
         pin.icon:SetPoint("CENTER", f, "TOPLEFT", (ox + s.px / 100 * sx) * w, -(oy + s.py / 100 * sy) * h)
         pin.ring:SetPoint("CENTER", pin.icon, "CENTER", 0, 0)
         local ic = best and iconOf[best]
-        pin.icon:SetTexture(ic and FG:ItemIcon(ic) or "Interface\\Icons\\INV_Misc_QuestionMark")
+        pin.icon:SetTexture(s.flight and "Interface\\Icons\\Ability_Druid_FlightForm" or (ic and FG:ItemIcon(ic)) or "Interface\\Icons\\INV_Misc_QuestionMark")
         if i == current then pin.ring:SetVertexColor(1, 0.9, 0.3) else pin.ring:SetVertexColor(col[1], col[2], col[3]) end
         pin.icon:Show(); pin.ring:Show()
     end

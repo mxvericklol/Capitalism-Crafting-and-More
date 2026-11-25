@@ -407,7 +407,7 @@ function T.SpawnPointsByZone() return SpawnPoints() end
 --   from what players walked: a walked cell costs 0.6, whatever the map says (a path between peaks is a path)
 -- A cost of 2 means: walking there takes twice as long as the same distance on open ground.
 ---------------------------------------------------------------------------
-local PRIOR_COST = { A = 1.0, B = 2.2, C = 4.5, D = 8.0, E = 0.55 }
+local PRIOR_COST = { A = 1.0, B = 7.0, C = 22.0, D = 80.0, E = 0.55, F = 5000 }       -- the ridges are close to walls: a path goes round them unless there is no way round
 local WALKED_COST, SWIM_COST = 0.6, 3.0
 local PG = 125
 
@@ -490,7 +490,7 @@ end
 -- A*: the cheapest way over the cells, as waypoints (0 to 1 on the zone map) every few cells, and the cost relative to open ground
 -- (the length of the way times its cost, divided by the straight distance). Returns nil when there is no way.
 local NEIGH = { { 1, 0, 1 }, { -1, 0, 1 }, { 0, 1, 1 }, { 0, -1, 1 }, { 1, 1, 1.414 }, { 1, -1, 1.414 }, { -1, 1, 1.414 }, { -1, -1, 1.414 } }
-function T.FindPath(f, x1, y1, x2, y2)
+local function FineSearch(f, x1, y1, x2, y2)
     local cost = f.cost
     local sx, sy = math.max(0, math.min(GRID - 1, math.floor(x1 * GRID))), math.max(0, math.min(GRID - 1, math.floor(y1 * GRID)))
     local tx, ty = math.max(0, math.min(GRID - 1, math.floor(x2 * GRID))), math.max(0, math.min(GRID - 1, math.floor(y2 * GRID)))
@@ -532,7 +532,7 @@ function T.FindPath(f, x1, y1, x2, y2)
     end
     Push(H(sx, sy), start)
     local expanded = 0
-    while hn > 0 and expanded < 40000 do
+    while hn > 0 and expanded < 14000 do
         local cur = Pop()
         local idx = cur[2]
         if idx == goal then break end
@@ -572,6 +572,161 @@ function T.FindPath(f, x1, y1, x2, y2)
     pts[#pts] = { x2, y2 }
     local straight = math.sqrt((tx - sx) ^ 2 + (ty - sy) ^ 2)
     return pts, g[goal] / math.max(straight, 1)
+end
+
+
+---------------------------------------------------------------------------
+-- The coarse ground: one cell for 2 x 2 of the fine ones (125 x 125). Cheap enough to search a whole zone from one point (a Dijkstra), which is
+-- how a zone with one way through it gets true walking distances (the way round the ridges, not the straight line through them).
+---------------------------------------------------------------------------
+local CG = math.floor(GRID / 2)
+local DijkstraFrom
+
+local function Coarse(f)
+    local c = f.ccost
+    if c then return c end
+    local cost = f.cost
+    c = {}
+    for cy = 0, CG - 1 do
+        for cx = 0, CG - 1 do
+            local i0 = cy * 2 * GRID + cx * 2
+            c[cy * CG + cx] = (cost[i0] + cost[i0 + 1] + cost[i0 + GRID] + cost[i0 + GRID + 1]) / 4
+        end
+    end
+    f.ccost = c
+    return c
+end
+
+local CNEIGH = { { 1, 0, 1 }, { -1, 0, 1 }, { 0, 1, 1 }, { 0, -1, 1 }, { 1, 1, 1.414 }, { 1, -1, 1.414 }, { -1, 1, 1.414 }, { -1, -1, 1.414 } }
+
+-- the cheapest cost from a cell to every cell (or until `goal` is reached): dist[cell], prev[cell]
+local NDX = { 1, -1, 0, 0, 1, 1, -1, -1 }
+local NDY = { 0, 0, 1, -1, 1, -1, 1, -1 }
+local NW = { 1, 1, 1, 1, 1.414, 1.414, 1.414, 1.414 }
+
+local function Dijkstra(f, start, goal)
+    local c = Coarse(f)
+    local tf = f.ctime
+    if not tf then                                   -- the time factor of a cell: its cost on walkable ground, a slope is a little slower than level ground
+        tf = {}
+        for idx, v in pairs(c) do tf[idx] = v <= 1.05 and v or 1.6 end
+        f.ctime = tf
+    end
+    local dist, prev, tm = {}, {}, {}
+    local hk, hv, hn = {}, {}, 0
+    local starts = type(start) == 'table' and start or { start }
+    for _, st in ipairs(starts) do
+        dist[st] = 0
+        tm[st] = 0
+        hn = hn + 1
+        hk[hn], hv[hn] = 0, st
+    end
+    local floor = math.floor
+    while hn > 0 do
+        local k, idx = hk[1], hv[1]
+        hk[1], hv[1] = hk[hn], hv[hn]
+        hk[hn], hv[hn] = nil, nil
+        hn = hn - 1
+        local i = 1
+        while true do
+            local l = i * 2
+            local m = i
+            if l <= hn and hk[l] < hk[m] then m = l end
+            if l < hn and hk[l + 1] < hk[m] then m = l + 1 end
+            if m == i then break end
+            hk[m], hk[i], hv[m], hv[i] = hk[i], hk[m], hv[i], hv[m]
+            i = m
+        end
+        if k <= dist[idx] then                       -- (a stale entry of the heap is skipped)
+            if idx == goal then break end
+            local cy = floor(idx / CG)
+            local cx = idx - cy * CG
+            local base, tb, tmi = c[idx], tf[idx], tm[idx]
+            for n = 1, 8 do
+                local nx, ny = cx + NDX[n], cy + NDY[n]
+                if nx >= 0 and ny >= 0 and nx < CG and ny < CG then
+                    local ni = ny * CG + nx
+                    local w = NW[n]
+                    local ng = k + w * (base + c[ni]) * 0.5
+                    local old = dist[ni]
+                    if not old or ng < old then
+                        dist[ni], prev[ni] = ng, idx
+                        tm[ni] = tmi + w * (tb + tf[ni]) * 0.5
+                        hn = hn + 1
+                        local j = hn
+                        hk[j], hv[j] = ng, ni
+                        while j > 1 do
+                            local p = floor(j / 2)
+                            if hk[p] <= hk[j] then break end
+                            hk[p], hk[j], hv[p], hv[j] = hk[j], hk[p], hv[j], hv[p]
+                            j = p
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return dist, prev, tm
+end
+
+DijkstraFrom = function(f, sources) return (Dijkstra(f, sources)) end
+
+local function CoarseCell(x, y)
+    return math.max(0, math.min(CG - 1, math.floor(y * CG))) * CG + math.max(0, math.min(CG - 1, math.floor(x * CG)))
+end
+T.CoarseCell = CoarseCell
+
+-- costs from a point to a list of points: how many times longer than the straight line over open ground the cheapest way is (1 or more)
+function T.RatiosFrom(f, x, y, targets)
+    local _, _, dist = Dijkstra(f, CoarseCell(x, y))                  -- the time of the way, not the cost that steers it
+    local out = {}
+    local sc = CoarseCell(x, y)
+    local sx, sy = sc % CG, math.floor(sc / CG)
+    for key, p in pairs(targets) do
+        local tc = CoarseCell(p[1], p[2])
+        local tx, ty = tc % CG, math.floor(tc / CG)
+        local straight = math.sqrt((tx - sx) ^ 2 + (ty - sy) ^ 2)
+        local d = dist[tc]
+        out[key] = (d and straight >= 1.5) and math.max(d / straight, 0.5) or 1
+    end
+    return out
+end
+
+-- the cheapest way between two points over the coarse ground, as waypoints every few cells (0 to 1 on the zone map); nil when there is none
+function T.CoarsePath(f, x1, y1, x2, y2)
+    local a, b = CoarseCell(x1, y1), CoarseCell(x2, y2)
+    if a == b then return { { x2, y2 } }, 1 end
+    local dist, prev = Dijkstra(f, a, b)
+    if not dist[b] then return nil end
+    local cells, i = {}, b
+    while i and i ~= a do cells[#cells + 1] = i; i = prev[i] end
+    local pts = {}
+    for k = #cells, 1, -1 do
+        if (#cells - k) % 3 == 2 or k == 1 then
+            pts[#pts + 1] = { (cells[k] % CG + 0.5) / CG, (math.floor(cells[k] / CG) + 0.5) / CG }
+        end
+    end
+    pts[#pts] = { x2, y2 }
+    return pts, dist[b]
+end
+
+-- the cheapest way between two points: the fine ground first (a short way), the coarse ground when that is too much to search
+function T.FindPath(f, x1, y1, x2, y2)
+    local pts, ratio = FineSearch(f, x1, y1, x2, y2)
+    if pts then return pts, ratio end
+    return T.CoarsePath(f, x1, y1, x2, y2)
+end
+
+-- how far a spot is from ground a player can walk on, in cost: the cheapest way from any open or road cell (cost 1 or less) to every cell. A spot a few
+-- cells up a slope is a short climb from the road; one behind a ridge or a cliff is not worth the trip.
+function T.Reach(f)
+    if f.reach then return f.reach end
+    local c = Coarse(f)
+    local sources = {}
+    for idx, v in pairs(c) do if v <= 1.05 then sources[#sources + 1] = idx end end
+    local dist = DijkstraFrom(f, sources)
+    f.reach = dist
+    return dist
 end
 
 -- the cost field of the zone that is on a map (the other way round from T.Field(zone id)): zones with a map reading, found by name
