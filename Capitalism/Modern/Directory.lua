@@ -25,6 +25,13 @@ local function ItemTip(owner, id)
     return ok
 end
 
+-- the item's name in its quality colour; the name we have when the game has not loaded the item yet
+local function ItemLabel(id, name)
+    local c = FG:ColoredItemName(id)
+    if not c or c:find("item:%d") then return name or ("item " .. id) end
+    return c
+end
+
 local function Kind(e)
     if e.trainer and not e.vendor then return "trainer" end
     return "vendor"
@@ -216,7 +223,7 @@ local function Build(p)
     end, function(r, it)
         r.it = it
         r.icon:SetTexture(FG:ItemIcon(it.id))
-        r.text:SetText(FG:ColoredItemName(it.id) or it.name)
+        r.text:SetText(ItemLabel(it.id, it.name))
     end)
     dd.list:SetPoint("TOPLEFT", 3, -3)
 
@@ -286,7 +293,7 @@ function P.Refresh()
         P.itemBox:Show()
         P.title:Hide()
         P.itemBox.icon:SetIcon(FG:ItemIcon(P.item.id))
-        P.itemBox.name:SetText(FG:ColoredItemName(P.item.id) or P.item.name)
+        P.itemBox.name:SetText(ItemLabel(P.item.id, P.item.name))
         local list = Dir.Providers(P.item.id)
         local shown, usable = {}, {}
         for _, r in ipairs(list) do

@@ -12,7 +12,8 @@ local D = FG.Data
 local Dir = { byId = {}, cats = {}, catByKey = {}, soldBy = {}, sells = {}, itemNames = {}, itemSeen = {}, progress = 0 }
 FG.Dir = Dir
 
-local FLAG_TRAINER, FLAG_VENDOR = 16, 128
+-- the NPC flags of this database (the older numbering): 4 vendor, 16 trainer, 128 innkeeper (who sells food and drink)
+local FLAG_TRAINER, FLAG_VENDOR, FLAG_INN = 16, 4, 128
 
 local band = (bit and bit.band) or function(a, b) return (a % (b * 2) >= b) and b or 0 end
 
@@ -192,7 +193,9 @@ local function Work(npcDB, itemDB)
         local id = ids[i]
         local flags = npcDB.npcFlags(id)
         if flags and flags > 0 then
-            local isT, isV = band(flags, FLAG_TRAINER) > 0, band(flags, FLAG_VENDOR) > 0
+            Dir.flagCount = Dir.flagCount or {}
+            Dir.flagCount[flags] = (Dir.flagCount[flags] or 0) + 1
+            local isT, isV = band(flags, FLAG_TRAINER) > 0, (band(flags, FLAG_VENDOR) > 0 or band(flags, FLAG_INN) > 0)
             if isT or isV then
                 local name = npcDB.name(id)
                 if name then
@@ -268,6 +271,29 @@ local function IndexRecipes()
             Dir.itemNames[#Dir.itemNames + 1] = { id = r[4], name = nm, low = nm:lower() }
         end
     end
+end
+
+-- a few numbers about what was read (for /cap dir)
+function Dir.Stats()
+    local nT, nV, nCat = 0, 0, #Dir.cats
+    for _, e in pairs(Dir.byId) do
+        if e.trainer then nT = nT + 1 end
+        if e.vendor then nV = nV + 1 end
+    end
+    local nSold = 0
+    for _ in pairs(Dir.soldBy) do nSold = nSold + 1 end
+    local top = {}
+    for f, n in pairs(Dir.flagCount or {}) do top[#top + 1] = { f, n } end
+    table.sort(top, function(a, b) return a[2] > b[2] end)
+    local s = {}
+    for i = 1, math.min(8, #top) do s[#s + 1] = top[i][1] .. "x" .. top[i][2] end
+    local g1, g2 = UnitFactionGroup and UnitFactionGroup("player")
+    local ex = ""
+    for _, e in pairs(Dir.byId) do
+        if e.name == "Borya" or e.name == "Alexandra Bolero" then ex = ex .. (" %s:%s:%s:%s"):format(e.name, tostring(e.fac), tostring(e.zone), tostring(rawget(_G, "NpcDB") and NpcDB.friendlyToFaction(e.id))) end
+    end
+    Dir.sampleFac = ex
+    return ("faction=%s/%s side=%s ready=%s questie=%s trainers=%d vendors=%d categories=%d itemsSold=%d names=%d flags: %s |%s"):format(tostring(g1), tostring(g2), tostring(PlayerSide()), tostring(Dir.ready), tostring(Dir.HasQuestie()), nT, nV, nCat, nSold, #Dir.itemNames, table.concat(s, " "), ex)
 end
 
 -- starts reading everything (once); done() when finished; progress is Dir.progress (0 to 1)

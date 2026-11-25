@@ -742,6 +742,8 @@ SlashCmdList["CAPITALISM"] = function(msg)
         local first = rows and rows[1] and rows[1][2] and rows[1][2][1]
         FG:Print(("gather %s: nodes=%s steps=%d rows=%s first=%s req=%s rate=%s"):format(key, tostring(plan and plan.nodes), plan and #plan.steps or -1,
             tostring(rows and #rows), tostring(first and first[1]), tostring(first and first[2]), tostring(first and first[4])))
+    elseif msg == "dir" then
+        if FG.Dir then FG:Print(FG.Dir.Stats()) end
     elseif msg == "ledger test" then
         if FG.LedgerSelfTest then FG:LedgerSelfTest() end
     elseif msg == "terrain" or msg == "mapdata" then
