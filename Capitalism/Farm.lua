@@ -40,6 +40,11 @@ Farm.SWEEP = {
 Farm.REACH_MAX_OPEN = 260                                                -- the same for a zone with more ground to walk on: only spots deep inside a mountain or behind a cliff go
 Farm.REACH_MAX = 130                                                     -- how hard a spot may be to reach from the walkable ground (cost units: about 6 cells of slope)
 Farm.FLIGHT_SPEED, Farm.FLIGHT_LOAD = 32, 12                             -- yards a second on a taxi, and the seconds to board and land
+-- Routes cover a zone: every spot of every kind you can gather is a stop, and only the ones far from the way that earn little for the trip
+-- are left out. A route is one long way through the zone, not a short loop over its richest corner.
+Farm.WHOLE_ZONE = true
+Farm.KEEP_RATIO = 0.3                                                    -- a stop is dropped only if it earns less than this part of what the route earns a second, trip included
+Farm.MAX_STOPS = 240                                                     -- the most stops a zone's route plans over (the richest ones when there are more)
 Farm.MAX_LAP_YARDS = 7000                                               -- a loop longer than this loses pay in the choice of route
 -- rare nodes: the data lists every place the node can be, but only a few of them have one at a time
 Farm.RARE = { ["Black Lotus"] = { active = 0.12, respawn = 2700 }, ["Hakkari Thorium Vein"] = { active = 0.3, respawn = 1800 },
@@ -126,7 +131,7 @@ local cache = {}
 -- The routes depend on the prices (a new scan or another price source), your measured kill speed, your finished runs (they correct the
 -- estimates) and the model itself (Farm.MODEL: raised whenever the way routes are worked out changes). Not on your bags: opening the window
 -- does not make the routes come out again.
-Farm.MODEL = 26
+Farm.MODEL = 27
 local function Stamp()
     local fs = FG.db.farm or {}
     local db = FG.db
@@ -461,6 +466,13 @@ local function MakeStops(zone, targets)
             end
         end
     end
+    if #stops > Farm.MAX_STOPS then                      -- a zone with a great many spots: the richest ones, in a steady order
+        table.sort(stops, function(a, b)
+            if a.value ~= b.value then return a.value > b.value end
+            return a.k < b.k
+        end)
+        while #stops > Farm.MAX_STOPS do stops[#stops] = nil end
+    end
     if field and field.prior and FG.Terrain.Reach then
         -- only spots a player can get to: on the road or open ground, or a short climb from it (not deep inside a mountain, not behind a cliff)
         local reach = FG.Terrain.Reach(field)
@@ -520,7 +532,7 @@ local function Tour(stops, sweep)
     end
     if last then order[#order + 1] = stops[last] end
     local start = debugprofilestop and debugprofilestop() or 0
-    local budget = sweep and 120 or 25
+    local budget = sweep and 120 or (n > 60 and 80 or 25)
     local improved = true
     local passes = 0
     while improved and passes < (sweep and 40 or 12) do
@@ -696,7 +708,10 @@ local function Prune(order, mount, respawn)
         local p, q = prev[worst], nxt[worst]
         local newTravel = travel - Leg2(p, worst) - Leg2(worst, q) + Leg2(p, q)
         local g = Rate(newTravel, work - order[worst].work, value - order[worst].value)
-        if g <= best * 1.001 then break end
+        if Farm.WHOLE_ZONE then
+            -- keep the zone: a stop goes only when it earns far less than the route does (a spot far off the way, a lone rare node)
+            if wr >= Farm.KEEP_RATIO * best / 3600 then break end
+        elseif g <= best * 1.001 then break end
         travel, work, value, best = newTravel, work - order[worst].work, value - order[worst].value, g
         alive[worst] = false
         nxt[p], prev[q] = q, p
@@ -895,7 +910,7 @@ function Farm.Build(kind, opts, done)
                 Exact(z, everything, Yield)
             end
             -- the best few kinds of target together (the most valuable first), the whole zone or just its best part
-            for cut = 1, math.min(#ts, 3) do
+            for cut = (Farm.WHOLE_ZONE and #ts or 1), (Farm.WHOLE_ZONE and #ts or math.min(#ts, 3)) do
                 local chosen = {}
                 for c = 1, cut do chosen[c] = ts[c] end
                 local stops = MakeStops(z, chosen)
@@ -906,7 +921,7 @@ function Farm.Build(kind, opts, done)
                 Yield()
                 if stops and #stops >= 3 then
                     local variants = { { stops = stops, k = 1, g = 1 } }
-                    if #stops >= 24 and not Farm.SWEEP[z] then            -- a small zone is one loop (a sweep is one whole way through): no regions to choose from
+                    if #stops >= 24 and not Farm.SWEEP[z] and not Farm.WHOLE_ZONE then            -- a small zone is one loop (a sweep is one whole way through): no regions to choose from
                         for k = 2, 4 do
                             local rg = Regions(stops, k)
                             if rg then for gi, g in ipairs(rg) do variants[#variants + 1] = { stops = g, k = k, g = gi } end end
