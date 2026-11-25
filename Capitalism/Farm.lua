@@ -126,7 +126,7 @@ local cache = {}
 -- The routes depend on the prices (a new scan or another price source), your measured kill speed, your finished runs (they correct the
 -- estimates) and the model itself (Farm.MODEL: raised whenever the way routes are worked out changes). Not on your bags: opening the window
 -- does not make the routes come out again.
-Farm.MODEL = 25
+Farm.MODEL = 26
 local function Stamp()
     local fs = FG.db.farm or {}
     local db = FG.db
@@ -202,11 +202,26 @@ local function GatherTargets(kind)
     return list
 end
 
+-- Beasts that only exist while somebody is doing a quest (an escort quest's ambush, for example): they are never standing in the world,
+-- so a route for them cannot work. { [beast name] = { [zone id] = true } }: that zone's spawn points of the beast are left out.
+Farm.QUEST_ONLY = {
+    ["Coyote Prowler"] = { [16591] = true },           -- Riverglades: only spawns during an escort quest
+}
+
 local function MobTargets(kind)
     local list = {}
     local function Add(name, minL, maxL, value, parts, sample, chance)
         local pts = D.farmMobs and D.farmMobs[name]
         if not pts then return end
+        local skip = Farm.QUEST_ONLY[name]
+        if skip then
+            local kept, any = {}, false
+            for zone, points in pairs(pts) do
+                if not skip[zone] then kept[zone] = points; any = true end
+            end
+            if not any then return end
+            pts = kept
+        end
         local info = D.mobInfo and D.mobInfo[name]
         local lvl = (info and info[1] > 0) and info[1] or math.floor((minL + maxL) / 2 + 0.5)
         list[#list + 1] = { kind = kind, name = name, req = FG.SkinSkillFor(lvl), level = lvl, levels = minL == maxL and tostring(minL) or (minL .. "-" .. maxL),
