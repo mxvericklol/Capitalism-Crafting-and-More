@@ -504,7 +504,7 @@ function Dir.Providers(itemId, withOther)
         end
     end
     if Dir.ahItems[itemId] then
-        for _, e in ipairs(Dir.NearestAuctioneers(6)) do out[#out + 1] = { e = e, note = "Auction House", kind = "auctioneer" } end
+        for _, e in ipairs(Dir.NearestAuctioneers(8)) do out[#out + 1] = { e = e, note = "Auction House", kind = "auctioneer" } end
         if withOther then                                    -- the other faction's houses too (the page's switch is on)
             for _, e in ipairs(Dir.NearestAuctioneers(6, true)) do out[#out + 1] = { e = e, note = "Auction House", kind = "auctioneer" } end
         end
@@ -608,12 +608,18 @@ function Dir.NearestAuctioneers(n, other)
     for _, e in ipairs(Dir.auctioneers) do
         if Dir.Usable(e) ~= (other and true or false) then
             local s, c = BestSpot(e, pc, px, py)
-            if s then cands[#cands + 1] = { e = e, cost = c } end
+            if s then cands[#cands + 1] = { e = e, cost = c, where = s.zone or s.mapID } end
         end
     end
     table.sort(cands, function(a, b) return a.cost < b.cost end)
-    local out = {}
-    for i = 1, math.min(n, #cands) do out[i] = cands[i].e end
+    -- one auctioneer for each place (a house has several auctioneers standing together): the nearest cities first
+    local out, seen = {}, {}
+    for _, c in ipairs(cands) do
+        if not seen[c.where] and #out < n then
+            seen[c.where] = true
+            out[#out + 1] = c.e
+        end
+    end
     return out
 end
 
