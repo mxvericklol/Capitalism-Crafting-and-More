@@ -151,6 +151,12 @@ end
 ---------------------------------------------------------------------------
 -- Crafts: three sections
 ---------------------------------------------------------------------------
+-- each section has its own colour: a tinted background and an outline of the same colour
+local SEC_COLOR = {
+    unsold = { fill = { 0.135, 0.115, 0.07 }, line = { 0.80, 0.63, 0.25 }, text = { 1, 0.82, 0.30 } },
+    auctioned = { fill = { 0.07, 0.10, 0.17 }, line = { 0.30, 0.52, 0.85 }, text = { 0.44, 0.66, 1 } },
+    sold = { fill = { 0.07, 0.135, 0.10 }, line = { 0.25, 0.65, 0.45 }, text = { 0.30, 0.82, 0.54 } },
+}
 local SEC = {
     { key = "unsold", title = "Unsold", cols = { { "Pieces", 330, 70 }, { "Cost", 410, 110 }, { "Would fetch", 530, 220 } } },
     { key = "auctioned", title = "Auctioned", cols = { { "Pieces", 330, 70 }, { "Price each", 410, 110 }, { "Listed", 530, 220 } } },
@@ -166,22 +172,30 @@ local EMPTY = {
 local function BuildCrafts(v)
     P.sec = {}
     local top = 0
+    local panelH = 30 + SECTION_ROWS * ROW_H + 10
     for si, sec in ipairs(SEC) do
-        local hd = M.Text(v, 11, "gold")
-        hd:SetPoint("TOPLEFT", v, "TOPLEFT", 28, top)
+        local col = SEC_COLOR[sec.key]
+        local box = M.Panel(v, col.fill, col.line)
+        box:SetPoint("TOPLEFT", v, "TOPLEFT", 22, top + 6)
+        box:SetSize(CW + 12, panelH - 2)
+        local accent = box:CreateTexture(nil, "ARTWORK")                 -- a strip of the colour down the left edge
+        accent:SetColorTexture(col.line[1], col.line[2], col.line[3], 1)
+        accent:SetPoint("TOPLEFT", 0, 0); accent:SetPoint("BOTTOMLEFT", 0, 0); accent:SetWidth(4)
+        local hd = M.Text(box, 11, col.text)
+        hd:SetPoint("TOPLEFT", box, "TOPLEFT", 14, -8)
         hd:SetText(sec.title:upper())
-        local sum = M.Text(v, 10, "mute", "RIGHT")
-        sum:SetPoint("TOPRIGHT", v, "TOPRIGHT", -38, top)
+        local sum = M.Text(box, 10, "mute", "RIGHT")
+        sum:SetPoint("TOPRIGHT", box, "TOPRIGHT", -16, -8)
         for _, c in ipairs(sec.cols) do
-            local h = M.Text(v, 9, "dim", "RIGHT")
-            h:SetPoint("TOPLEFT", v, "TOPLEFT", c[2], top - 16)
+            local h = M.Text(box, 9, "dim", "RIGHT")
+            h:SetPoint("TOPLEFT", box, "TOPLEFT", c[2] - 22, -22)
             h:SetWidth(c[3])
             h:SetText(c[1]:upper())
         end
-        local list = M.List(v, CW, SECTION_ROWS * ROW_H, ROW_H, function(l, i)
+        local list = M.List(box, CW, SECTION_ROWS * ROW_H, ROW_H, function(l, i)
             local r = CreateFrame("Button", nil, l)
             r.bg = r:CreateTexture(nil, "BACKGROUND")
-            r.bg:SetAllPoints(); r.bg:SetColorTexture(M.RGB("panel")); r.bg:SetAlpha(i % 2 == 0 and 0.5 or 0.25)
+            r.bg:SetAllPoints(); r.bg:SetColorTexture(col.line[1] * 0.5, col.line[2] * 0.5, col.line[3] * 0.5); r.bg:SetAlpha(i % 2 == 0 and 0.30 or 0.14)
             r.icon = r:CreateTexture(nil, "ARTWORK")
             r.icon:SetSize(18, 18); r.icon:SetPoint("LEFT", 6, 0); r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
             r.name = M.Text(r, 12, "text"); r.name:SetPoint("LEFT", 30, 0); r.name:SetWidth(270)
@@ -228,13 +242,13 @@ local function BuildCrafts(v)
                 r.c[3]:SetText(Signed(math.floor(d.profit)))
             end
         end)
-        list:SetPoint("TOPLEFT", v, "TOPLEFT", 28, top - 30)
-        local empty = M.Text(v, 11, "dim", "CENTER")
-        empty:SetPoint("TOP", v, "TOP", 0, top - 56)
+        list:SetPoint("TOPLEFT", box, "TOPLEFT", 6, -36)
+        local empty = M.Text(box, 11, "dim", "CENTER")
+        empty:SetPoint("TOP", box, "TOP", 0, -62)
         empty:SetWidth(560)
         empty:SetText(EMPTY[sec.key])
         P.sec[si] = { key = sec.key, list = list, empty = empty, sum = sum }
-        top = top - 30 - SECTION_ROWS * ROW_H - 14
+        top = top - panelH - 4
     end
 end
 
