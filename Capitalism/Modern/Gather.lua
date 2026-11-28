@@ -1,7 +1,8 @@
 -- Capitalism!: Modern GUI - Gather: the farming hub.
--- The best loops for Mining, Herbalism and Skinning, ranked by estimated gold per hour (Farm.lua works them out from the exact spawn
--- points, your Auction House prices, walking or riding speed, respawn times and, for beasts, how long a kill takes). A switch keeps
--- only the routes for your skill and level. Starting a route closes this window and opens the small run window (FarmRun.lua).
+-- The best routes for Mining, Herbalism and Skinning, ranked by estimated gold per hour (Farm.lua works them out from the exact spawn
+-- points, your Auction House prices, walking or riding speed and, for beasts, respawn and how long a kill takes). Mining and Herbalism: one
+-- pass through a zone that picks up every node worth the walk. Skinning: a loop round an area of 15 or more beasts, farmed again and again.
+-- A switch keeps only the routes for your skill and level. Starting a route closes this window and opens the small run window (FarmRun.lua).
 local ADDON, FG = ...
 local M = FG.M
 local Farm = FG.Farm
@@ -10,9 +11,9 @@ local W = 764
 local ROWS, ROW_H = 6, 34
 
 local KINDS = {
-    { key = "mining", label = "Mining", icon = "Interface\\Icons\\Trade_Mining", noun = "nodes", tip = "Ore veins: where a loop through them pays the most." },
-    { key = "herbalism", label = "Herbalism", icon = "Interface\\Icons\\Trade_Herbalism", noun = "plants", tip = "Herbs: where a loop through them pays the most." },
-    { key = "skinning", label = "Skinning", icon = "Interface\\Icons\\INV_Misc_Pelt_Wolf_01", noun = "kills", tip = "Beasts: kill and skin. Groups of beasts are farmed again and again; rare, valuable ones are hunted one to the next." },
+    { key = "mining", label = "Mining", icon = "Interface\\Icons\\Trade_Mining", noun = "nodes", tip = "Ore veins: one long pass through a zone that picks up every vein worth the walk. Clear the zone, then move on to the next one." },
+    { key = "herbalism", label = "Herbalism", icon = "Interface\\Icons\\Trade_Herbalism", noun = "plants", tip = "Herbs: one long pass through a zone that picks up every herb worth the walk. Clear the zone, then move on to the next one." },
+    { key = "skinning", label = "Skinning", icon = "Interface\\Icons\\INV_Misc_Pelt_Wolf_01", noun = "beasts", tip = "Beasts: a loop round an area with 15 or more of them, farmed again and again while they respawn." },
 }
 
 local function Cfg()
@@ -35,10 +36,20 @@ local function Opts()
         o.fit = true
     end
     o.level = UnitLevel and UnitLevel("player") or 60
+    -- Find Minerals Optimization: routes of hotspots for mining and herbalism (skinning is always a loop of beasts)
+    if cfg.hotspots and cfg.kind ~= "skinning" then o.hotspots = true end
     return o
 end
 
 local P = {}
+
+-- elite hunts and dungeon runs are marked: they are slower and far more dangerous than a normal loop
+local TAG_COLOR = "|cffff6b5b"
+local function Tag(r)
+    if r.dungeon then return TAG_COLOR .. "[DUNGEON]|r " end
+    if r.elite then return TAG_COLOR .. "[ELITE]|r " end
+    return ""
+end
 
 local function Titles(r, max)
     local names = {}
@@ -46,11 +57,11 @@ local function Titles(r, max)
         if i > max then names[#names + 1] = ("+%d more"):format(#r.types - max) break end
         names[#names + 1] = ("%s |cff8b93a0x%d|r"):format(t.name, t.count)
     end
-    return table.concat(names, "   ")
+    return Tag(r) .. table.concat(names, "   ")
 end
 
 M.AddPage("gather", "Gather", M.ICON.gather, function(p)
-    M.Heading(p, "Gather", "The best loops for gold per hour. Pick a profession; the top route is the one to run.")
+    M.Heading(p, "Gather", "The best routes for gold per hour. Pick a profession; the top route is the one to run.")
     P.frame = p
 
     -- the three professions
@@ -78,6 +89,29 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
         P.pills[i] = b
     end
 
+    -- Find Minerals Optimization: hotspots (groups of spawn points) instead of every single spawn
+    P.hotSw = M.Switch(p, function() return Cfg().hotspots and true or false end, function(v) Cfg().hotspots = v; Cfg().sel = nil; P.Refresh() end)
+    P.hotSw:SetPoint("TOPLEFT", p, "TOPLEFT", 28 + 3 * (pw + 8) + 6, -93)
+    P.hotText = M.Text(p, 11, "text")
+    P.hotText:SetPoint("LEFT", P.hotSw, "RIGHT", 8, 0)
+    P.hotText:SetText("Find Minerals Optimization")
+    local hotTip = CreateFrame("Frame", nil, p)
+    hotTip:SetPoint("TOPLEFT", P.hotSw, "TOPLEFT", 0, 0)
+    hotTip:SetPoint("BOTTOMRIGHT", P.hotText, "BOTTOMRIGHT", 0, 0)
+    hotTip:EnableMouse(false)
+    hotTip:SetScript("OnEnter", function(sw)
+        GameTooltip:SetOwner(sw, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine(Cfg().kind == "herbalism" and "Find Herbs Optimization" or "Find Minerals Optimization", 1, 0.82, 0)
+        GameTooltip:AddLine(("The route leads to the middle of hotspots (spawn points within %d yards of each other) instead of to every spawn. Find Minerals or Find Herbs on your minimap shows which of them have a node: gather those, then the arrow points to the next hotspot."):format(FG.Farm.HotspotYards()), 1, 1, 1, true)
+        GameTooltip:AddLine("Hotspots go from group to group through the zone and never come back. The estimate assumes every spawn has a node, so it reads lower than the plain route; you save the walks to empty spawns.", 0.7, 0.7, 0.7, true)
+        GameTooltip:AddLine("Works for Mining and Herbalism. /cap detect on adds \"Node detected\" when you walk up to one.", 0.7, 0.7, 0.7, true)
+        GameTooltip:Show()
+    end)
+    hotTip:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    P.hotTip = hotTip
+    P.hotSw:HookScript("OnEnter", function() hotTip:GetScript("OnEnter")(hotTip) end)
+    P.hotSw:HookScript("OnLeave", function() GameTooltip:Hide() end)
+
     -- filters
     P.skillSw = M.Switch(p, function() return Cfg().onlySkill end, function(v) Cfg().onlySkill = v; Cfg().sel = nil; P.Refresh() end)
     P.skillSw:SetPoint("TOPLEFT", p, "TOPLEFT", 28, -136)
@@ -86,9 +120,27 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
     local mountText = M.Text(p, 11, "mute")
     mountText:SetPoint("TOPRIGHT", p, "TOPRIGHT", -262, -140)
     mountText:SetText("Travel")
-    P.mount = M.Segments(p, { { "auto", "By level" }, { "off", "On foot" }, { "on", "Mounted" } },
+    P.mount = M.Segments(p, { { "auto", "Auto" }, { "off", "On foot" }, { "on", "Mounted" } },
         function() return Cfg().mount end, function(v) Cfg().mount = v; Cfg().sel = nil; P.Refresh() end, 228)
     P.mount:SetPoint("TOPRIGHT", p, "TOPRIGHT", -26, -133)
+    -- what the three mean (the level alone never makes a character mounted: many have no mount yet)
+    local mountTip = CreateFrame("Frame", nil, p)
+    mountTip:SetAllPoints(mountText)
+    mountTip:EnableMouse(true)
+    mountTip:SetScript("OnEnter", function(s)
+        GameTooltip:SetOwner(s, "ANCHOR_BOTTOM")
+        GameTooltip:AddLine("Travel", 1, 0.82, 0)
+        GameTooltip:AddLine("Auto: on your mount when you have one, else on foot at your own run speed.", 1, 1, 1, true)
+        GameTooltip:AddLine("On foot: always on foot.", 1, 1, 1, true)
+        GameTooltip:AddLine("Mounted: as if you had a mount (160% at level 40, 200% at 60): to see what one would bring.", 1, 1, 1, true)
+        local run = FG.RunSpeed and FG:RunSpeed() or 7
+        local ms = FG.MountSpeedFor and FG:MountSpeedFor()
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine(("Your run speed: %.1f yards a second (%d%%)"):format(run, math.floor(run / 7 * 100 + 0.5)), 0.7, 0.7, 0.7)
+        GameTooltip:AddLine(ms and ("Your mount: %.1f yards a second (%d%%)"):format(ms, math.floor(ms / 7 * 100 + 0.5)) or "No mount found on this character", 0.7, 0.7, 0.7)
+        GameTooltip:Show()
+    end)
+    mountTip:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     -- the table
     local header = CreateFrame("Frame", nil, p)
@@ -104,7 +156,7 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
     end
     Head("ROUTE", 40, 300)
     P.headNodes = Head("NODES", W - 284, 60, "RIGHT")
-    Head("LAP", W - 218, 84, "RIGHT")
+    Head("TIME", W - 218, 84, "RIGHT")
     Head("GOLD / HOUR", W - 128, 108, "RIGHT")
 
     P.list = M.List(p, W, ROWS * ROW_H, ROW_H, function(list, i)
@@ -141,7 +193,15 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
         local lv = ""
         local zl = FG.ZoneLevelTable and FG.ZoneLevelTable[route.zone]
         if zl then lv = ("  |cff8b93a0(level %d-%d)|r"):format(zl[1], zl[2]) end
-        r.sub:SetText(route.zoneName .. lv .. (route.part and "   |cff8b93a0part of the zone|r" or ""))
+        local what = route.loop and (route.small and "   |cffd9b04dsmall area (under 15 beasts)|r" or "   |cff8b93a0loop|r")
+            or (route.hotspots and "   |cff8b93a0hotspots|r" or "   |cff8b93a0one pass|r")
+        if route.dungeon then
+            lv = ("  |cff8b93a0(beasts up to level %d)|r"):format(route.topLevel or 0)
+            what = "   " .. TAG_COLOR .. "clear run, 5 an hour: slow and dangerous|r"
+        elseif route.elite then
+            what = "   " .. TAG_COLOR .. "elite hunt: slow and dangerous|r"
+        end
+        r.sub:SetText(route.zoneName .. lv .. what)
         r.nodes:SetText(route.nodes)
         r.lap:SetText(FG.FormatDuration and FG.FormatDuration(route.lap) or (math.floor(route.lap / 60 + 0.5) .. " min"))
         r.gph:SetText(Money(route.gph))
@@ -158,7 +218,7 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
     d:SetPoint("TOPLEFT", p, "TOPLEFT", 28, -404)
     P.detail = d
     d.tiles = {}
-    local labels = { "GOLD / HOUR", "LAP", "VALUE PER LAP", "NODES BACK" }
+    local labels = { "GOLD / HOUR", "LAP", "VALUE PER LAP", "BACK EACH LAP" }
     for i, l in ipairs(labels) do
         local t = M.Panel(d, "bg", "border")
         t:SetSize(118, 44)
@@ -232,11 +292,25 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
         local d2 = P.detail
         d2:SetShown(route ~= nil)
         if not route then return end
+        -- a loop (skinning) is told in laps and how many beasts are back each lap; a pass in the time it takes and its stops
+        local loop = route.loop
+        local dun = route.dungeon
+        d2.tiles[2].label:SetText(dun and "RUN" or (loop and "LAP" or "PASS TIME"))
+        d2.tiles[3].label:SetText(dun and "VALUE PER RUN" or (loop and "VALUE PER LAP" or "VALUE PER PASS"))
+        d2.tiles[4].label:SetText(dun and "RUNS AN HOUR" or (loop and "BACK EACH LAP" or "STOPS"))
         d2.tiles[1].value:SetText(Money(route.gph))
-        d2.tiles[2].value:SetText(FG.FormatDuration and FG.FormatDuration(route.lap) or (math.floor(route.lap / 60 + 0.5) .. " min"))
+        d2.tiles[2].value:SetText(FG.FormatDuration and FG.FormatDuration(dun and (route.run or route.lap) or route.lap) or (math.floor(route.lap / 60 + 0.5) .. " min"))
         d2.tiles[3].value:SetText(Money(route.value))
-        d2.tiles[4].value:SetText(("%d%%"):format(math.floor(route.eff * 100 + 0.5)))
-        d2.tiles[4].value:SetTextColor(M.RGB(route.eff >= 0.95 and "green" or "gold"))
+        if dun then
+            d2.tiles[4].value:SetText(("%.1f"):format(3600 / math.max(route.lap, 1)))
+            d2.tiles[4].value:SetTextColor(M.RGB("text"))
+        elseif loop then
+            d2.tiles[4].value:SetText(("%d%%"):format(math.floor((route.eff or 1) * 100 + 0.5)))
+            d2.tiles[4].value:SetTextColor(M.RGB((route.eff or 1) >= 0.95 and "green" or "gold"))
+        else
+            d2.tiles[4].value:SetText(tostring(route.stops or 0))
+            d2.tiles[4].value:SetTextColor(M.RGB("text"))
+        end
         for i, fs in ipairs(d2.types) do
             local t = route.types[i]
             if i == 3 and #route.types > 3 then
@@ -254,9 +328,26 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
             end
         end
         -- short: the long wording does not fit under the targets
-        local parts = { ("%d stops, %d yards, %s"):format(route.stops, math.floor(route.yards), route.mount and "mounted" or "on foot") }
+        local parts
+        if route.dungeon or route.elite then
+            -- the danger first: solo at your level, about this many deaths an hour (their time is already in the gold per hour)
+            local danger = TAG_COLOR .. ("~%.1f deaths an hour solo"):format(route.deaths or 0) .. "|r"
+            if route.dungeon then
+                parts = { danger, ("%d beasts a clear (estimated)"):format(route.nodes or 0), "times include fights, rest after elites and resets" }
+                if (route.run or 0) < (route.lap or 0) then parts[#parts + 1] = "the 5 instances an hour limit sets the pace" end
+            else
+                parts = { danger, ("hunt loop: %d stops, %d yards, %s"):format(route.stops, math.floor(route.yards), route.mount and "mounted" or "on foot"),
+                          "times include rest after each elite" }
+            end
+            if route.sat and route.sat < 0.98 then parts[#parts + 1] = ("selling this much lowers prices (values cut to %d%%)"):format(math.floor(route.sat * 100 + 0.5)) end
+            d2.note:SetText(table.concat(parts, "  |  "))
+            return
+        end
+        parts = { ("%s: %d stops, %d yards, %s"):format(route.loop and "loop" or (route.hotspots and "hotspots" or "one pass"), route.stops, math.floor(route.yards),
+            route.mount and "mounted" or "on foot") }
+        if route.loop then parts[#parts + 1] = ("%d beasts"):format(route.nodes or 0) end
         parts[#parts + 1] = ("times include %dx downtime"):format(Farm.DOWNTIME or 1)
-        if route.eff < 0.95 then parts[#parts + 1] = ("only ~%d%% of the stops are back by the next lap"):format(math.floor(route.eff * 100 + 0.5)) end
+        if route.loop and (route.eff or 1) < 0.95 then parts[#parts + 1] = ("only ~%d%% of the beasts are back by the next lap"):format(math.floor(route.eff * 100 + 0.5)) end
         if route.sat and route.sat < 0.98 then parts[#parts + 1] = ("selling this much lowers prices (values cut to %d%%)"):format(math.floor(route.sat * 100 + 0.5)) end
         if route.cal then parts[#parts + 1] = ("corrected by your last %d runs (x%.2f)"):format(route.calRuns, route.cal) end
         d2.note:SetText(table.concat(parts, "  |  "))
@@ -275,6 +366,10 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
         end
         P.skillSw:Refresh(true)
         P.mount.Refresh()
+        P.hotSw:Refresh(true)
+        local gatherKind = kind.key ~= "skinning"
+        P.hotSw:SetShown(gatherKind); P.hotText:SetShown(gatherKind)
+        P.hotText:SetText(kind.key == "herbalism" and "Find Herbs Optimization" or "Find Minerals Optimization")
         local rank = FG:GatherRank(kind.key)
         local lvl = UnitLevel and UnitLevel("player") or 0
         P.skillText:SetText(rank and ("Only my skill and level  |cff8b93a0(%s %d, level %d)|r"):format(kind.label, rank, lvl)

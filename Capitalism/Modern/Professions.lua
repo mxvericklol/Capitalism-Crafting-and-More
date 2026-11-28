@@ -65,20 +65,34 @@ local function Compute()
     P.plan = plan
     if plan then
         local sel = st.sel
+        if st.selTrain then                                   -- a trainer row stays selected while the route still has that rank
+            local still = false
+            for _, tr in ipairs(plan.trains or {}) do if tr.rank == st.selTrain.rank then st.selTrain, still = tr, true end end
+            if not still then st.selTrain = nil end
+        end
         if not (sel and plan.steps[sel] and not plan.steps[sel].gap) then
-            st.sel, st.selLearn, st.selTool = nil, false, nil
+            st.sel, st.selLearn, st.selTool, st.selTrain = nil, false, nil, nil
             for i, step in ipairs(plan.steps) do if not step.gap then st.sel = i break end end
         end
     end
 end
 
--- the list of the route: a "Learn <recipe>" row before each step whose recipe has to be learned, then the step itself
+-- the list of the route: a "Train <rank>" row where a rank's cap falls (and "Learn <profession>" first when you do not have it), a
+-- "Learn <recipe>" row before each step whose recipe has to be learned, then the step itself
 local function Entries(plan)
     local out = {}
+    local trains, placed = plan and plan.trains or {}, {}
     for i, step in ipairs(plan and plan.steps or {}) do
+        for n, tr in ipairs(trains) do
+            -- right where the skill reaches the cap: before the first step that starts at it or later
+            if not placed[n] and (step.s0 >= tr.at or i == #plan.steps) then
+                placed[n] = true
+                out[#out + 1] = { pi = i, step = step, train = tr }
+            end
+        end
         if not step.gap then
             for _, t in ipairs(step.tools or {}) do out[#out + 1] = { pi = i, step = step, tool = t } end
-            if step.fee and step.fee > 0 then out[#out + 1] = { pi = i, step = step, learn = true } end
+            if step.needLearn then out[#out + 1] = { pi = i, step = step, learn = true } end
         end
         out[#out + 1] = { pi = i, step = step }
     end
@@ -90,7 +104,9 @@ local function ProfDisplayName(key)
     return key
 end
 
--- where a recipe is learned: the trainer (nearest, with a position), a vendor, or somewhere else
+-- where a recipe is learned: the trainer (nearest, with a position), a vendor's pattern, or a pattern that drops or comes from a quest
+-- (bought on the Auction House). Returns a short line, the trainer, the pattern ({ item, name, sources, price }) and a longer text.
+local SRC_WORD = { d = "Drops from", v = "Sold by", q = "Quest:", o = "Found in" }
 local function LearnInfo(step)
     local rec = step.rec
     if rec.src == 1 then
@@ -100,10 +116,37 @@ local function LearnInfo(step)
             return ("Trainer: %s%s"):format(t.name, sp and sp.zone and (", " .. sp.zone) or ""), t
         end
         return "Learn it from your profession trainer."
-    elseif rec.src == 2 then
-        return "Buy the pattern from a vendor (see the Recipes tab)."
     end
-    return "Learned from a drop or a quest."
+    local pat = FG:LevelPattern(rec)
+    local pname = pat and pat.name or ("the pattern of " .. rec.name)
+    local av = FG:PatternAvail(pat)
+    local ways = {}
+    if av.auction then ways[#ways + 1] = "Auction" end
+    if av.vendor then ways[#ways + 1] = "Vendor" end
+    if av.quest then ways[#ways + 1] = "Quest" end
+    if av.drop then ways[#ways + 1] = "Drop" end
+    local short = #ways > 0 and ("Available from " .. table.concat(ways, ", ")) or "Where to get it is not known"
+    local where = {}
+    for i, src in ipairs(pat and pat.sources or {}) do
+        if i > 3 then break end
+        local z = src[6] and src[6][1] and FG:ZoneName(src[6][1]) or nil
+        local rate = (src[1] == "d" and src[8] and src[8] > 0) and (" (%.1f%%)"):format(src[8] * 100) or ""
+        where[#where + 1] = ("%s %s%s%s"):format(SRC_WORD[src[1]] or "From", src[3] or "?", z and (", " .. z) or "", rate)
+    end
+    local ah
+    if not av.auction then ah = av.bop and "Binds on pickup: not sold on the Auction House" or "Not sold on the Auction House"
+    elseif pat.price then ah = "On the Auction House: about " .. Money(pat.price)
+    else ah = "Not on the Auction House right now (scan again)" end
+    -- a quest-only pattern: the quest (its level and where always; skill, reputation and the chain when it has them) instead of
+    -- the list of sources
+    local quest = (not av.auction) and av.quest and FG:RecipeQuest(pat) or nil
+    local long
+    if quest then
+        long = pname .. "\n" .. ah .. "\n\n" .. table.concat(FG:QuestText(quest), "\n")
+    else
+        long = pname .. "\n" .. ah .. (#where > 0 and ("\n" .. table.concat(where, "\n")) or "")
+    end
+    return short, nil, pat, long, av, quest
 end
 
 local function MatLines()
@@ -278,21 +321,30 @@ local function BuildRoute(p)
         r.dot = r:CreateTexture(nil, "OVERLAY")
         r.dot:SetSize(3, 30)
         r.dot:SetPoint("LEFT", r, "LEFT", 0, 0)
-        r:SetScript("OnClick", function(s) P.st.sel = s.planIndex; P.st.selLearn = s.learn and true or false; P.st.selTool = s.tool; P.st.whole = false; R.Update(true) end)
+        r:SetScript("OnClick", function(s) P.st.sel = s.planIndex; P.st.selLearn = s.learn and true or false; P.st.selTool = s.tool; P.st.selTrain = s.train; P.st.whole = false; R.Update(true) end)
         r:SetScript("OnEnter", function(s) if not s.isSel then s:SetBackdropBorderColor(M.RGB("mute")) end end)
         r:SetScript("OnLeave", function(s) if not s.isSel then s:SetBackdropBorderColor(M.RGB("border")) end end)
         return r
     end, function(r, e, index)
         local step = e.step
-        r.index, r.planIndex, r.learn, r.tool = index, e.pi, e.learn, e.tool
+        r.index, r.planIndex, r.learn, r.tool, r.train = index, e.pi, e.learn, e.tool, e.train
         local sel = (P.st.sel == e.pi) and ((P.st.selLearn and true or false) == (e.learn and true or false))
-            and (P.st.selTool == e.tool) and not P.st.whole
+            and (P.st.selTool == e.tool) and (P.st.selTrain == e.train) and not P.st.whole
         r.isSel = sel
         r:SetBackdropColor(M.RGB(sel and "panel2" or "panel"))
         r:SetBackdropBorderColor(M.RGB(sel and "gold" or "border"))
         r.name:ClearAllPoints()
         if e.tool then r.name:SetPoint("LEFT", r.icon, "RIGHT", 8, 0) else r.name:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 8, -1) end
-        if e.tool then
+        if e.train then
+            local tr = e.train
+            r.icon:SetIcon("Interface\\Icons\\INV_Misc_Book_09")
+            r.name:SetText(tr.learn and ("Learn " .. tr.prof) or ("Train " .. tr.rankName .. " " .. tr.prof))
+            r.name:SetTextColor(0.78, 0.55, 1)
+            r.sub:SetText(tr.learn and ("Needs level %d"):format(tr.minLevel or 1)
+                or ("Before skill %d  -  from skill %d, level %d"):format(tr.at, tr.minSkill, tr.minLevel))
+            r.count:SetText(Money(tr.cost or 0))
+            r.dot:SetColorTexture(0.75, 0.45, 1)
+        elseif e.tool then
             local t = e.tool
             r.icon:SetIcon(t.id and FG:ItemIcon(t.id) or "Interface\\Icons\\INV_Hammer_20")
             r.name:SetText((t.crafted and "Make " or "Get ") .. ((t.id and FG:ItemName(t.id)) or t.name or "a tool"))
@@ -304,8 +356,10 @@ local function BuildRoute(p)
             r.icon:SetIcon("Interface\\Icons\\INV_Scroll_03")
             r.name:SetText("Learn " .. step.rec.name)
             r.name:SetTextColor(M.RGB("gold"))
-            r.sub:SetText((LearnInfo(step)))
-            r.count:SetText(Money(step.fee))
+            local short, _, _, _, av = LearnInfo(step)
+            r.sub:SetText(short)
+            -- no price: "?" while the Auction House may still list it, "-" for a pattern it cannot sell
+            r.count:SetText((step.fee or 0) > 0 and Money(step.fee) or ((av and not av.auction) and "|cff888888-|r" or "|cff888888?|r"))
             r.dot:SetColorTexture(M.RGB("gold"))
         elseif step.gap then
             r.icon:SetIcon("Interface\\Icons\\INV_Misc_QuestionMark")
@@ -337,6 +391,7 @@ local function BuildRoute(p)
     d.title:SetWidth(330)
     d.range = M.Text(d, 11, "mute")
     d.range:SetPoint("TOPLEFT", d.title, "BOTTOMLEFT", 0, -5)
+    d.range:SetWidth(d:GetWidth() - 14 - 44 - 12 - 14)
     d.mode = M.Segments(p, { { "step", "This step" }, { "whole", "Whole route" } },
         function() return P.st and P.st.whole and "whole" or "step" end,
         function(k) P.st.whole = (k == "whole"); R.Update(true) end, 160)
@@ -348,12 +403,20 @@ local function BuildRoute(p)
     d.tools:SetWidth(d:GetWidth() - 28)
 
     local hy = -104
+    d.heads = {}
     local function Head(txt, x, w, just)
         local h = M.Text(d, 10, "mute", just)
         h:SetPoint("TOPLEFT", x, hy)
         h:SetWidth(w)
         h:SetText(txt)
+        d.heads[#d.heads + 1] = h
     end
+    -- a trainer row has no materials: where they go, how this rank is trained (the trainer, a cookbook or a quest)
+    d.trainText = M.Text(d, 11, "text")
+    d.trainText:SetPoint("TOPLEFT", 14, hy)
+    d.trainText:SetWidth(d:GetWidth() - 28)
+    d.trainText:SetWordWrap(true)
+    d.trainText:Hide()
     Head("MATERIALS", 14, 130); Head("NEED", 160, 40, "CENTER"); Head("HAVE", 204, 40, "CENTER"); Head("COST", 246, 70, "RIGHT")
     d.mats = {}
     for i = 1, MAT_ROWS do
@@ -439,6 +502,16 @@ local function BuildRoute(p)
     d.goTrainer:SetPoint("BOTTOMLEFT", 14, 8)
     d.goTrainer:Hide()
     d.goTrainer:SetScript("OnClick", function()
+        local tr = d.goTrainer.train
+        if tr then FG:NavToTrainer(tr.prof, tr.rank) R.UpdateDetail() return end
+        local q = d.goTrainer.quest
+        if q then FG:NavToQuest(q.id) R.UpdateDetail() return end
+        local pat = d.goTrainer.pattern
+        if pat then
+            if FG.ahOpen then FG:PurchaseItem(pat.item, 1)
+            else FG:Print(("Open the Auction House to buy %s."):format(pat.name or "the pattern")) end
+            return
+        end
         local t = d.goTrainer.trainer
         if t then FG:ShowNPC(t.id, t.name) end
     end)
@@ -471,7 +544,7 @@ local function BuildRoute(p)
                 seg.hl = seg:CreateTexture(nil, "OVERLAY")
                 seg.hl:SetAllPoints(); seg.hl:SetColorTexture(1, 1, 1, 0.25); seg.hl:Hide()
                 seg:SetScript("OnClick", function(s) if not s.gap then
-                        P.st.sel, P.st.selLearn, P.st.selTool, P.st.whole = s.index, false, nil, false
+                        P.st.sel, P.st.selLearn, P.st.selTool, P.st.selTrain, P.st.whole = s.index, false, nil, nil, false
                         R.Update(true)
                         for n, e in ipairs(R.entries or {}) do if e.pi == s.index and not e.learn then R.list:ScrollTo(n) break end end
                     end
@@ -510,6 +583,24 @@ local function BuildRoute(p)
             D2.range:SetText(plan and ("Skill %d to %d"):format(plan.from, plan.to) or "")
             D2.info:SetText(plan and ("Crafting time about " .. FG.FormatDuration(plan.seconds or 0)) or "")
             D2.tools:SetText((plan and (plan.toolCost or 0) > 0) and ("Tools to buy: " .. Money(plan.toolCost)) or "")
+        elseif st.selTrain then
+            local tr = st.selTrain
+            D2.title:SetText(tr.learn and ("Learn " .. tr.prof) or ("Train " .. tr.rankName .. " " .. tr.prof))
+            D2.icon:SetIcon("Interface\\Icons\\INV_Misc_Book_09")
+            local lvl = FG.Plain(UnitLevel and UnitLevel("player"))
+            local lvlText = ("level %d"):format(tr.minLevel or 1)
+            if lvl and tr.minLevel and lvl < tr.minLevel then lvlText = "|cffff8040" .. lvlText .. " (you are " .. lvl .. ")|r" end
+            D2.range:SetText(tr.learn and "Do this first." or ("Your skill stops at %d until you train it."):format(tr.at))
+            D2.info:SetText(("Cost: %s   |cff8b93a0Needs %s%s|r"):format(Money(tr.cost or 0), tr.learn and "" or ("skill " .. tr.minSkill .. ", "), lvlText))
+            local t = FG:NearestTrainer(tr.prof, tr.rank)
+            P.trainNote = t and t.note or nil
+            if t then
+                local away = t.seconds and ("  |cff8b93a0~" .. FG.FormatDuration(t.seconds) .. "|r") or ""
+                D2.tools:SetText(("Closest: %s%s%s"):format(t.name, t.zone and (", " .. t.zone) or "", away))
+            else
+                D2.tools:SetText("|cffff8040No trainer with a known position for your faction.|r")
+            end
+            D2.goTrainer.trainer, D2.goTrainer.train, D2.goTrainer.pattern, D2.goTrainer.quest = nil, tr, nil, nil
         elseif st.selTool and step and not step.gap then
             local t = st.selTool
             D2.title:SetText((t.crafted and "Make " or "Get ") .. ((t.id and FG:ItemName(t.id)) or t.name or "a tool"))
@@ -518,16 +609,21 @@ local function BuildRoute(p)
             D2.info:SetText("Cost: " .. (t.price and Money(t.price) or "|cff888888no price|r"))
             D2.tools:SetText(t.crafted and ((t.how or "Make it yourself") .. ". The price is its materials and the recipe.")
                 or "Buy it on the Auction House or from a vendor.")
-            D2.goTrainer.trainer = nil
+            D2.goTrainer.trainer, D2.goTrainer.train, D2.goTrainer.pattern, D2.goTrainer.quest = nil, nil, nil, nil
         elseif st.selLearn and step and not step.gap then
             local rec = step.rec
             D2.title:SetText("Learn " .. rec.name)
             D2.icon:SetIcon("Interface\\Icons\\INV_Scroll_03")
             D2.range:SetText(("Needed from skill %d"):format(step.s0))
-            D2.info:SetText("Cost: " .. (step.feeEst and "~" or "") .. Money(step.fee) .. (step.feeEst and "  |cff8b93a0(estimate)|r" or ""))
-            local text, trainer = LearnInfo(step)
+            local text, trainer, pat, long, av, quest = LearnInfo(step)
+            D2.goTrainer.quest = quest
+            D2.info:SetText((step.fee or 0) > 0 and ("Cost: " .. (step.feeEst and "~" or "") .. Money(step.fee) .. (step.feeEst and "  |cff8b93a0(estimate)|r" or ""))
+                or (av and not av.auction and "Cost: |cff888888none (not sold on the Auction House)|r")
+                or "Cost: |cff888888no Auction House price yet|r")
             D2.tools:SetText(text)
-            D2.goTrainer.trainer = trainer
+            P.learnText = long
+            -- the Buy pattern button only for a pattern the Auction House can sell
+            D2.goTrainer.trainer, D2.goTrainer.train, D2.goTrainer.pattern = trainer, nil, (not trainer) and av and av.auction and pat and pat.item and pat or nil
         elseif step and not step.gap then
             local rec = step.rec
             D2.title:SetText(rec.name)
@@ -551,7 +647,8 @@ local function BuildRoute(p)
         end
         D2.mode:Refresh()
 
-        local learnMode = (st.selLearn or st.selTool) and step and not step.gap and not st.whole
+        local trainMode = st.selTrain and not st.whole
+        local learnMode = trainMode or ((st.selLearn or st.selTool) and step and not step.gap and not st.whole)
         local lines
         if learnMode and st.selTool and st.selTool.crafted then
             -- a tool you make: the parts of its recipe, each with where to get it (vendor or the Auction House)
@@ -568,8 +665,13 @@ local function BuildRoute(p)
         end
         local off = math.min(P.matOffset or 0, math.max(0, #lines - MAT_ROWS))
         P.matOffset = off
-        local buyTotal = 0
-        for _, l in ipairs(lines) do buyTotal = buyTotal + (l.total or 0) end
+        -- buyTotal: what is still to buy (what is in your bags is not); matTotal: what all the materials are worth, yours too (the
+        -- profit after selling counts them: using what you own still costs you what you could have sold it for)
+        local buyTotal, matTotal = 0, 0
+        for _, l in ipairs(lines) do
+            buyTotal = buyTotal + (l.total or 0)
+            matTotal = matTotal + (l.price or 0) * (l.need or 0)
+        end
         for i, row in ipairs(D2.mats) do
             local l = lines[off + i]
             if l then
@@ -601,13 +703,21 @@ local function BuildRoute(p)
             end
         end
         local toolMats = learnMode and st.selTool and st.selTool.crafted
-        D2.more:SetText(toolMats and "Vendor items are bought from a vendor, the rest on the Auction House." or learnMode and "Nothing to buy for this row: its cost is in the route total." or (#lines > MAT_ROWS and "scroll for more materials" or ""))
+        local learnText = learnMode and st.selLearn and not trainMode and P.learnText
+        for _, h in ipairs(D2.heads) do h:SetShown(not (trainMode or learnText)) end
+        D2.trainText:SetShown((trainMode or learnText) and true or false)
+        if learnText then D2.trainText:SetText(learnText) end
+        if trainMode then
+            D2.trainText:SetText((P.trainNote and ("|cffffd100" .. P.trainNote .. "|r\n\n") or "")
+                .. "|cff8b93a0Navigate sets a waypoint and the arrow to the closest trainer of this rank for your faction, with directions for boats and flights.|r")
+        end
+        D2.more:SetText(trainMode and "" or toolMats and "Vendor items are bought from a vendor, the rest on the Auction House." or learnMode and "Nothing to buy for this row: its cost is in the route total." or (#lines > MAT_ROWS and "scroll for more materials" or ""))
         if toolMats then
             local fee = st.selTool.makeRec and st.selTool.makeRec.fee or 0
-            local known = FG.IsRecipeKnown and st.selTool.makeRec and FG.IsRecipeKnown(st.selTool.makeRec)
+            local known = FG.IsRecRecipeKnown and st.selTool.makeRec and FG.IsRecRecipeKnown(st.selTool.makeRec)
             D2.total:SetText("To buy: " .. Money(buyTotal) .. ((fee > 0 and not known) and ("   + recipe " .. Money(fee)) or ""))
         else
-            D2.total:SetText(learnMode and (st.selTool and ("Tool: " .. Money(st.selTool.price)) or ("Recipe: " .. Money(step.fee))) or ("To buy: " .. Money(buyTotal)))
+            D2.total:SetText(trainMode and ("Training: " .. Money(st.selTrain.cost or 0)) or learnMode and (st.selTool and ("Tool: " .. Money(st.selTool.price)) or ("Recipe: " .. Money(step.fee))) or ("To buy: " .. Money(buyTotal)))
         end
         local vV, aV, fee
         if st.whole then vV, aV, fee = plan and plan.vendorValue or 0, plan and plan.ahValue or 0, plan and plan.fees or 0
@@ -615,13 +725,21 @@ local function BuildRoute(p)
         if learnMode then
             D2.after:SetText("")
         elseif vV then
-            D2.after:SetText(("After selling:  to a vendor %s    on the AH %s"):format(Signed(buyTotal + fee, vV), Signed(buyTotal + fee, aV)))
+            D2.after:SetText(("After selling:  to a vendor %s    on the AH %s"):format(Signed(matTotal + fee, vV), Signed(matTotal + fee, aV)))
         else
             D2.after:SetText("")
         end
         D2.addStep:SetEnabled(step and not step.gap and not st.whole and true or false)
         D2.addStep:SetShown(not learnMode)
-        D2.goTrainer:SetShown(learnMode and D2.goTrainer.trainer and true or false)
+        local tr = trainMode and D2.goTrainer.train
+        local pat = learnMode and st.selLearn and D2.goTrainer.pattern
+        -- a quest-only pattern: the button goes to the next quest of its chain, by name
+        local quest = learnMode and st.selLearn and D2.goTrainer.quest
+        local nextQ = quest and FG:QuestNext(quest.id)
+        local label = tr and "Navigate to closest trainer" or (nextQ and ("Go to quest: " .. nextQ.name)) or (pat and "Buy pattern") or "Go to trainer"
+        D2.goTrainer:SetLabel(label)
+        D2.goTrainer:SetWidth(tr and 200 or (nextQ and math.min(300, math.max(160, #label * 7 + 24))) or 130)
+        D2.goTrainer:SetShown(learnMode and (D2.goTrainer.trainer or tr or pat or nextQ) and true or false)
         D2.addAll:SetEnabled(plan and #plan.steps > 0 and true or false)
     end
 
@@ -817,7 +935,8 @@ local function BuildGather(p)
             r.icon:SetIcon("Interface\\Icons\\INV_Scroll_03")
             r.name:SetText(step.learn and ("Learn " .. kindName()) or ("Train " .. step.rankName))
             r.name:SetTextColor(M.RGB("gold"))
-            r.sub:SetText(step.trainer and ("At skill " .. step.at .. "  -  " .. step.trainer.name) or ("At skill " .. step.at))
+            r.sub:SetText(step.learn and ("Needs level %d"):format(step.minLevel or 1)
+                or ("At skill %d  -  from skill %d, level %d"):format(step.at, step.minSkill or step.at, step.minLevel or 1))
             r.count:SetText(Money(step.cost))
             r.dot:SetColorTexture(M.RGB("gold"))
         elseif step.gap then
@@ -865,11 +984,17 @@ local function BuildGather(p)
         row.name:SetPoint("LEFT", 0, 0)
         row.btn = M.Button(row, "Show on map", 100, 22)
         row.btn:SetPoint("RIGHT", 0, 0)
+        row.name:SetWidth(row:GetWidth() - 108)              -- (never under the button)
         d.rows[i] = row
     end
     d.note = M.Text(d, 10, "dim")
     d.note:SetPoint("BOTTOMLEFT", 14, 12)
     d.note:SetWidth(d:GetWidth() - 28)
+    d.note:SetWordWrap(true)
+    -- a trainer step: "Navigate to closest trainer", at the bottom right (the note beside it gets narrower)
+    d.nav = M.Button(d, "Navigate to closest trainer", 200, 24, true)
+    d.nav:SetPoint("BOTTOMRIGHT", -14, 8)
+    d.nav:Hide()
 
     ------------------------------------------------------------ updating
     function G.UpdateStrip()
@@ -914,7 +1039,10 @@ local function BuildGather(p)
             if it then
                 row.name:SetText(it.text)
                 row.btn:SetLabel(it.label or "Show on map")
+                row.btn:SetWidth(it.width or 100)
                 row.btn:SetScript("OnClick", it.go)
+                row.btn:SetShown(it.label ~= false)
+                row.name:SetWidth(row:GetWidth() - (it.label == false and 0 or ((it.width or 100) + 8)))
                 row:Show()
             else
                 row:Hide()
@@ -934,15 +1062,22 @@ local function BuildGather(p)
             D2.info2:SetText(("You can train it from skill %d, at character level %d."):format(step.minSkill, step.minLevel))
             D2.whereHead:SetText("TRAINER")
             local items = {}
-            if step.trainer then
-                items[1] = { text = step.trainer.name .. (step.zone and ("  |cff8b93a0" .. step.zone .. "|r") or ""), label = "Go there",
-                    go = function() FG:ShowNPC(step.trainer.id, step.trainer.name) end }
+            -- the closest trainer of this rank for your faction, from where you are now (your start zone when the game cannot say)
+            local t = FG:NearestTrainer(kindName(), step.rank)
+            if t then
+                items[1] = { text = t.name .. (t.zone and ("  |cff8b93a0" .. t.zone .. "|r") or ""), label = false }
+                if t.seconds then items[2] = { text = "|cff8b93a0About " .. FG.FormatDuration(t.seconds) .. " away|r", label = false } end
+                if t.note then items[#items + 1] = { text = "|cffffd100" .. t.note .. "|r", label = false } end
             else
-                items[1] = { text = "|cff888888No trainer with a known position|r", label = "Open map", go = function() end }
+                items[1] = { text = "|cff888888No trainer with a known position for your faction|r", label = false }
             end
             Rows(items)
-            D2.note:SetText("Go there sets a waypoint and the arrow, with directions for boats and flights.")
+            D2.nav:SetScript("OnClick", function() FG:NavToTrainer(kindName(), step.rank) end)
+            D2.nav:SetShown(t ~= nil)
+            D2.note:SetWidth(D2:GetWidth() - 28 - 200 - 12)
+            D2.note:SetText("Sets a waypoint and the arrow to the closest trainer of this rank for your faction.")
         elseif step and step.node then
+            D2.nav:Hide(); D2.note:SetWidth(D2:GetWidth() - 28)
             local n = step.node
             D2.title:SetText(n.name)
             D2.icon:SetIcon(FG:ItemIcon(n.item))
@@ -971,6 +1106,7 @@ local function BuildGather(p)
             D2.title:SetText("Nothing selected")
             D2.icon:SetIcon("Interface\\Icons\\INV_Misc_QuestionMark")
             D2.range:SetText("Pick a step on the left.")
+            D2.nav:Hide(); D2.note:SetWidth(D2:GetWidth() - 28)
             D2.info:SetText(""); D2.info2:SetText(""); D2.whereHead:SetText("")
             Rows({})
             D2.note:SetText("")

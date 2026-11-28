@@ -1,7 +1,7 @@
 -- Capitalism!: Modern GUI - Trainers & Vendors.
 -- Left (blue outline): the search and its filter, and the categories (the trainers of each profession, the vendors by what they do, the
 -- auctioneers). Right (green outline): the NPCs of the chosen category, or of an item you searched. The button at the bottom right
--- navigates to the nearest of the list, and while a navigation runs it stops it.
+-- navigates to the NPC selected in the list (left-click a row), else to the nearest of the list, and while a navigation runs it stops it.
 -- Search an item by name: vendor items, craftable items and every item of the Auction House. Pick one and the page shows who provides it
 -- (vendors that sell it, trainers that teach the craft that makes it, the nearest auctioneers). Right-click any NPC to navigate to it.
 -- The data is in Directory.lua.
@@ -63,6 +63,21 @@ end
 ---------------------------------------------------------------------------
 local COLS = { { "Name", 0, 140 }, { "Tier", 146, 146 }, { "Skill", 296, 66 }, { "Zone", 366, 134 } }
 
+-- Class trainers: the class an NPC trains, from its title ("Warrior Trainer", "Mage Trainer"), in the game's class colour. In the
+-- "Class trainers" category it takes the place of the Tier column (headed CLASS).
+local CLASSES = { "Warrior", "Paladin", "Hunter", "Rogue", "Priest", "Shaman", "Mage", "Warlock", "Druid" }
+local function ClassOf(e)
+    local s = ((e.sub or "") .. " " .. (e.name or "")):lower()
+    for _, c in ipairs(CLASSES) do
+        if s:find(c:lower(), 1, true) then
+            local col = RAID_CLASS_COLORS and RAID_CLASS_COLORS[c:upper()]
+            return col and ("|cff%02x%02x%02x%s|r"):format(col.r * 255, col.g * 255, col.b * 255, c) or c
+        end
+    end
+    local t = (e.sub or ""):gsub("%s*[Tt]rainer%s*$", "")
+    return t
+end
+
 local function Build(p)
     M.Heading(p, "Trainers & Vendors", "Every trainer, vendor and auctioneer, by what they do. Search an item to see who provides it.")
     P.root = p
@@ -109,6 +124,7 @@ local function Build(p)
         r:SetScript("OnClick", function(s)
             if not s.cat then return end
             P.cat, P.item = s.cat, nil
+            P.sel, P.selKind = nil, nil
             P.Refresh()
         end)
         return r
@@ -154,7 +170,7 @@ local function Build(p)
     P.itemBox.clear = M.Button(P.itemBox, "x", 22, 22)
     P.itemBox.clear:SetPoint("RIGHT", -4, 0)
     P.itemBox.clear.tip = "Back to the categories"
-    P.itemBox.clear:SetScript("OnClick", function() P.item = nil; eb:SetText(""); P.Refresh() end)
+    P.itemBox.clear:SetScript("OnClick", function() P.item = nil; P.sel, P.selKind = nil, nil; eb:SetText(""); P.Refresh() end)
     P.itemBox:Hide()
 
     P.head = {}
@@ -173,12 +189,24 @@ local function Build(p)
         r.bg:SetAllPoints(); r.bg:SetColorTexture(RESULT.line[1] * 0.5, RESULT.line[2] * 0.5, RESULT.line[3] * 0.5); r.bg:SetAlpha(i % 2 == 0 and 0.30 or 0.14)
         r.hl = r:CreateTexture(nil, "HIGHLIGHT")
         r.hl:SetAllPoints(); r.hl:SetColorTexture(M.RGB("gold")); r.hl:SetAlpha(0.08)
+        -- the selected NPC: a gold tint and a bar on its left
+        r.sel = r:CreateTexture(nil, "BORDER")
+        r.sel:SetAllPoints(); r.sel:SetColorTexture(M.RGB("gold")); r.sel:SetAlpha(0.18); r.sel:Hide()
+        r.selBar = r:CreateTexture(nil, "ARTWORK")
+        r.selBar:SetPoint("TOPLEFT"); r.selBar:SetPoint("BOTTOMLEFT"); r.selBar:SetWidth(3)
+        r.selBar:SetColorTexture(M.RGB("gold")); r.selBar:Hide()
         r.name = M.Text(r, 12, "text"); r.name:SetPoint("LEFT", 8, 0); r.name:SetWidth(COLS[1][3] - 4)
         r.tier = M.Text(r, 11, "mute"); r.tier:SetPoint("LEFT", 8 + COLS[2][2], 0); r.tier:SetWidth(COLS[2][3])
         r.skill = M.Text(r, 11, "mute"); r.skill:SetPoint("LEFT", 8 + COLS[3][2], 0); r.skill:SetWidth(COLS[3][3])
         r.zone = M.Text(r, 11, "mute"); r.zone:SetPoint("LEFT", 8 + COLS[4][2], 0); r.zone:SetWidth(COLS[4][3])
         r:SetScript("OnClick", function(s, button)
-            if button == "RightButton" and s.entry then NavMenu(s, s.entry) end
+            if not s.entry then return end
+            if button == "RightButton" then NavMenu(s, s.entry) return end
+            -- left-click selects the NPC (the big button then navigates to it); a second click lets it go
+            if P.sel == s.entry then P.sel, P.selKind = nil, nil
+            else P.sel, P.selKind = s.entry, s.kind end
+            P.npcList:Update()
+            P.RefreshNav()
         end)
         r:SetScript("OnEnter", function(s)
             local e = s.entry
@@ -204,19 +232,26 @@ local function Build(p)
                 for _, id in ipairs(sold) do GameTooltip:AddLine(ItemLabel(id), 1, 1, 1) end
             end
             GameTooltip:AddLine(" ")
-            GameTooltip:AddLine("Right-click to navigate.", 0.6, 0.6, 0.6)
+            GameTooltip:AddLine(P.sel == e and "Click to unselect. Right-click to navigate." or "Click to select. Right-click to navigate.", 0.6, 0.6, 0.6)
             GameTooltip:Show()
         end)
         r:SetScript("OnLeave", function() GameTooltip:Hide() end)
         return r
     end, function(r, d)
         local e = d.e
-        r.entry, r.note = e, d.note
+        r.entry, r.note, r.kind = e, d.note, d.kind
+        local selected = (P.sel ~= nil and P.sel == e)
+        r.sel:SetShown(selected); r.selBar:SetShown(selected)
         r.name:SetText(e.name)
         r.name:SetTextColor(M.RGB(Dir.Usable(e) and "text" or "dim"))
-        local tier, skill = Dir.Tiers(e)
-        r.tier:SetText(tier or (d.note == "sells the recipe" and "recipe vendor") or "")
-        r.skill:SetText(skill or "")
+        if P.classMode then
+            r.tier:SetText(ClassOf(e))
+            r.skill:SetText("")
+        else
+            local tier, skill = Dir.Tiers(e)
+            r.tier:SetText(tier or (d.note == "sells the recipe" and "recipe vendor") or "")
+            r.skill:SetText(skill or "")
+        end
         r.zone:SetText(Zone(e))
     end)
     P.npcList:SetPoint("TOPLEFT", rp, "TOPLEFT", 10, -60)
@@ -230,6 +265,8 @@ local function Build(p)
     P.navBtn:SetScript("OnClick", function()
         if FG.NavActive and FG:NavActive() then
             FG:NavClear()                                         -- the arrow, the navigation panel and the map pin go
+        elseif P.sel then
+            FG.Dir.NavigateTo(P.sel)                              -- the NPC picked in the list
         elseif P.rows then
             FG.Dir.NavigateClosest(P.rows)
         end
@@ -262,6 +299,7 @@ local function Build(p)
             if not s.it then return end
             P.item = s.it
             P.cat = nil
+            P.sel, P.selKind = nil, nil
             dd:Hide()
             eb:ClearFocus()
             eb:SetText(s.it.name)
@@ -313,7 +351,18 @@ end
 local function CatRows()
     local Dir = FG.Dir
     local rows, lastGroup = {}, nil
-    for _, c in ipairs(Dir.cats) do
+    -- the auctioneers (Services) first, then the trainers and the vendors, also while the data is still loading
+    local GROUP = { Services = 1, Trainers = 2, Vendors = 3 }
+    local cats = {}
+    for i, c in ipairs(Dir.cats) do cats[i] = c end
+    local pos = {}
+    for i, c in ipairs(cats) do pos[c] = i end
+    table.sort(cats, function(a, b)
+        local ga, gb = GROUP[a.group] or 9, GROUP[b.group] or 9
+        if ga ~= gb then return ga < gb end
+        return pos[a] < pos[b]
+    end)
+    for _, c in ipairs(cats) do
         local n = 0
         for _, e in ipairs(c.entries) do if P.other or Dir.Usable(e) then n = n + 1 end end
         if n > 0 then
@@ -337,6 +386,16 @@ function P.RefreshNav()
         return
     end
     local rows = P.rows or {}
+    -- an NPC picked in the list: the button goes to it
+    if P.sel then
+        local word
+        if P.item then word = P.selKind or Kind(P.sel)
+        elseif P.cat then word = (P.cat.group == "Trainers") and "trainer" or ((P.cat.group == "Services") and "auctioneer" or "vendor")
+        else word = Kind(P.sel) end
+        P.navBtn:SetLabel("Navigate to selected " .. word)
+        P.navBtn:SetEnabled(true)
+        return
+    end
     local text = "Navigate to closest"
     if #rows > 0 then
         if P.item then
@@ -373,6 +432,10 @@ function P.Refresh()
     if not P.cat and not P.item and rows[2] then P.cat = rows[2].cat end
     P.catList.data = rows
     P.catList:Update()
+    -- the Class trainers category: a CLASS column where the others show the tier and the skill
+    P.classMode = (not P.item) and P.cat ~= nil and P.cat.label == "Class trainers"
+    P.head[2]:SetText(P.classMode and "CLASS" or COLS[2][1]:upper())
+    P.head[3]:SetText(P.classMode and "" or COLS[3][1]:upper())
     if P.item then
         -- who provides the item
         P.itemBox:Show()
@@ -411,6 +474,12 @@ function P.Refresh()
         P.npcList:Update()
         P.empty:SetShown(#data == 0)
         P.empty:SetText(Dir.Loading() and "Loading..." or "Nothing in this category for your faction.")
+    end
+    -- the selected NPC stays selected while it is in the list (a filter can take it out)
+    if P.sel then
+        local still = false
+        for _, d in ipairs(P.npcList.data or {}) do if d.e == P.sel then still = true break end end
+        if not still then P.sel, P.selKind = nil, nil end
     end
     P.RefreshNav()
 end

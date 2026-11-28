@@ -73,10 +73,12 @@ function M.Ensure()
 
     f.railButtons = {}
     local y = -34
+    -- the pages share the rail above the Classic button: 60 pixels each while they fit, closer together when there are more
+    local step = math.min(60, math.floor((H - 34 - 40) / math.max(1, #M.order)))
     for _, key in ipairs(M.order) do
         local pg = M.pages[key]
         local b = CreateFrame("Button", nil, rail)
-        b:SetSize(RAIL - 8, 58)
+        b:SetSize(RAIL - 8, step - 2)
         b:SetPoint("TOP", rail, "TOP", 0, y)
         b.bar = b:CreateTexture(nil, "OVERLAY")
         b.bar:SetColorTexture(M.RGB("gold"))
@@ -117,7 +119,7 @@ function M.Ensure()
         b:SetScript("OnLeave", function(s) if M.current ~= key then s.label:SetTextColor(M.RGB("mute")); s.ring:SetVertexColor(M.RGB("border")) end end)
         b:SetScript("OnClick", function() M.Show(key) end)
         f.railButtons[key] = b
-        y = y - 60
+        y = y - step
     end
 
     local classic = M.Button(rail, "Classic", RAIL - 16, 22)
@@ -265,43 +267,8 @@ end
 M.Heading = Heading
 M.ICON = ICON
 
--- Home: an introduction for now (stats come later): where to start
-M.AddPage("home", "Home", ICON.home, function(p)
-    Heading(p, "Welcome to Capitalism!", "Everything you need to level professions and make gold, in one place.")
-    local tiles = {
-        { "professions", "Professions", ICON.gather, "Plan the cheapest way to level any profession, step by step." },
-        { "economy", "Economy", ICON.gold, "Prices, profits and recipe costs: gathering, crafting, vendor flips and every item." },
-        { "queue", "Craft Queue", ICON.cart, "Line up crafts, see everything to buy for them and what they earn." },
-    }
-    for i, t in ipairs(tiles) do
-        local b = CreateFrame("Button", nil, p, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        b:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
-        b:SetBackdropColor(M.RGB("panel")); b:SetBackdropBorderColor(M.RGB("border"))
-        b:SetSize(240, 170)
-        b:SetPoint("TOPLEFT", 28 + (i - 1) * 256, -100)
-        local ic = M.IconBox(b, 56, t[3], "gold")
-        ic:SetPoint("TOPLEFT", 18, -18)
-        local h = M.Text(b, 17, "text")
-        h:SetPoint("TOPLEFT", ic, "BOTTOMLEFT", 0, -14)
-        h:SetText(t[2])
-        local d = M.Text(b, 12, "mute")
-        d:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -6)
-        d:SetWidth(204); d:SetWordWrap(true); d:SetHeight(40); d:SetJustifyV("TOP")
-        d:SetText(t[4])
-        b:SetScript("OnEnter", function(s) s:SetBackdropBorderColor(M.RGB("gold")) end)
-        b:SetScript("OnLeave", function(s) s:SetBackdropBorderColor(M.RGB("border")) end)
-        b:SetScript("OnClick", function() M.Show(t[1]) end)
-    end
-    local status = M.Text(p, 12, "mute")
-    status:SetPoint("TOPLEFT", 28, -300)
-    local obj = {}
-    function obj:Refresh()
-        local live = FG.HasLiveData and FG:HasLiveData()
-        status:SetText(live and "Auction House prices: loaded." or "Auction House prices: none yet. Open the Auction House and run a scan for accurate costs.")
-        status:SetTextColor(M.RGB(live and "green" or "gold"))
-    end
-    return obj
-end)
+-- Home: the dashboard (Modern/Home.lua builds it)
+M.AddPage("home", "Home", ICON.home, function() return {} end)
 
 -- pages that are staged: they say so and open Classic
 local function Staged(key, label, icon, title, sub)
@@ -343,6 +310,7 @@ M.AddPage("settings", "Settings", ICON.gear, function(p)
     local opts = {
         { "autoShow", "Open with the Auction House", "Show Capitalism! as soon as the Auction House opens." },
         { "showButton", "Auction House button", "The Capitalism! button on the Auction House." },
+        { "minimapButton", "Minimap button", "A button on the minimap that opens Capitalism!. Drag it to move it round the minimap." },
         { "tooltipPrice", "Prices in tooltips", "Adds the Auction House price to item tooltips." },
         { "hideThin", "Hide unreliable prices", "Hides items whose price looks parked or manipulated." },
         { "lockPos", "Lock window position", "Stops the window from being dragged by accident." },

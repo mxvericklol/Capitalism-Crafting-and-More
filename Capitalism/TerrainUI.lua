@@ -237,6 +237,7 @@ end
 
 local legend
 local function HideHeat()
+    HEAT.sig = nil
     for _, t in ipairs(HEAT.runs) do t:Hide() end
     for _, t in ipairs(HEAT.dots) do t:Hide() end
     if legend then legend:Hide(); if legend.holder then legend.holder:Hide() end end
@@ -266,15 +267,20 @@ function UI.HeatRefresh()
     local w, h = f:GetWidth(), f:GetHeight()
     dbg.w, dbg.h = w, h
     if not w or w <= 0 then dbg.stage = "no width" return end
+    local own, shipped, ownN = T.ZoneCells(map)
+    local ratio = UIParent:GetEffectiveScale() / math.max(f:GetEffectiveScale(), 0.01)
+    -- the same map, size and cells as the last drawing: nothing to draw again (the 3-second refresh sorts every known cell and moves
+    -- thousands of textures, which the open map felt as a hitch)
+    local sig = ("%s:%.1f:%.1f:%s:%.3f"):format(tostring(map), w, h, tostring(ownN), ratio)
+    if HEAT.sig == sig then dbg.stage = "unchanged" return end
+    HEAT.sig = sig
     dbg.stage = "drawing"
-    local own, shipped = T.ZoneCells(map)
     local GRID = T.GRID
     -- the known cells as runs along a row
     local idx = {}
     for i in pairs(own) do idx[#idx + 1] = i end
     for i in pairs(shipped) do if not own[i] then idx[#idx + 1] = i end end
     table.sort(idx)
-    local ratio = UIParent:GetEffectiveScale() / math.max(f:GetEffectiveScale(), 0.01)
     local cw, ch = w / GRID, h / GRID
     local minSize = 3 * ratio                       -- a cell is a few pixels on a map: keep every one visible
     local n = 0

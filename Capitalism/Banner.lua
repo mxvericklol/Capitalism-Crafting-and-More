@@ -50,6 +50,14 @@ end
 ---------------------------------------------------------------------------
 -- Trainer for a recipe
 ---------------------------------------------------------------------------
+-- Can you use a trainer ({ id, name, zones, allianceReact, hordeReact, ... })? Not the other faction's (-1). Every character has a
+-- faction (Skyborne too: it is picked on the character screen); nil only when the game cannot say yet, and then any trainer counts.
+local function TrainerUsable(t, fac)
+    if fac == 2 then return t[5] >= 0 end
+    if fac == 1 then return t[4] >= 0 end
+    return true
+end
+
 -- the nearest trainer (with known coordinates) that can teach a profession recipe learned at `learnedAt`
 function FG:TrainerFor(profName, learnedAt, prefZone)
     local ranks = D.training and D.training[profName]
@@ -68,8 +76,7 @@ function FG:TrainerFor(profName, learnedAt, prefZone)
     end
     local best, bestScore
     for _, t in ipairs(pick[6]) do
-        local react = (fac == 2) and t[5] or t[4]
-        if fac == nil or react >= 0 then
+        if TrainerUsable(t, fac) then
             local sp = self:NPCSpots(t[1])[1]
             if sp then
                 -- the zone where this race starts first, then the continent the player is on
@@ -89,6 +96,94 @@ local function NPCDest(npcId, name)
     local sp = FG:NPCSpots(npcId)[1]
     if not sp then return nil end
     return { map = sp.mapID, x = sp.x, y = sp.y, name = name, zone = sp.zone }
+end
+
+---------------------------------------------------------------------------
+-- The trainer for a rank (Apprentice, Journeyman, Expert, Artisan): of those who teach that rank (Data_Training.lua) and serve your
+-- faction, the one that takes the least time to reach from where you are now (the travel planner of Routes.lua: walking, boats,
+-- flights). When the game does not say where you are, the one TrainerFor picks: the start zone of your race first, then your continent.
+-- { id, name, zone, note (a cookbook or a quest instead of a trainer), dest, seconds }, or nil. Kept for 15 seconds (a travel plan for
+-- every trainer of a rank is some work, and the banner asks often).
+---------------------------------------------------------------------------
+local nearestCache = {}
+function FG:NearestTrainer(profName, rankIndex)
+    local ranks = D.training and D.training[profName]
+    local rk = ranks and ranks[rankIndex]
+    if not rk then return nil end
+    local fac = self.EffectiveFaction and self:EffectiveFaction() or self:PlayerFaction()
+    local ck = profName .. ":" .. rankIndex .. ":" .. tostring(fac) .. ":" .. tostring(self:StartZone())
+    local hit = nearestCache[ck]
+    if hit and GetTime() - hit.t < 15 then return hit.v end
+    local best, bestSecs, noSpot
+    for _, t in ipairs(rk[6]) do
+        if TrainerUsable(t, fac) then
+            local dest = NPCDest(t[1], t[2])
+            -- (no coordinates: a cookbook seller or a quest giver we only know the zone of; the last resort)
+            if not dest and not noSpot then
+                noSpot = { id = t[1], name = t[2], note = t[7], zones = t[3], zone = t[3] and t[3][1] and self:ZoneName(t[3][1]) or nil }
+            end
+            if dest then
+                local ok, legs, total = pcall(self.PlanTravel, self, dest)
+                local secs = (ok and legs and total) or nil
+                if secs and (not best or secs < bestSecs) then
+                    best, bestSecs = { id = t[1], name = t[2], note = t[7], zone = dest.zone, dest = dest }, secs
+                end
+            end
+        end
+    end
+    if best then
+        best.seconds = bestSecs
+    else
+        local t = self:TrainerFor(profName, rk[2], self:StartZone())
+        if t then
+            local dest = NPCDest(t.id, t.name)
+            best = { id = t.id, name = t.name, zone = dest and dest.zone, dest = dest }
+            for _, e in ipairs(rk[6]) do if e[1] == t.id then best.note = e[7] end end
+        end
+    end
+    best = best or noSpot
+    nearestCache[ck] = { t = GetTime(), v = best }
+    return best
+end
+
+-- a banner task for a trainer step ({ rank, rankName, prof, minLevel, cost }): "Train Artisan Leatherworking", with the nearest trainer of
+-- that rank as where the arrow leads
+function FG:TrainTask(tr)
+    local t = self:NearestTrainer(tr.prof, tr.rank)
+    local lvl = UnitLevel and UnitLevel("player")
+    lvl = FG.Plain(lvl)
+    local detail
+    if t then
+        detail = ("Nearest: %s%s - %s"):format(t.name, t.zone and (" in " .. t.zone) or "", self.FormatMoney(tr.cost or 0))
+        if t.note then detail = detail .. "  (" .. t.note .. ")" end
+    else
+        detail = "No trainer with a known position for your faction"
+    end
+    if lvl and tr.minLevel and lvl < tr.minLevel then detail = ("Needs level %d  -  "):format(tr.minLevel) .. detail end
+    local text = tr.learn and ("Learn " .. tr.prof) or ("Train " .. tr.rankName .. " " .. tr.prof)
+    return { key = "train:" .. tr.prof .. ":" .. tr.rank, kind = "learn", title = tr.learn and "Learn the profession" or "Train",
+             text = text, detail = detail, dest = t and t.dest or nil,
+             go = (t and not t.dest) and function() FG:NavToTrainer(tr.prof, tr.rank) end or nil, goLabel = "Map" }
+end
+
+-- "Navigate to closest trainer": a waypoint on the map and the arrow to the nearest trainer of that rank
+function FG:NavToTrainer(profName, rankIndex)
+    local t = self:NearestTrainer(profName, rankIndex)
+    if not t then
+        self:Print(("No %s trainer with a known position for your faction."):format(profName))
+        return false
+    end
+    local rankName = FG.RANK_NAMES and FG.RANK_NAMES[rankIndex] or ""
+    if t.note then self:Print(("%s %s: %s"):format(rankName, profName, t.note)) end
+    if t.dest and self:ShowNPC(t.id, t.name) then return true end
+    -- no coordinates: the zone on the map at least
+    if t.zones and #t.zones > 0 and self.ShowZonesOnMap then
+        self:ShowZonesOnMap(t.zones, t.name)
+        self:Print(("%s is in %s (no exact position known)."):format(t.name, t.zone or "?"))
+        return true
+    end
+    self:Print(("No position known for %s."):format(t.name))
+    return false
 end
 
 ---------------------------------------------------------------------------
@@ -114,11 +209,10 @@ function FG:GatherRouteTasks(r)
         if not st.gap then first = st break end
     end
     if not rank then
-        local t = self:TrainerFor(k.name, 1, self:StartZone())
-        local dest = t and NPCDest(t.id, t.name)
-        Add({ key = "learn:" .. r.prof, kind = "learn", title = "Learn the profession", text = "Learn " .. k.name,
-              detail = t and ("From %s%s - %s"):format(t.name, dest and dest.zone and (" in " .. dest.zone) or "", self.FormatMoney(10)) or "From your profession trainer",
-              dest = dest })
+        local rk = D.training and D.training[k.name] and D.training[k.name][1]
+        local tt = self:TrainTask({ learn = true, rank = 1, rankName = "Apprentice", prof = k.name, cost = rk and rk[4] or 10, minLevel = rk and rk[3] })
+        tt.key = "learn:" .. r.prof
+        Add(tt)
     end
     local toolId = GATHER_TOOLS[r.prof]
     if toolId and ItemCount(toolId) == 0 then
@@ -130,11 +224,10 @@ function FG:GatherRouteTasks(r)
               end, goLabel = "Buy" })
     end
     if first and first.train then
-        local t = first.trainer
-        local dest = t and NPCDest(t.id, t.name)
-        Add({ key = "train:" .. first.rank, kind = "learn", title = "Train", text = "Train " .. first.rankName .. " " .. k.name,
-              detail = t and ("From %s%s - %s"):format(t.name, dest and dest.zone and (" in " .. dest.zone) or "", self.FormatMoney(first.cost)) or "From your profession trainer",
-              dest = dest })
+        if first.learn then return tasks, r, rank or 0, plan end             -- (learning it is the task above)
+        local tt = self:TrainTask({ rank = first.rank, rankName = first.rankName, prof = k.name, cost = first.cost, minLevel = first.minLevel })
+        tt.key = "train:" .. first.rank
+        Add(tt)
     elseif first and first.node then
         local n = first.node
         -- a loop of hot spots (Data_Spawns.lua): walk to one, gather around it, then on to the next, and round again
@@ -213,7 +306,8 @@ function FG:RouteTasks()
     local rank = self:LevelProfessionRank(r.prof)
     if not rank then return nil, r end
     if rank >= r.to then return {}, r, rank end
-    local plan = self:LevelPlan(r.prof, rank, r.to, { vendor = r.vendor, drops = r.drops, ah = r.ah })
+    -- the cached plan (Leveling.lua): made again only when the prices, the bags or the skill change, so a refresh is cheap
+    local plan = self:LevelPlanCached(r.prof, rank, r.to, { vendor = r.vendor, drops = r.drops, ah = r.ah })
     local step
     for _, st in ipairs(plan.steps) do
         if not st.gap then step = st break end
@@ -231,6 +325,17 @@ function FG:RouteTasks()
             tasks[#tasks + 1] = t
         end
     end
+    -- the next rank: offered from 10 points before its cap (and from the skill it needs), and the first thing to do at the cap, where
+    -- the skill stops until it is trained
+    for _, tr in ipairs(plan.trains or {}) do
+        if not tr.learn then
+            if rank >= tr.minSkill and rank >= tr.at - 10 then
+                local tt = self:TrainTask(tr)
+                if tt then Add(tt) end
+            end
+            break
+        end
+    end
     for _, t in ipairs(step.tools or {}) do
         local name = (t.id and self:ItemName(t.id)) or t.name or "a tool"
         Add({ key = "tool:" .. (t.id or name), kind = "tool", title = "Get a tool", text = "Get " .. name, icon = t.id and self:ItemIcon(t.id) or nil,
@@ -239,7 +344,8 @@ function FG:RouteTasks()
                 if FG.ahOpen then FG:PurchaseItem(t.id, 1) else FG:Print("Open the Auction House to buy " .. name .. ".") end
             end or nil, goLabel = "Buy" })
     end
-    if (step.fee or 0) > 0 then
+    -- a recipe you do not know: learned before you craft it, whatever teaches it (a trainer, a vendor's pattern, a pattern that drops)
+    if step.needLearn then
         local prof = ProfName(r.prof)
         local trainer = rec.src == 1 and self:TrainerFor(prof, rec.L) or nil
         if trainer then
@@ -247,9 +353,37 @@ function FG:RouteTasks()
             Add({ key = "learn:" .. rec.sid, kind = "learn", title = "Learn a recipe", text = "Learn " .. rec.name,
                 detail = ("From %s%s - %s"):format(trainer.name, dest and dest.zone and (" in " .. dest.zone) or "", self.FormatMoney(step.fee)),
                 dest = dest })
-        else
+        elseif rec.src == 1 then
             Add({ key = "learn:" .. rec.sid, kind = "learn", title = "Learn a recipe", text = "Learn " .. rec.name,
-                detail = rec.src == 2 and "Buy the pattern from a vendor (see the Recipes tab)" or "Learn it from your profession trainer" })
+                detail = "Learn it from your profession trainer" })
+        else
+            -- a pattern: where it can be had (the Auction House only when it does not bind on pickup), and a Buy button for that
+            local pat = self:LevelPattern(rec)
+            local pname = pat and pat.name or ("the pattern of " .. rec.name)
+            local av = self:PatternAvail(pat)
+            local ways = {}
+            if av.auction then ways[#ways + 1] = "Auction" .. (pat.price and (" (about " .. self.FormatMoney(pat.price) .. ")") or "") end
+            if av.vendor then ways[#ways + 1] = "Vendor" end
+            if av.quest then ways[#ways + 1] = "Quest" end
+            if av.drop then ways[#ways + 1] = "Drop" end
+            -- a quest-only pattern: the step navigates to the next quest of its chain
+            local quest = (not av.auction) and av.quest and self:RecipeQuest(pat) or nil
+            local nextQ = quest and self:QuestNext(quest.id)
+            if nextQ then
+                local sp = self:QuestSpots(nextQ)[1]
+                local who = nextQ.starter and nextQ.starter[3]
+                local first = nextQ.id ~= quest.id and "First: " or ""
+                Add({ key = "learn:" .. rec.sid, kind = "learn", title = "Learn a recipe", text = "Learn " .. rec.name,
+                    detail = ("%sQuest %s (level %d)%s%s"):format(first, nextQ.name, nextQ.level or 0,
+                        who and (" - " .. who) or "", sp and sp.zone and (" in " .. sp.zone) or ""),
+                    dest = sp and { map = sp.mapID, x = sp.x, y = sp.y, name = who or nextQ.name, zone = sp.zone } or nil })
+            else
+                Add({ key = "learn:" .. rec.sid, kind = "learn", title = "Learn a recipe", text = "Learn " .. rec.name,
+                    detail = #ways > 0 and ("Available from " .. table.concat(ways, ", ")) or "Where to get it is not known",
+                    go = (av.auction and pat and pat.item) and function()
+                        if FG.ahOpen then FG:PurchaseItem(pat.item, 1) else FG:Print(("Open the Auction House to buy %s."):format(pname)) end
+                    end or nil, goLabel = (av.auction and pat and pat.item) and "Buy" or nil })
+            end
         end
     end
     -- one task per material, so it is a plain list to work through: "Buy 196 Thick Leather", then "Buy 56 Silken Thread"
@@ -456,6 +590,13 @@ local function Build()
                     elseif st.node then
                         GameTooltip:AddLine(("   %d-%d  %s  ~%d"):format(st.s0, st.s1, st.node.name, st.count or 0), 0.8, 0.8, 0.8)
                     elseif st.rec then
+                        -- crafting routes: a rank to train on the way comes in where its cap falls
+                        for _, tr in ipairs(current.plan.trains or {}) do
+                            if not tr.learn and tr.at > st.s0 - 1 and tr.at < st.s1 and shown < 4 then
+                                GameTooltip:AddLine(("   %d  Train %s"):format(tr.at, tr.rankName), 0.75, 0.6, 1)
+                                shown = shown + 1
+                            end
+                        end
                         GameTooltip:AddLine(("   %d-%d  %s  x%d"):format(st.s0, st.s1, st.rec.name, st.crafts), 0.8, 0.8, 0.8)
                     end
                 end
@@ -748,8 +889,9 @@ function FG:NavUpdate()
         local pmap = C_Map.GetBestMapForUnit("player")
         local ppos = pmap and C_Map.GetPlayerMapPosition(pmap, "player")
         if ppos then
-            local px, py = ppos:GetXY()
-            local pc, pex, psy = self:NavPoint(pmap, px, py)
+            local px, py = FG.Plain(ppos:GetXY())
+            local pc, pex, psy
+            if px and py then pc, pex, psy = self:NavPoint(pmap, px, py) end
             if pc == leg.target.cont then east, south = leg.target.ex - pex, leg.target.sy - psy end
         end
     end
@@ -796,12 +938,9 @@ function FG:NavUpdate()
     local nextLeg = nav.legs and nav.legs[2]
     n.then_:SetText(nextLeg and ("|cff8a8a8aThen: " .. nextLeg.text .. "|r") or "")
     -- the arrow, and the game's waypoint on the start of this leg
-    local facing = GetPlayerFacing and GetPlayerFacing()
+    local facing = GetPlayerFacing and FG.Plain(GetPlayerFacing())
     local ae, as = east, south
-    if east and leg.kind == "walk" and leg.target.kind == "dest" and yards and yards > 40 then
-        local we, ws = self:NavWaypoint(dest)           -- round the mountains, along the roads
-        if we then ae, as = we, ws end
-    end
+    -- (the arrow points straight at the start of the leg: the player finds the way round the ground)
     if east and (not yards or yards >= 10) then
         nav.ae, nav.as = ae, as
         n.arrow:SetVertexColor(FG.ARROW_COLOR[1], FG.ARROW_COLOR[2], FG.ARROW_COLOR[3])

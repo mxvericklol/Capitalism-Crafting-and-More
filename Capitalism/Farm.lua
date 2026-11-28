@@ -1,13 +1,15 @@
--- Capitalism!: farming routes and gold per hour (Mining, Herbalism, Skinning).
--- For every zone it builds loops over the exact spawn points of the nodes (or beasts) worth gathering (Data_Farm.lua), and estimates how
--- much gold an hour each loop makes:
+-- Capitalism!: farming routes and gold per hour (Mining, Herbalism, Skinning), from the exact spawn points of the nodes and beasts (Data_Farm.lua).
+-- Two kinds of route:
+--   Mining, Herbalism: one long PASS through the zone that picks up every node worth the walk, from one end to the other. Ore and herbs come
+--                      back slowly, so a zone is cleared once and then you move on (another zone, another route). Every node is up when
+--                      you get there; the gold per hour is what the pass brings divided by how long it takes.
+--   Skinning:          a LOOP round a compact area of 15 or more beasts, walked again and again: beasts come back fast. A lap shorter than
+--                      the respawn time finds only part of them back, so the estimate keeps the lap time and the value together.
 --   value of a stop  = what the things it gives sell for (your Auction House prices, after the cut; the vendor price when a price is not
 --                      a market price)
---   time of a lap    = the walk (or ride) round the loop plus the time spent at each stop (cast and loot, or kill and skin)
---   respawn          = a lap shorter than the respawn time finds only part of its nodes back, so the stops give less: the estimate
---                      keeps the lap time and the value together (a bigger loop is worth it when a small one comes back empty)
--- The estimates are starting values. The route runner (FarmRun.lua) measures the real thing (time per stop, kill time, respawn) and
--- they replace the guesses.
+--   time             = the walk (or ride) between the stops over the ground (Terrain.lua: the way round mountains and walls), plus the
+--                      time spent at each stop (cast and loot, or kill and skin)
+-- The estimates are starting values. The route runner (FarmRun.lua) measures the real thing, and your runs correct the estimates.
 local ADDON, FG = ...
 local D = FG.Data
 
@@ -29,23 +31,24 @@ Farm.PULL_TIME = 2                                                      -- walki
 -- Nobody farms with perfect efficiency: a mob that joins in, a player of the other faction, a pause to check the bags, a missed node, a wrong
 -- turn. Every walk and every gather takes this many times as long as the clean numbers say (the value of a lap is not changed).
 Farm.DOWNTIME = 2
-Farm.DETOUR = 1.1                                                       -- paths are not straight lines (the ground cost of the map is in the distances too)
-Farm.RUN = 7
+Farm.DETOUR = 1.1                                                       -- trees, rocks and the odd wrong turn: the ground itself (slopes, walls) is in the distances
+Farm.RUN = FG.WALK_SPEED or 7                                          -- (set to the character's own run speed when routes are made: FG:RunSpeed)
 Farm.STOP_RADIUS = 25
+-- Skinning areas: a loop round a part of the zone with at least this many beasts (fewer only when a zone has no bigger group: "small area")
+Farm.MIN_MOBS, Farm.MIN_MOBS_FALLBACK = 15, 10
+Farm.AREA_RADII = { 150, 250, 400 }                                     -- yards: the sizes of area that are tried round each centre
+Farm.AREA_SEEDS = 12                                                    -- centres tried per zone (the densest groups, apart from each other)
+Farm.AREA_REFINE = 3                                                    -- of the areas tried, this many best are planned in full
+Farm.LOOP_KINDS = { skinning = true }                                   -- the professions whose routes are loops (the others are one pass)
 -- A zone with one way through it (Mount Hyjal) is a sweep, not a loop: it starts at a flight master at the bottom, works up through the zone and
 -- ends at the flight master at the top, and the way back is the flight. start / finish are flight masters of the zone (percent of its map).
 Farm.SWEEP = {
     [616] = { start = { name = "Bluebell", px = 55.0, py = 82.8 }, finish = { name = "Fayran Elthas", px = 68.6, py = 44.0 } },
 }
-Farm.REACH_MAX_OPEN = 260                                                -- the same for a zone with more ground to walk on: only spots deep inside a mountain or behind a cliff go
-Farm.REACH_MAX = 130                                                     -- how hard a spot may be to reach from the walkable ground (cost units: about 6 cells of slope)
-Farm.FLIGHT_SPEED, Farm.FLIGHT_LOAD = 32, 12                             -- yards a second on a taxi, and the seconds to board and land
--- Routes cover a zone: every spot of every kind you can gather is a stop, and only the ones far from the way that earn little for the trip
--- are left out. A route is one long way through the zone, not a short loop over its richest corner.
-Farm.WHOLE_ZONE = true
+-- Gathering routes cover a zone: every spot of every kind you can gather is a stop, and only the ones far from the way that earn little for the
+-- trip are left out. A route is one long way through the zone, not a short loop over its richest corner.
 Farm.KEEP_RATIO = 0.3                                                    -- a stop is dropped only if it earns less than this part of what the route earns a second, trip included
 Farm.MAX_STOPS = 240                                                     -- the most stops a zone's route plans over (the richest ones when there are more)
-Farm.MAX_LAP_YARDS = 7000                                               -- a loop longer than this loses pay in the choice of route
 -- rare nodes: the data lists every place the node can be, but only a few of them have one at a time
 Farm.RARE = { ["Black Lotus"] = { active = 0.12, respawn = 2700 }, ["Hakkari Thorium Vein"] = { active = 0.3, respawn = 1800 },
               -- Mount Hyjal: Demonsage and Marefoil share their spawn points with Mountain Silversage, and players report very low spawn rates
@@ -66,6 +69,37 @@ local function Interp(tbl, x)
     return tbl[#tbl][2]
 end
 
+---------------------------------------------------------------------------
+-- Elites and dungeons (Data_Elites.lua). Elite beasts are slow and dangerous: they have about 1.7 times the health of a normal beast
+-- of their level (the real health where Wowhead gives it), they hit hard enough that a solo player rests after most fights, and a
+-- fight can go wrong. Their routes are labelled [ELITE] (a hunt: a loop over where they stand and walk) or [DUNGEON] (a clear of an
+-- instance, run again and again), and they are never mixed into the normal routes.
+---------------------------------------------------------------------------
+Farm.ELITE_HP = 1.7                -- health of an elite against a normal beast of its level, when the real health is not known
+Farm.HUNT_RADIUS = 150            -- yards: an elite is big and seen from afar, so a hunt's stops gather the places within this of each other
+Farm.ELITE_RESPAWN = 420           -- seconds: an open-world elite comes back more slowly than a normal beast (an estimate)
+Farm.ELITE_REST = 0.6              -- after an elite fight: eating and bandaging, as a part of the fight's time (none when you out-level it by 10)
+Farm.DEATH_SECONDS = { elite = 150, dungeon = 300 }        -- a death: the run back and the time to get going again (a wipe inside a dungeon)
+Farm.DUNGEON_WALK = 12             -- seconds of walking inside a dungeon for every beast of the clear
+Farm.DUNGEON_RESET = 90            -- out of the instance, reset it, back in
+Farm.DUNGEON_MIN_RUN = 720         -- the game allows 5 instances an hour: a run takes at least 12 minutes of the hour
+-- raids and battlegrounds have no runs (their data is left out); the dungeons are the rest of D.instances
+
+-- the chance that fighting an elite of this level kills you (solo): about 1 in 30 at your own level, far more above it, almost
+-- nothing once you out-level it by 5
+function Farm.DeathChance(mobLevel, playerLevel)
+    local d = (mobLevel or 0) - (playerLevel or 60)
+    return math.min(0.6, math.max(0.002, 0.03 + 0.04 * d))
+end
+
+-- the time one elite takes: the fight, the skin, the pull, the rest after it and the expected cost of dying
+function Farm.EliteWork(mobLevel, playerLevel, hp, inDungeon)
+    local kill = Farm.KillSeconds(mobLevel, playerLevel, (hp and hp > 0) and hp or Interp(MOB_HP, mobLevel) * Farm.ELITE_HP)
+    local rest = Farm.ELITE_REST * kill * math.max(0, math.min(1, ((mobLevel or 0) - (playerLevel or 60) + 10) / 10))
+    local death = Farm.DeathChance(mobLevel, playerLevel) * Farm.DEATH_SECONDS[inDungeon and "dungeon" or "elite"]
+    return kill + rest + death, kill
+end
+
 local function Settings()
     FG.db.farm = FG.db.farm or {}
     return FG.db.farm
@@ -79,8 +113,10 @@ function Farm.KillSeconds(mobLevel, playerLevel, hp)
     return (hp and hp > 0 and hp or Interp(MOB_HP, mobLevel)) / math.max(dps, 1)
 end
 
--- the speed of a mount by player level (Classic): none, then 60 percent at 40, 100 percent at 60
-function Farm.MountSpeed(playerLevel)
+-- the speed of a mount (yards a second), or nil on foot: the character's own (measured, or its level's when it has a mount; Navigation.lua).
+-- assume = true: as if it had a mount (the Gather page's "Mounted", to plan for one)
+function Farm.MountSpeed(playerLevel, assume)
+    if FG.MountSpeedFor then return FG:MountSpeedFor(playerLevel, assume) end
     if playerLevel >= 60 then return 14 end
     if playerLevel >= 40 then return 11.2 end
     return nil
@@ -128,14 +164,17 @@ Farm.SellValue = SellValue
 ---------------------------------------------------------------------------
 local cache = {}
 
--- The routes depend on the prices (a new scan or another price source), your measured kill speed, your finished runs (they correct the
--- estimates) and the model itself (Farm.MODEL: raised whenever the way routes are worked out changes). Not on your bags: opening the window
--- does not make the routes come out again.
-Farm.MODEL = 27
+-- The routes depend on the prices (a new scan or another price source), your measured kill speed and mount speed, and the model itself
+-- (Farm.MODEL: raised whenever the way routes are worked out changes). Not on your bags, and not on your finished runs: what the runs teach is
+-- applied to the routes as they are handed out (Farm.Calibrate), without working them out again.
+Farm.MODEL = 36
 local function Stamp()
     local fs = FG.db.farm or {}
     local db = FG.db
-    return tostring(db.scanTime or 0) .. "|" .. tostring(db.source or "") .. "|" .. (fs.dpsMul or 1) .. "|" .. Farm.MODEL .. "|" .. #(db.farmRuns or {})
+    local ms = FG.MountSpeedFor and FG:MountSpeedFor() or 0
+    local rs = FG.RunSpeed and FG:RunSpeed() or 7
+    return tostring(db.scanTime or 0) .. "|" .. tostring(db.source or "") .. "|" .. (fs.dpsMul or 1) .. "|" .. Farm.MODEL .. "|" .. math.floor((ms or 0) * 2 + 0.5)
+        .. "|" .. math.floor(rs * 2 + 0.5) .. "|" .. math.floor(Farm.CorridorYards() / 5 + 0.5)
 end
 
 -- copper one item is worth: the Auction House (after the cut), or the vendor when it is not sold there (gray items)
@@ -213,10 +252,42 @@ Farm.QUEST_ONLY = {
     ["Coyote Prowler"] = { [16591] = true },           -- Riverglades: only spawns during an escort quest
 }
 
+-- what a beast gives (Data_Skinning row m): its loot parts, the value of a kill and the part of it from chance drops
+local function MobValue(m)
+    local parts, chance, value = {}, 0, 0
+    local loot = D.mobLoot and D.mobLoot[m[1]]
+    if loot then
+        -- everything the beast drops, with its chance and stack (item pages of the beast): skins, meat, gems, cloth, gray items
+        for i = 1, #loot, 3 do
+            local id, rate, stack = loot[i], loot[i + 1], loot[i + 2]
+            local unit = ItemValue(id)
+            local v = rate * stack * unit
+            value = value + v
+            if rate < 0.5 then chance = chance + v end
+            parts[#parts + 1] = { id = id, rate = rate * stack, unit = unit }
+        end
+        table.sort(parts, function(x, y) return x.rate * x.unit > y.rate * y.unit end)
+    else
+        local ev = FG:EvalMob(m)
+        value = ev.ev
+        for _, d in ipairs(ev.drops) do
+            parts[#parts + 1] = { id = d.id, rate = d.rate * (d.stack or 1), unit = d.price * (1 - FG.AH_CUT) }
+            if d.rate < 0.5 then chance = chance + d.value end
+        end
+    end
+    return parts, chance, value
+end
+
 local function MobTargets(kind)
     local list = {}
-    local function Add(name, minL, maxL, value, parts, sample, chance)
+    local dungeon = {}            -- the beasts of the dungeons, by name: what one kill gives (Data_Elites.lua says how many a clear has)
+    local added = {}
+    local function Add(name, minL, maxL, value, parts, sample, chance, elite)
+        if added[name] then return end                     -- (a beast listed twice in the data)
+        added[name] = true
         local pts = D.farmMobs and D.farmMobs[name]
+        local e = elite and D.eliteMobs and D.eliteMobs[name]
+        if elite then pts = e and e[2] end
         if not pts then return end
         local skip = Farm.QUEST_ONLY[name]
         if skip then
@@ -229,38 +300,35 @@ local function MobTargets(kind)
         end
         local info = D.mobInfo and D.mobInfo[name]
         local lvl = (info and info[1] > 0) and info[1] or math.floor((minL + maxL) / 2 + 0.5)
-        list[#list + 1] = { kind = kind, name = name, req = FG.SkinSkillFor(lvl), level = lvl, levels = minL == maxL and tostring(minL) or (minL .. "-" .. maxL),
-                            value = value, chance = chance or 0, parts = parts, respawn = Farm.RESPAWN.skinning, points = pts, mob = true, sample = sample,
-                            hp = info and info[2] > 0 and info[2] or nil,
-                            icon = parts[1] and parts[1].id }
+        local hp = info and info[2] > 0 and info[2] or nil
+        if elite and e[1] > 0 then hp = e[1] end
+        local t = { kind = kind, name = name, req = FG.SkinSkillFor(lvl), level = lvl, levels = minL == maxL and tostring(minL) or (minL .. "-" .. maxL),
+                    value = value, chance = chance or 0, parts = parts, respawn = Farm.RESPAWN.skinning, points = pts, mob = true, sample = sample,
+                    hp = hp, icon = parts[1] and parts[1].id }
+        if elite then
+            -- an elite: only some of the places in the data (spawns and the paths it walks) have one at a time
+            t.elite, t.respawn, t.activeByZone = true, Farm.ELITE_RESPAWN, {}
+            for z, zp in pairs(pts) do
+                t.activeByZone[z] = math.min(1, ((e[3] and e[3][z]) or 1) / math.max(#zp, 1))
+            end
+        end
+        list[#list + 1] = t
     end
     for _, m in ipairs(D.mobs or {}) do
         local name, minL, maxL, zones, class, sample = m[1], m[2], m[3], m[4], m[5], m[6]
-        local dungeon = false
-        for _, z in ipairs(zones) do if D.instances and D.instances[z] then dungeon = true end end
-        if class == 0 and not dungeon and sample >= 30 and not (list[name]) then
-            local parts, chance, value = {}, 0, 0
-            local loot = D.mobLoot and D.mobLoot[name]
-            if loot then
-                -- everything the beast drops, with its chance and stack (item pages of the beast): skins, meat, gems, cloth, gray items
-                for i = 1, #loot, 3 do
-                    local id, rate, stack = loot[i], loot[i + 1], loot[i + 2]
-                    local unit = ItemValue(id)
-                    local v = rate * stack * unit
-                    value = value + v
-                    if rate < 0.5 then chance = chance + v end
-                    parts[#parts + 1] = { id = id, rate = rate * stack, unit = unit }
+        local inDungeon = false
+        for _, z in ipairs(zones) do if D.instances and D.instances[z] then inDungeon = true end end
+        if sample >= 30 and (class == 0 or class == 1) then
+            local parts, chance, value = MobValue(m)
+            if #parts > 0 then
+                if inDungeon and not dungeon[name] then
+                    local lvl = math.floor((minL + maxL) / 2 + 0.5)
+                    dungeon[name] = { name = name, level = lvl, levels = minL == maxL and tostring(minL) or (minL .. "-" .. maxL), req = FG.SkinSkillFor(lvl),
+                                      value = value, chance = chance, parts = parts, icon = parts[1] and parts[1].id, elite = class == 1 }
                 end
-                table.sort(parts, function(x, y) return x.rate * x.unit > y.rate * y.unit end)
-            else
-                local ev = FG:EvalMob(m)
-                value = ev.ev
-                for _, d in ipairs(ev.drops) do
-                    parts[#parts + 1] = { id = d.id, rate = d.rate * (d.stack or 1), unit = d.price * (1 - FG.AH_CUT) }
-                    if d.rate < 0.5 then chance = chance + d.value end
-                end
+                if class == 0 and not inDungeon then Add(name, minL, maxL, value, parts, sample, chance)
+                elseif class == 1 and D.eliteMobs and D.eliteMobs[name] then Add(name, minL, maxL, value, parts, sample, chance, true) end
             end
-            if #parts > 0 then Add(name, minL, maxL, value, parts, sample, chance) end
         end
     end
     local have = {}
@@ -272,16 +340,23 @@ local function MobTargets(kind)
             Add(name, minL, maxL, 0.5 * unit, { { id = 2318, rate = 0.5, unit = unit } }, sample)
         end
     end
-    return list
+    return list, dungeon
 end
 
 function Farm.Targets(kind)
     local stamp = Stamp()
     local c = cache[kind]
-    if c and c.stamp == stamp then return c.list end
-    local list = (kind == "skinning") and MobTargets(kind) or GatherTargets(kind)
-    cache[kind] = { stamp = stamp, list = list }
-    return list
+    if c and c.stamp == stamp then return c.list, c.dungeon end
+    local list, dungeon
+    if kind == "skinning" then list, dungeon = MobTargets(kind) else list = GatherTargets(kind) end
+    cache[kind] = { stamp = stamp, list = list, dungeon = dungeon or {} }
+    return list, cache[kind].dungeon
+end
+
+-- the beasts of the dungeons, by name (what a kill gives): the clears of Data_Elites.lua are made of them
+function Farm.DungeonTargets(kind)
+    local _, dungeon = Farm.Targets(kind)
+    return dungeon or {}
 end
 
 ---------------------------------------------------------------------------
@@ -343,8 +418,15 @@ end
 -- True walking distances. A zone whose ground the add-on knows (a prior) has them for the pairs of stops whose straight line crosses ridges or cliffs
 -- (the line would go through them; the way goes round): from such a stop the cheapest way over the ground to every spawn point of the zone, as how many
 -- times longer than the straight line it is, worked out once and kept. A zone with one way through it (Farm.SWEEP) has them for every stop.
-Farm.BLOCK_M = 2.5                         -- a straight line whose average ground cost is above this crosses hard ground
-Farm.ROW_BUDGET_MS = 1800                  -- the time a zone may spend on them in a session (after it, the straight line's cost is used)
+-- A leg is the straight distance times how much slower than open ground its ground is (Terrain.LineMult: 1 or more, never less: a road or a
+-- walked path is not shorter than the straight line). A line that crosses hard ground (a heavy slope, a wall, another zone) is not walked
+-- straight: for those the real way over the ground is searched (a Dijkstra from the stop to every spawn point of the zone, kept).
+Farm.BLOCK_M = 1.25                        -- a straight line whose average time factor is above this crosses hard ground
+Farm.ROW_BUDGET_MS = 1500                  -- the time one zone may spend on those searches in a route build (after it, the straight line's factor is used)
+Farm.ROW_BUDGET_MAIN_MS = 120              -- the same outside a build (a route made again to be shown or run): the game must not stall
+local rowBudget = 0                        -- ms of searches left for the work running now (set by the callers)
+local yieldedMs = 0                        -- ms given back to the game so far (the budgets count only the time spent working)
+local function Now() return debugprofilestop and debugprofilestop() or 0 end
 
 local function Universe(f)
     if f.universe then return f.universe end
@@ -363,10 +445,10 @@ local function Row(f, s)
     f.exact = f.exact or {}
     local row = f.exact[s.pk]
     if row then return row end
-    local t0 = debugprofilestop and debugprofilestop() or 0
+    local t0, y0 = Now(), yieldedMs
     row = FG.Terrain.RatiosFrom(f, s.px / 100, s.py / 100, Universe(f))
     f.exact[s.pk] = row
-    f.rowMs = (f.rowMs or 0) + ((debugprofilestop and debugprofilestop() or 0) - t0)
+    rowBudget = rowBudget - ((Now() - t0) - (yieldedMs - y0))
     return row
 end
 
@@ -389,7 +471,7 @@ local function Dist(a, b)
     local m = f.pairs[key]
     if not m then
         m = FG.Terrain.LineMult(f, a.px / 100, a.py / 100, b.px / 100, b.py / 100)
-        if m > Farm.BLOCK_M and f.prior and a.pk and b.pk and (f.rowMs or 0) < Farm.ROW_BUDGET_MS then
+        if m > Farm.BLOCK_M and f.prior and a.pk and b.pk and rowBudget > 0 then
             local row = Row(f, a)
             if Farm.Yielder then Farm.Yielder() end
             m = row[b.pk] or m
@@ -413,18 +495,18 @@ local function SweepEnds(zone, zy)
     end
     local a, b = Make(cfg.start, "start"), Make(cfg.finish, "finish")
     local yards = math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
-    a.backSeconds = yards / Farm.FLIGHT_SPEED + Farm.FLIGHT_LOAD
+    a.backSeconds = FG.TaxiSeconds and FG:TaxiSeconds(yards) or (yards / 30 + 20)
     b.backSeconds = a.backSeconds
     return a, b
 end
 
 -- stops: the spawn points of the chosen targets in one zone, points closer than STOP_RADIUS are one stop
-local function MakeStops(zone, targets)
+local function MakeStops(zone, targets, radius)
     local zy = ZoneYards(zone)
     if not zy then return nil end
     local field = FG.Terrain and FG.Terrain.Field(zone) or nil
     local stops = {}
-    local cell = Farm.STOP_RADIUS
+    local cell = radius or Farm.STOP_RADIUS
     local grid = {}
     for _, t in ipairs(targets) do
         local pts = t.points[zone]
@@ -433,7 +515,8 @@ local function MakeStops(zone, targets)
             for pi, p in ipairs(pts) do
                 local px, py = Unpack(p)
                 local share = pool and (1 / (pool[pi] or 1)) or 1
-                if t.active and t.active < share then share = t.active end
+                local active = (t.activeByZone and t.activeByZone[zone]) or t.active        -- (an elite: a few beasts over many places)
+                if active and active < share then share = active end
                 local x, y = px / 100 * zy.w, py / 100 * zy.h
                 local gx, gy = math.floor(x / cell), math.floor(y / cell)
                 local found
@@ -450,6 +533,13 @@ local function MakeStops(zone, targets)
                     if found then break end
                 end
                 if found then
+                    -- the stop sits in the middle of its spawn points (weighted), so the arrow leads to the group, not to its edge
+                    local w0 = found.n
+                    local wt = w0 + share
+                    if wt > 0 then
+                        found.x, found.y = (found.x * w0 + x * share) / wt, (found.y * w0 + y * share) / wt
+                        found.px, found.py = (found.px * w0 + px * share) / wt, (found.py * w0 + py * share) / wt
+                    end
                     found.n = found.n + share
                     found.value = found.value + t.value * share
                     found.work = found.work + t.work * share * Farm.DOWNTIME
@@ -473,15 +563,28 @@ local function MakeStops(zone, targets)
         end)
         while #stops > Farm.MAX_STOPS do stops[#stops] = nil end
     end
-    if field and field.prior and FG.Terrain.Reach then
-        -- only spots a player can get to: on the road or open ground, or a short climb from it (not deep inside a mountain, not behind a cliff)
-        local reach = FG.Terrain.Reach(field)
-        local kept = {}
-        for _, s in ipairs(stops) do
-            local r = reach[FG.Terrain.CoarseCell(s.px / 100, s.py / 100)]
-            if r and r <= (Farm.SWEEP[zone] and Farm.REACH_MAX or Farm.REACH_MAX_OPEN) then kept[#kept + 1] = s end
+    -- (every spawn point is a place somebody gathered or killed, so it is walkable ground: Terrain.lua marks it so; no spot is left out for
+    -- looking like a mountain on the map art)
+    if field and field.prior then
+        -- only the biggest piece of ground of the zone: a spot the rest cannot walk to without leaving the zone (or crossing a wall) is left out
+        if FG.Terrain.Components and #stops > 0 then
+            local comp = FG.Terrain.Components(field)
+            local sums, count = {}, 0
+            for _, s in ipairs(stops) do
+                s.comp = comp[FG.Terrain.CoarseCell(s.px / 100, s.py / 100)] or 0
+                sums[s.comp] = (sums[s.comp] or 0) + s.value
+            end
+            local best, bv
+            for c2, v in pairs(sums) do
+                count = count + 1
+                if not bv or v > bv then best, bv = c2, v end
+            end
+            if count > 1 then
+                local kept2 = {}
+                for _, s in ipairs(stops) do if s.comp == best then kept2[#kept2 + 1] = s end end
+                stops = kept2
+            end
         end
-        stops = kept
     end
     return stops, zy
 end
@@ -501,6 +604,103 @@ local function Exact(zone, list, Yield)
     end
 end
 
+-- A clock of the time spent working (not the frames given back to the game in between): a long improvement loop gives the game its turn
+-- inside a route build (Farm.Yielder) and still keeps to its time budget.
+local function WorkClock()
+    local c = { work = 0, t = Now(), y = yieldedMs }
+    function c.Spent()
+        c.work = c.work + (Now() - c.t) - (yieldedMs - c.y)
+        if Farm.Yielder then Farm.Yielder() end
+        c.t, c.y = Now(), yieldedMs
+        return c.work
+    end
+    return c
+end
+
+-- 2-opt over a ring of stops, within a time budget (work time: the frames given to the game do not count)
+local function TwoOpt(order, sweep)
+    local n = #order
+    local clock = WorkClock()
+    local budget = sweep and 120 or (n > 60 and 80 or 25)
+    local improved = true
+    local passes = 0
+    while improved and passes < (sweep and 40 or 12) do
+        improved = false
+        passes = passes + 1
+        for i = 1, n - 2 do
+            if clock.Spent() > budget then improved = false break end
+            local a, b = order[i], order[i + 1]
+            for j = i + 2, n do
+                local c, e = order[j], order[j % n + 1]
+                if a ~= e and not (sweep and j == n) then               -- (the flight back is not an edge to move)
+                    local delta = Dist(a, c) + Dist(b, e) - Dist(a, b) - Dist(c, e)
+                    if delta < -1e-6 then
+                        local lo, hi = i + 1, j
+                        while lo < hi do order[lo], order[hi] = order[hi], order[lo]; lo = lo + 1; hi = hi - 1 end
+                        improved = true
+                        a, b = order[i], order[i + 1]
+                    end
+                end
+            end
+        end
+        if clock.Spent() > budget then break end
+    end
+    return order
+end
+
+local function RingLength(order)
+    local n, total = #order, 0
+    for i = 1, n do total = total + Dist(order[i], order[i % n + 1]) end
+    return total
+end
+
+-- The tree start: the shortest set of links that joins every stop (a minimum spanning tree, by straight distance), walked depth first with
+-- the nearest branch first. A zone with valleys and dead ends comes out as one branch after the other, where the nearest-neighbour start
+-- leaves a valley half done and comes back for the rest.
+local function TreeOrder(stops)
+    local n = #stops
+    local root = 1
+    for i = 2, n do if stops[i].x < stops[root].x then root = i end end
+    local inTree, best, parent = { [root] = true }, {}, {}
+    local children = {}
+    for i = 1, n do children[i] = {} end
+    for i = 1, n do
+        if i ~= root then best[i] = (stops[i].x - stops[root].x) ^ 2 + (stops[i].y - stops[root].y) ^ 2; parent[i] = root end
+    end
+    for _ = 2, n do
+        if Farm.Yielder then Farm.Yielder() end                    -- (inside a build: the game gets its turn)
+        local pick, pd
+        for i = 1, n do
+            if not inTree[i] and (not pd or best[i] < pd) then pick, pd = i, best[i] end
+        end
+        if not pick then break end
+        inTree[pick] = true
+        local list = children[parent[pick]]
+        list[#list + 1] = pick
+        local ps = stops[pick]
+        for i = 1, n do
+            if not inTree[i] then
+                local d = (stops[i].x - ps.x) ^ 2 + (stops[i].y - ps.y) ^ 2
+                if d < best[i] then best[i], parent[i] = d, pick end
+            end
+        end
+    end
+    local order = {}
+    local function Walk(i)
+        order[#order + 1] = stops[i]
+        local here = stops[i]
+        table.sort(children[i], function(x, y)
+            local dx = (stops[x].x - here.x) ^ 2 + (stops[x].y - here.y) ^ 2
+            local dy = (stops[y].x - here.x) ^ 2 + (stops[y].y - here.y) ^ 2
+            if dx ~= dy then return dx < dy end
+            return x < y
+        end)
+        for _, c in ipairs(children[i]) do Walk(c) end
+    end
+    Walk(root)
+    return order
+end
+
 local function Tour(stops, sweep)
     local n = #stops
     if n <= 2 then return stops end
@@ -518,6 +718,7 @@ local function Tour(stops, sweep)
     for _ = 1, (last and n - 1 or n) do
         order[#order + 1] = stops[cur]
         used[cur] = true
+        if Farm.Yielder then Farm.Yielder() end
         local best, bd
         local c = stops[cur]
         for i = 1, n do
@@ -531,31 +732,15 @@ local function Tour(stops, sweep)
         cur = best
     end
     if last then order[#order + 1] = stops[last] end
-    local start = debugprofilestop and debugprofilestop() or 0
-    local budget = sweep and 120 or (n > 60 and 80 or 25)
-    local improved = true
-    local passes = 0
-    while improved and passes < (sweep and 40 or 12) do
-        improved = false
-        passes = passes + 1
-        for i = 1, n - 2 do
-            if debugprofilestop and debugprofilestop() - start > budget then improved = false break end
-            local a, b = order[i], order[i + 1]
-            for j = i + 2, n do
-                local c, e = order[j], order[j % n + 1]
-                if a ~= e and not (sweep and j == n) then               -- (the flight back is not an edge to move)
-                    local delta = Dist(a, c) + Dist(b, e) - Dist(a, b) - Dist(c, e)
-                    if delta < -1e-6 then
-                        local lo, hi = i + 1, j
-                        while lo < hi do order[lo], order[hi] = order[hi], order[lo]; lo = lo + 1; hi = hi - 1 end
-                        improved = true
-                        a, b = order[i], order[i + 1]
-                    end
-                end
-            end
-        end
-        if debugprofilestop and debugprofilestop() - start > budget then break end
+    order = TwoOpt(order, sweep)
+    if sweep or n < 8 then return order end
+    -- the tree start as well: the shorter of the two, after the same improvement, is kept
+    local tree = TwoOpt(TreeOrder(stops), false)
+    if #tree == n and RingLength(tree) < RingLength(order) - 1e-6 then
+        Farm.treeWins = (Farm.treeWins or 0) + 1
+        return tree
     end
+    Farm.nnWins = (Farm.nnWins or 0) + 1
     return order
 end
 
@@ -572,68 +757,36 @@ local function Hop(a, b, mountSpeed)
     return Leg(Dist(a, b), mountSpeed)
 end
 
--- the numbers of a lap over `order`
-local function Evaluate(order, mountSpeed, respawn)
+-- the numbers of a route over `order`. loop = true: a loop walked again and again (the way back to the first stop is part of it, and a lap
+-- shorter than the respawn time finds only part of the stops back). Otherwise one pass: it ends at its last stop and every stop is up.
+local function Evaluate(order, mountSpeed, respawn, loop)
     local n = #order
     local travel, yards, value, work = 0, 0, 0, 0
+    local legs = (loop or (order[1] and order[1].flight)) and n or n - 1          -- (a sweep's last leg is the flight back)
     for i = 1, n do
-        local d = Dist(order[i], order[i % n + 1])
-        yards = yards + d
-        travel = travel + Hop(order[i], order[i % n + 1], mountSpeed)
+        if i <= legs then
+            local d = Dist(order[i], order[i % n + 1])
+            yards = yards + d
+            travel = travel + Hop(order[i], order[i % n + 1], mountSpeed)
+        end
         value = value + order[i].value
         work = work + order[i].work
+        for _, c in ipairs(order[i].covers or {}) do              -- a node beside the path: a short detour from the corridor
+            value, work = value + c.value, work + c.work
+            travel = travel + Leg(c.detour, mountSpeed)
+            yards = yards + c.detour
+        end
     end
-    -- respawn: a lap shorter than the respawn time finds only part of the stops back
     local eff = 1
-    for _ = 1, 4 do
-        local t = travel + eff * work
-        eff = math.min(1, t / respawn)
+    if loop then
+        for _ = 1, 4 do
+            local t = travel + eff * work
+            eff = math.min(1, t / respawn)
+        end
     end
     local lap = travel + eff * work
     return { lap = lap, travel = travel, work = work, yards = yards, value = value * eff, fullValue = value, eff = eff,
              gph = lap > 0 and value * eff * 3600 / lap or 0 }
-end
-
--- k-means of stops (weighted by value) for the regions of a zone
-local function Regions(stops, k)
-    if #stops < k * 5 then return nil end
-    local cent = {}
-    local sorted = {}
-    for i, s in ipairs(stops) do sorted[i] = s end
-    table.sort(sorted, function(a, b) return a.value > b.value end)
-    cent[1] = { x = sorted[1].x, y = sorted[1].y }
-    while #cent < k do
-        local best, bd
-        for _, s in ipairs(sorted) do
-            local d = math.huge
-            for _, c in ipairs(cent) do d = math.min(d, (s.x - c.x) ^ 2 + (s.y - c.y) ^ 2) end
-            if not bd or d > bd then best, bd = s, d end
-        end
-        cent[#cent + 1] = { x = best.x, y = best.y }
-    end
-    local groups
-    for _ = 1, 12 do
-        groups = {}
-        for i = 1, k do groups[i] = {} end
-        for _, s in ipairs(stops) do
-            local bi, bd
-            for i, c in ipairs(cent) do
-                local d = (s.x - c.x) ^ 2 + (s.y - c.y) ^ 2
-                if not bd or d < bd then bi, bd = i, d end
-            end
-            table.insert(groups[bi], s)
-        end
-        for i, g in ipairs(groups) do
-            if #g > 0 then
-                local sx, sy = 0, 0
-                for _, s in ipairs(g) do sx = sx + s.x; sy = sy + s.y end
-                cent[i] = { x = sx / #g, y = sy / #g }
-            end
-        end
-    end
-    local out = {}
-    for _, g in ipairs(groups) do if #g >= 5 then out[#out + 1] = g end end
-    return out
 end
 
 ---------------------------------------------------------------------------
@@ -642,15 +795,23 @@ end
 -- opts: skill (nil = every node), level, mount ("auto" | "on" | "off"), kind
 local function Prepare(kind, opts)
     local level = opts.level or (UnitLevel and UnitLevel("player")) or 60
+    -- "auto": a mount only when the character has one; "on": as if it had one (its level's speed); "off": on foot
     local mount
-    if opts.mount ~= "off" then mount = Farm.MountSpeed(opts.mount == "on" and math.max(level, 60) or level) end
+    if opts.mount == "on" then mount = Farm.MountSpeed(level, true)
+    elseif opts.mount ~= "off" then mount = Farm.MountSpeed(level) end
+    Farm.RUN = FG.RunSpeed and FG:RunSpeed() or 7
     local targets = {}
     local usable = FG.GatherUsableZones
     for _, t in ipairs(Farm.Targets(kind)) do
-        if t.value > 0 and (not opts.skill or t.req <= opts.skill) and (not opts.fit or not t.mob or t.level <= level + 3) then
+        -- (an elite fits your level only when it is not above it: at level + 3 it would kill you)
+        local fits = not opts.fit or not t.mob or t.level <= level + (t.elite and 0 or 3)
+        if t.value > 0 and (not opts.skill or t.req <= opts.skill) and fits then
             local copy = {}
             for k2, v in pairs(t) do copy[k2] = v end
-            if t.mob then
+            if t.elite then
+                copy.work = Farm.EliteWork(t.level, level, t.hp) + Farm.SKIN_TIME + Farm.PULL_TIME
+                copy.death = Farm.DeathChance(t.level, level)
+            elseif t.mob then
                 copy.work = Farm.KillSeconds(t.level, level, t.hp) + Farm.SKIN_TIME + Farm.PULL_TIME
             else
                 copy.work = t.handle + (mount and 1.5 or 0)
@@ -669,11 +830,19 @@ local function Prepare(kind, opts)
     return targets, zones, mount, level, usable
 end
 
--- Tighten a loop: a stop that costs more time than it earns (a spot far off the way, or one where a node is rarely up) is dropped while
--- that makes the loop pay more per hour. The loop stays closed and in order, so nothing has to be walked again.
-local function Prune(order, mount, respawn)
+-- Tighten a route: a stop that costs more time than it earns (a spot far off the way, or one where a node is rarely up) is dropped. The order
+-- stays as it is, so nothing has to be walked again.
+--   opt.loop    the route is a loop (the respawn counts: see Evaluate); otherwise a pass, where every stop is up
+--   opt.gain    drop stops only while that makes the route pay more per hour (a compact skinning area); otherwise keep the zone: a stop
+--               goes only when it earns far less than the route does (Farm.KEEP_RATIO)
+--   opt.minMobs never go under this many beasts (the stops' counts)
+local function Prune(order, mount, respawn, opt)
+    opt = opt or {}
     local n = #order
     if n <= 6 then return order end
+    local loop, minMobs = opt.loop, opt.minMobs or 0
+    local mobs = 0
+    for i = 1, n do mobs = mobs + (order[i].n or 1) end
     -- the stops as a ring (previous and next), with the totals of the lap kept up to date: dropping a stop only changes the two legs
     -- around it, so every step is a few lookups, not a new lap
     local prev, nxt, alive = {}, {}, {}
@@ -686,7 +855,7 @@ local function Prune(order, mount, respawn)
     end
     local function Rate(tr, wk, vl)
         local eff = 1
-        for _ = 1, 4 do eff = math.min(1, (tr + eff * wk) / respawn) end
+        if loop then for _ = 1, 4 do eff = math.min(1, (tr + eff * wk) / respawn) end end
         local lap = tr + eff * wk
         return lap > 0 and vl * eff * 3600 / lap or 0
     end
@@ -705,13 +874,16 @@ local function Prune(order, mount, respawn)
         for i = 1, n do
             if alive[i] and (not wr or ratio[i] < wr) then worst, wr = i, ratio[i] end
         end
+        if wr == math.huge then break end                             -- only the kept ends are left
         local p, q = prev[worst], nxt[worst]
         local newTravel = travel - Leg2(p, worst) - Leg2(worst, q) + Leg2(p, q)
         local g = Rate(newTravel, work - order[worst].work, value - order[worst].value)
-        if Farm.WHOLE_ZONE then
+        if mobs - (order[worst].n or 1) < minMobs then break end
+        if not opt.gain then
             -- keep the zone: a stop goes only when it earns far less than the route does (a spot far off the way, a lone rare node)
             if wr >= Farm.KEEP_RATIO * best / 3600 then break end
         elseif g <= best * 1.001 then break end
+        mobs = mobs - (order[worst].n or 1)
         travel, work, value, best = newTravel, work - order[worst].work, value - order[worst].value, g
         alive[worst] = false
         nxt[p], prev[q] = q, p
@@ -737,10 +909,11 @@ local function Absorb(order, rest, mount, respawn)
         local types = {}
         for k2, v in pairs(s2.types) do types[k2] = v end
         out[#out + 1] = { x = s2.x, y = s2.y, px = s2.px, py = s2.py, n = s2.n, value = s2.value, work = s2.work, types = types, k = s2.k, field = s2.field, pk = s2.pk,
-                          flight = s2.flight, keep = s2.keep, label = s2.label, role = s2.role, backSeconds = s2.backSeconds }
+                          flight = s2.flight, keep = s2.keep, label = s2.label, role = s2.role, backSeconds = s2.backSeconds,
+                          members = s2.members, hot = s2.hot }                                -- (a hotspot keeps its spawn points)
     end
     if not rest or #rest == 0 or #out < 2 then return out end
-    local ev = Evaluate(out, mount, respawn)
+    local ev = Evaluate(out, mount, respawn, false)
     local rate = ev.value / math.max(ev.lap, 1)
     for _, r in ipairs(rest) do
         if r.value > 0 then
@@ -777,8 +950,351 @@ local function Absorb(order, rest, mount, respawn)
     return out
 end
 
-local function RouteFor(kind, zone, chosen, stopsList, mount, restStops, rest)
-    local sweep = Farm.SWEEP[zone]
+-- A route is one way through the zone: from one end to the other, a short step from each node to the next. The ring the tour made is cut at its
+-- longest leg, then improved as an open way (2-opt with both ends free) where a long step costs far more than its length (so many short steps are
+-- better than a few long ones). A group of a few stops that only a very long step reaches is left out: not worth the trip.
+Farm.LONG_LEG = 600                                            -- yards: a step longer than this is a trip of its own
+Farm.FAR_STOPS = 10                                            -- a group of this many stops or fewer, behind a trip, is left out
+local function OpenPath(order)
+    local n = #order
+    local function P(a, b)
+        local d = Dist(a, b)
+        return d + d * d / 500
+    end
+    local bi, bd = 1, -1
+    for i = 1, n do
+        local d = P(order[i], order[i % n + 1])
+        if d > bd then bi, bd = i, d end
+    end
+    local path = {}
+    for k = 1, n do path[k] = order[(bi + k - 1) % n + 1] end
+    local clock = WorkClock()
+    local passes, improved = 0, true
+    while improved and passes < 20 do
+        improved = false
+        passes = passes + 1
+        for i = 1, n - 1 do
+            for j = i + 1, n do
+                local old, new = 0, 0
+                if i > 1 then old = old + P(path[i - 1], path[i]); new = new + P(path[i - 1], path[j]) end
+                if j < n then old = old + P(path[j], path[j + 1]); new = new + P(path[i], path[j + 1]) end
+                if new < old - 1e-6 then
+                    local lo, hi = i, j
+                    while lo < hi do path[lo], path[hi] = path[hi], path[lo]; lo = lo + 1; hi = hi - 1 end
+                    improved = true
+                end
+            end
+            if clock.Spent() > 250 then improved = false break end
+        end
+    end
+    -- leave out a small group behind a very long step
+    while #path > Farm.FAR_STOPS * 2 do
+        local m, li, ld = #path, nil, Farm.LONG_LEG
+        for i = 1, m - 1 do
+            local d = Dist(path[i], path[i + 1])
+            if d > ld then li, ld = i, d end
+        end
+        if not li then break end
+        local cut
+        if li <= Farm.FAR_STOPS and li <= m - li then cut = { 1, li }
+        elseif m - li <= Farm.FAR_STOPS then cut = { li + 1, m } end
+        if not cut then break end
+        local out = {}
+        for k = 1, m do if k < cut[1] or k > cut[2] then out[#out + 1] = path[k] end end
+        path = out
+    end
+    return path
+end
+
+---------------------------------------------------------------------------
+-- The corridor: a pass does not have to stop at every node. Herbs and ore show on the minimap (Find Herbs, Find Minerals), so a node close to
+-- the path is seen on the way and picked up with a short detour. A stop is dropped from the path when every node it covered is still within
+-- the corridor of the shortened path, and the straight way that replaces it is open ground (no wall, no hard slope) and not too long. What
+-- it gave stays in the route: its nodes are "covered" by the stop the path passes them from, with the detour to fetch them (there and back).
+-- The ends of the pass and the flight masters of a sweep always stay.
+---------------------------------------------------------------------------
+Farm.CORRIDOR_SHARE, Farm.CORRIDOR_MIN, Farm.CORRIDOR_MAX, Farm.CORRIDOR_DEFAULT = 0.6, 40, 90, 70
+Farm.CORRIDOR_LEG = 400                                        -- yards: no straight leg of the corridor is longer (the arrow still needs bends)
+Farm.CORRIDOR_LINE = 1.15                                      -- a leg whose ground is slower than this (Terrain.LineMult) is not cut straight
+
+-- the corridor's half width in yards: a share of what the minimap shows when it is zoomed fully out, within limits
+function Farm.CorridorYards()
+    if C_Minimap and C_Minimap.GetViewRadius and Minimap and Minimap.GetZoom then
+        local okZ, zoom = pcall(Minimap.GetZoom, Minimap)
+        local ok, r = pcall(C_Minimap.GetViewRadius)
+        zoom, r = FG.Plain(zoom, r)
+        if okZ and ok and zoom == 0 and type(r) == "number" and r > 0 then
+            return math.max(Farm.CORRIDOR_MIN, math.min(Farm.CORRIDOR_MAX, r * Farm.CORRIDOR_SHARE))
+        end
+    end
+    return Farm.CORRIDOR_DEFAULT
+end
+
+-- What fetching a node beside the path costs over walking the path: you turn off a little before it and come back a little after it
+-- (Farm.CORRIDOR_RUNUP yards each way), so a node d yards off the path costs 2 * (sqrt(d^2 + r^2) - r) yards more, not 2 * d.
+Farm.CORRIDOR_RUNUP = 50
+local function Extra(d)
+    local r = Farm.CORRIDOR_RUNUP
+    return 2 * (math.sqrt(d * d + r * r) - r)
+end
+Farm.CorridorExtra = Extra
+
+-- the distance from a point to a segment, in yards (the points carry x, y in yards)
+local function SegDist(p, a, b)
+    local dx, dy = b.x - a.x, b.y - a.y
+    local l2 = dx * dx + dy * dy
+    local t = l2 > 0 and math.max(0, math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) or 0
+    local qx, qy = a.x + t * dx, a.y + t * dy
+    return math.sqrt((p.x - qx) ^ 2 + (p.y - qy) ^ 2)
+end
+
+local function Corridor(order, R, Yield)
+    local n = #order
+    if n <= 3 then return order end
+    -- the path as a list with links; every stop starts as its own witness (it lies on the path)
+    local nodes = {}
+    for i, st in ipairs(order) do
+        nodes[i] = { s = st, prev = i - 1 >= 1 and i - 1 or nil, next = i + 1 <= n and i + 1 or nil, alive = true, held = {} }
+    end
+    local held = {}                                             -- held[stop] = the extra yards of fetching it from the path (0 on the path)
+    -- the segments of the path, each with the stops it covers ("witnesses"); a segment is named by its first node
+    local function Seg(i) return nodes[i].s, nodes[nodes[i].next].s end
+    local function Covered(p, skipA, skipB)
+        -- the first live segment (but the two being replaced) within R of p
+        for i = 1, n do
+            if i % 64 == 0 and Yield then Yield() end
+            local nd = nodes[i]
+            if nd.alive and nd.next and i ~= skipA and i ~= skipB then
+                local a, b = Seg(i)
+                if SegDist(p, a, b) <= R then return i end
+            end
+        end
+    end
+    local removed, rounds = 0, 0
+    repeat
+        rounds = rounds + 1
+        local any = false
+        -- the stops whose removal saves the most walking first
+        local moves = {}
+        for i = 2, n - 1 do
+            local nd = nodes[i]
+            if nd.alive and nd.prev and nd.next and not nd.s.keep and not nd.s.flight then
+                local a, b = nodes[nd.prev].s, nodes[nd.next].s
+                local gain = math.sqrt((a.x - nd.s.x) ^ 2 + (a.y - nd.s.y) ^ 2) + math.sqrt((nd.s.x - b.x) ^ 2 + (nd.s.y - b.y) ^ 2)
+                    - math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
+                moves[#moves + 1] = { i = i, gain = gain }
+            end
+        end
+        table.sort(moves, function(x, y) if x.gain ~= y.gain then return x.gain > y.gain end return x.i < y.i end)
+        for _, mv in ipairs(moves) do
+            local i = mv.i
+            local nd = nodes[i]
+            if nd.alive and nd.prev and nd.next then
+                local pi, ni = nd.prev, nd.next
+                local a, b = nodes[pi].s, nodes[ni].s
+                local len = math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
+                local ok = len <= Farm.CORRIDOR_LEG
+                local f = a.field
+                if ok and f and a.px and b.px then
+                    ok = FG.Terrain.Clear(f, a.px / 100, a.py / 100, b.px / 100, b.py / 100)
+                        and FG.Terrain.LineMult(f, a.px / 100, a.py / 100, b.px / 100, b.py / 100) <= Farm.CORRIDOR_LINE
+                end
+                if ok then
+                    -- everything the two old segments covered (and the stop itself) must still be covered: by the new segment, or another one.
+                    -- And the route must not get slower: the walking saved has to pay for the extra fetching it causes.
+                    local moving = { nd.s }
+                    for _, c in ipairs(nodes[pi].held) do moving[#moving + 1] = c end
+                    for _, c in ipairs(nd.held) do moving[#moving + 1] = c end
+                    local place = {}
+                    local added = 0
+                    for _, c in ipairs(moving) do
+                        local d = SegDist(c, a, b)
+                        local seg = pi
+                        if d > R then
+                            seg = Covered(c, pi, i)
+                            if not seg then ok = false break end
+                            local sa, sb = Seg(seg)
+                            d = SegDist(c, sa, sb)
+                        end
+                        local e = Extra(d)
+                        added = added + e - (held[c] or 0)
+                        place[#place + 1] = { c, seg, e }
+                    end
+                    if ok and mv.gain < added then ok = false end
+                    if ok then
+                        nodes[pi].held = {}
+                        nd.held = {}
+                        nd.alive = false
+                        nodes[pi].next, nodes[ni].prev = ni, pi
+                        for _, pl in ipairs(place) do
+                            local c, seg = pl[1], pl[2]
+                            nodes[seg].held[#nodes[seg].held + 1] = c
+                            held[c] = pl[3]
+                        end
+                        removed, any = removed + 1, true
+                    end
+                end
+            end
+            if Yield then Yield() end
+        end
+    until not any or rounds >= 8
+    if removed == 0 then return order end
+    -- the stops that stay, each with the nodes it covers (the detour: to the node and back from the segment that passes it)
+    local out = {}
+    local i = 1
+    while i do
+        local nd = nodes[i]
+        local st = nd.s
+        local covers = {}
+        if nd.next then
+            local a, b = Seg(i)
+            for _, c in ipairs(nd.held) do
+                covers[#covers + 1] = { x = c.x, y = c.y, px = c.px, py = c.py, value = c.value, work = c.work, types = c.types, n = c.n,
+                                        detour = Extra(SegDist(c, a, b)) }
+            end
+        end
+        st.covers = #covers > 0 and covers or nil
+        out[#out + 1] = st
+        i = nd.next
+    end
+    return out
+end
+Farm.Corridor = Corridor
+
+---------------------------------------------------------------------------
+-- Find Minerals Optimization (a setting of the Gather page): hotspots instead of single spawns. Ore and herbs only stand on some of their spawn
+-- points at a time, and Find Minerals / Find Herbs show the ones that are there on the minimap. So the route leads to the middle of a group of
+-- spawn points (a hotspot, a circle of Farm.HotspotYards), the minimap shows which of them have a node, the player picks those and moves on
+-- to the next hotspot. The hotspots are joined like the branches of a tree (the shortest links between them, walked branch by branch) and
+-- then improved, so the route goes from group to group through the zone and does not come back.
+--   a hotspot: the spawn point with the most value within the radius around it (not yet in a hotspot), the middle of the spawn points it
+--   gathers (when that is walkable ground), and every one of them within the radius of that middle with no wall between: until every spawn
+--   point is in one. What a hotspot gives is all its spawn points; its time is their gathering plus the walk from the middle through them
+--   (the nearest next).
+---------------------------------------------------------------------------
+Farm.HOTSPOT_YARDS = 100                                       -- the radius of a hotspot (no more than what the minimap shows: Farm.DetectYards)
+
+-- how far Find Minerals / Find Herbs show nodes: what the minimap shows when it is zoomed fully out (150 yards on WoW Forever)
+function Farm.DetectYards()
+    if C_Minimap and C_Minimap.GetViewRadius and Minimap and Minimap.GetZoom then
+        local okZ, zoom = pcall(Minimap.GetZoom, Minimap)
+        local ok, r = pcall(C_Minimap.GetViewRadius)
+        zoom, r = FG.Plain(zoom, r)
+        if okZ and ok and zoom == 0 and type(r) == "number" and r > 0 then return r end
+    end
+    return 150
+end
+
+function Farm.HotspotYards()
+    return math.min(Farm.HOTSPOT_YARDS, Farm.DetectYards())
+end
+
+local function Hotspots(stops, R, Yield, zy)
+    local n = #stops
+    local cell = R
+    local grid = {}
+    local function Key(x, y) return math.floor(x / cell) * 65536 + math.floor(y / cell) end
+    for i, st in ipairs(stops) do
+        local k = Key(st.x, st.y)
+        grid[k] = grid[k] or {}
+        table.insert(grid[k], i)
+    end
+    local function Near(x, y, fn)
+        local gx, gy = math.floor(x / cell), math.floor(y / cell)
+        for dx = -1, 1 do
+            for dy = -1, 1 do
+                for _, i in ipairs(grid[(gx + dx) * 65536 + (gy + dy)] or {}) do fn(i, stops[i]) end
+            end
+        end
+    end
+    local R2 = R * R
+    local done = {}
+    local left = n
+    local out = {}
+    while left > 0 do
+        -- the seed: the spawn point with the most value within the radius (of what is not in a hotspot yet)
+        local best, bestV
+        for i, st in ipairs(stops) do
+            if not done[i] then
+                local v = 0
+                Near(st.x, st.y, function(j, o)
+                    if not done[j] and (o.x - st.x) ^ 2 + (o.y - st.y) ^ 2 <= R2 then v = v + o.value end
+                end)
+                if not bestV or v > bestV or (v == bestV and st.k < stops[best].k) then best, bestV = i, v end
+            end
+            if i % 32 == 0 and Yield then Yield() end
+        end
+        local seed = stops[best]
+        -- the middle of what the seed gathers (weighted by value); the seed itself when the middle is no walkable ground
+        local sx, sy, sw = 0, 0, 0
+        Near(seed.x, seed.y, function(j, o)
+            if not done[j] and (o.x - seed.x) ^ 2 + (o.y - seed.y) ^ 2 <= R2 then
+                local w = math.max(o.value, 1)
+                sx, sy, sw = sx + o.x * w, sy + o.y * w, sw + w
+            end
+        end)
+        local cx, cy = sx / sw, sy / sw
+        local cpx, cpy = cx / zy.w * 100, cy / zy.h * 100                -- (yards on the zone map -> percent of it)
+        local f = seed.field
+        if f and not FG.Terrain.Clear(f, cpx / 100, cpy / 100, cpx / 100, cpy / 100) then
+            cx, cy, cpx, cpy = seed.x, seed.y, seed.px, seed.py
+        end
+        -- its spawn points: within the radius of the middle, with no wall on the way (the seed always)
+        local members = {}
+        Near(cx, cy, function(j, o)
+            if not done[j] and (o.x - cx) ^ 2 + (o.y - cy) ^ 2 <= R2 then
+                if j == best or not f or FG.Terrain.Clear(f, cpx / 100, cpy / 100, o.px / 100, o.py / 100) then members[#members + 1] = j end
+            end
+        end)
+        local seen = false
+        for _, j in ipairs(members) do if j == best then seen = true end end
+        if not seen then members[#members + 1] = best end
+        stopKey = stopKey + 1
+        local h = { x = cx, y = cy, px = cpx, py = cpy, n = 0, value = 0, work = 0, types = {}, k = stopKey, field = f, pk = seed.pk,
+                    hot = { radius = R }, members = {} }
+        -- the walk inside the hotspot: from the middle through its spawn points, the nearest next
+        local loopYards, px2, py2 = 0, cx, cy
+        local todo = {}
+        for _, j in ipairs(members) do todo[#todo + 1] = j end
+        while #todo > 0 do
+            local bi, bd
+            for q, j in ipairs(todo) do
+                local o = stops[j]
+                local d = (o.x - px2) ^ 2 + (o.y - py2) ^ 2
+                if not bd or d < bd then bi, bd = q, d end
+            end
+            local o = stops[todo[bi]]
+            loopYards = loopYards + math.sqrt(bd)
+            px2, py2 = o.x, o.y
+            table.remove(todo, bi)
+        end
+        -- (no way back to the middle: from the last node you head on to the next hotspot, which the leg between the middles already counts)
+        h.work = loopYards * Farm.DETOUR / Farm.RUN * Farm.DOWNTIME            -- (seconds, with the same slack as every walk)
+        h.hot.loopYards = loopYards
+        for _, j in ipairs(members) do
+            local o = stops[j]
+            done[j] = true
+            left = left - 1
+            h.n = h.n + o.n
+            h.value = h.value + o.value
+            h.work = h.work + o.work                                          -- gathering it
+            for name, c in pairs(o.types) do h.types[name] = (h.types[name] or 0) + c end
+            local mt = {}
+            for name, c in pairs(o.types) do mt[name] = c end
+            h.members[#h.members + 1] = { x = o.x, y = o.y, px = o.px, py = o.py, types = mt, n = o.n, value = o.value }
+        end
+        h.hot.count = #h.members
+        out[#out + 1] = h
+        if Yield then Yield() end
+    end
+    return out
+end
+Farm.Hotspots = Hotspots
+
+-- one route over the given stops. loop = true: a loop walked again and again (skinning); otherwise one pass through the zone.
+-- opt (for a loop): minMobs, the fewest beasts the loop may keep
+local function RouteFor(kind, zone, chosen, stopsList, mount, restStops, rest, loop, opt)
+    local sweep = (not loop) and Farm.SWEEP[zone] or nil
     local sa, sb
     if sweep then
         sa, sb = SweepEnds(zone, ZoneYards(zone))
@@ -792,33 +1308,45 @@ local function RouteFor(kind, zone, chosen, stopsList, mount, restStops, rest)
     end
     local order = Tour(stopsList, sweep ~= nil)
     local respawn, wsum, rsum = 300, 0, 0
-    for _, t in ipairs(chosen) do                 -- the respawn of the mix: weighted by what each kind is worth in the loop
+    for _, t in ipairs(chosen) do                 -- the respawn of the mix: weighted by what each kind is worth in the route
         local w = t.value * #(t.points[zone] or {})
         wsum, rsum = wsum + w, rsum + w * t.respawn
     end
     if wsum > 0 then respawn = rsum / wsum end
-    -- a beast with few spawns in the zone is a rare: it takes longer to come back
-    if kind == "skinning" then
-        local few = true
-        for _, t in ipairs(chosen) do
-            local pts = t.points[zone]
-            if pts and #pts > 3 then few = false end
+    if loop then
+        order = Prune(order, mount, respawn, { loop = true, gain = true, minMobs = opt and opt.minMobs or 0 })
+    else
+        order = Prune(order, mount, respawn)
+        order = Absorb(order, restStops, mount, respawn)
+        if not sweep and #order > 2 then order = OpenPath(order) end
+        if not (opt and opt.hotspots) then
+            for _, st in ipairs(order) do st.covers = nil end
+            order = Corridor(order, Farm.CorridorYards(), Farm.Yielder)
         end
-        if few then respawn = Farm.RESPAWN_RARE end
     end
-    order = Prune(order, mount, respawn)
-    order = Absorb(order, restStops, mount, respawn)
-    local ev = Evaluate(order, mount, respawn)
+    local ev = Evaluate(order, mount, respawn, loop)
+    ev.open = (not loop and not sweep) or nil
+    ev.loop = loop or nil
+    ev.hotspots = (opt and opt.hotspots) or nil
     ev.kind, ev.zone, ev.order, ev.respawn = kind, zone, order, respawn
     ev.sweep = sweep ~= nil or nil
     ev.stops = #order - (sweep and 2 or 0)
     local nodes, types, byName = 0, {}, {}
+    local covered = 0
     for _, s in ipairs(order) do
         for name, c in pairs(s.types) do
             nodes = nodes + c
             byName[name] = (byName[name] or 0) + c
         end
+        for _, cv in ipairs(s.covers or {}) do
+            covered = covered + 1
+            for name, c in pairs(cv.types) do
+                nodes = nodes + c
+                byName[name] = (byName[name] or 0) + c
+            end
+        end
     end
+    ev.covered = covered
     ev.nodes = math.floor(nodes + 0.5)
     for name, c in pairs(byName) do
         c = math.floor(c + 0.5)
@@ -872,11 +1400,189 @@ local function Saturation(route)
     route.gph = route.gph * route.sat
 end
 
+---------------------------------------------------------------------------
+-- Skinning areas: the best compact group of beasts of a zone, as a loop. Around the densest groups (centres apart from each other) circles of
+-- a few sizes are tried; each one with enough beasts gets a quick loop (nearest neighbour) and its gold per hour, and the best few are then
+-- planned in full (the loop improved over the ground, the stops that do not pay dropped while the area keeps its beasts).
+---------------------------------------------------------------------------
+local function QuickLoop(stops)
+    local n = #stops
+    if n <= 2 then return stops end
+    local order, used, cur = {}, {}, 1
+    for i = 2, n do if stops[i].x < stops[cur].x then cur = i end end
+    for _ = 1, n do
+        order[#order + 1] = stops[cur]
+        used[cur] = true
+        local best, bd
+        local c = stops[cur]
+        for i = 1, n do
+            if not used[i] then
+                local d = (stops[i].x - c.x) ^ 2 + (stops[i].y - c.y) ^ 2
+                if not bd or d < bd then best, bd = i, d end
+            end
+        end
+        if not best then break end
+        cur = best
+    end
+    return order
+end
+
+local function SkinArea(kind, z, ts, mount, Yield)
+    local stops = MakeStops(z, ts)
+    if not stops or #stops < 3 then return nil end
+    Yield()
+    local respawn = Farm.RESPAWN.skinning
+    -- the centres: every stop scored by the value of the beasts within 200 yards, the best ones that are not next to a better one
+    local scored = {}
+    for _, s in ipairs(stops) do
+        local val = 0
+        for _, o in ipairs(stops) do
+            if (o.x - s.x) ^ 2 + (o.y - s.y) ^ 2 <= 40000 then val = val + o.value end
+        end
+        scored[#scored + 1] = { s = s, val = val }
+        Yield()
+    end
+    Yield()
+    table.sort(scored, function(a, b) if a.val ~= b.val then return a.val > b.val end return a.s.k < b.s.k end)
+    local seeds = {}
+    for _, e in ipairs(scored) do
+        local near = false
+        for _, sd in ipairs(seeds) do
+            if (sd.x - e.s.x) ^ 2 + (sd.y - e.s.y) ^ 2 < 120 * 120 then near = true break end
+        end
+        if not near then seeds[#seeds + 1] = e.s end
+        if #seeds >= Farm.AREA_SEEDS then break end
+    end
+    -- the circles round each centre, with a quick loop each
+    local cands = {}
+    for _, sd in ipairs(seeds) do
+        for _, R in ipairs(Farm.AREA_RADII) do
+            local members, mobs = {}, 0
+            for _, o in ipairs(stops) do
+                if (o.x - sd.x) ^ 2 + (o.y - sd.y) ^ 2 <= R * R then members[#members + 1] = o; mobs = mobs + o.n end
+            end
+            if mobs >= Farm.MIN_MOBS_FALLBACK and #members >= 3 then
+                local ev = Evaluate(QuickLoop(members), mount, respawn, true)
+                cands[#cands + 1] = { members = members, mobs = mobs, gph = ev.gph, seed = sd, R = R }
+            end
+            Yield()
+        end
+    end
+    if #cands == 0 then return nil end
+    -- the areas with enough beasts come first; a zone without one offers its best smaller group
+    local big = {}
+    for _, c in ipairs(cands) do if c.mobs >= Farm.MIN_MOBS then big[#big + 1] = c end end
+    local pool = #big > 0 and big or cands
+    local minMobs = #big > 0 and Farm.MIN_MOBS or Farm.MIN_MOBS_FALLBACK
+    table.sort(pool, function(a, b) return a.gph > b.gph end)
+    local best
+    for i = 1, math.min(Farm.AREA_REFINE, #pool) do
+        local c = pool[i]
+        local r = RouteFor(kind, z, ts, c.members, mount, nil, nil, true, { minMobs = minMobs })
+        r.area = { px = c.seed.px, py = c.seed.py, radius = c.R }
+        r.small = (#big == 0) or nil
+        if not best or r.gph > best.gph then best = r end
+        Yield()
+    end
+    return best
+end
+
+---------------------------------------------------------------------------
+-- [ELITE] hunts: elites are few and many of them walk about, so no compact area has 15 of them. A hunt is a loop over every place the
+-- zone's elites stand or walk (each place counts for its share of the few that are up at a time), walked again and again; the places
+-- that do not pay for the walk are dropped. The time of a kill includes the rest after it and the risk (Farm.EliteWork).
+---------------------------------------------------------------------------
+local function Risk(route, ts, level)
+    -- deaths an hour: the kills of a lap times the chance each one goes wrong
+    local per = 0
+    for _, ty in ipairs(route.types or {}) do
+        for _, t in ipairs(ts) do
+            if t.name == ty.name then per = per + ty.count * (route.eff or 1) * (t.death or Farm.DeathChance(t.level, level)) end
+        end
+    end
+    route.deaths = route.lap > 0 and per * 3600 / route.lap or 0
+end
+
+local function Hunt(kind, z, ts, mount, level, Yield)
+    local stops = MakeStops(z, ts, Farm.HUNT_RADIUS)
+    if not stops or #stops < 3 then return nil end
+    Yield()
+    local r = RouteFor(kind, z, ts, stops, mount, nil, nil, true, { minMobs = 0 })
+    if not r or (r.nodes or 0) < 1 or r.gph <= 0 then return nil end
+    r.elite, r.hunt = true, true
+    Risk(r, ts, level)
+    return r
+end
+
+---------------------------------------------------------------------------
+-- [DUNGEON] clears: every beast of the dungeon (Data_Elites.lua: how many of each one clear has, estimated from how often each is
+-- looted against its bosses), killed and skinned, then out, reset and in again. The game allows 5 instances an hour, so a run takes at
+-- least 12 minutes of the hour. A beast you cannot skin yet is still in the way: its fight counts, its skin does not. The route is
+-- the dungeon's entrance: inside, you clear it.
+---------------------------------------------------------------------------
+local function DungeonRoute(kind, inst, beasts, opts, mount, level)
+    local ent = D.dungeonEntrances and D.dungeonEntrances[inst]
+    if not ent then return nil end
+    local zy = ZoneYards(ent[2])
+    if not zy then return nil end
+    local cat = Farm.DungeonTargets(kind)
+    local value, work, kills, perRun, top = 0, 0, 0, 0, 0
+    local types, names = {}, {}
+    for _, b in ipairs(beasts) do
+        local name, count, elite, hp = b[1], b[2], b[3] == 1, b[4]
+        local t = cat[name]
+        if t then
+            if opts.fit and t.level > level + (elite and 0 or 3) then return nil end          -- a beast above you: not a run for you
+            top = math.max(top, t.level)
+            local fight, risk
+            if elite then
+                fight = Farm.EliteWork(t.level, level, hp, true)
+                risk = Farm.DeathChance(t.level, level)
+            else
+                fight = Farm.KillSeconds(t.level, level, hp > 0 and hp or nil)
+                risk = 0
+            end
+            local skins = (not opts.skill or t.req <= opts.skill) and t.value > 0
+            work = work + count * (fight + Farm.PULL_TIME + Farm.DUNGEON_WALK + (skins and Farm.SKIN_TIME or 0)) * Farm.DOWNTIME
+            kills = kills + count
+            perRun = perRun + count * risk
+            if skins then
+                value = value + count * t.value
+                types[#types + 1] = { name = name, count = count, value = t.value, chance = t.chance, req = t.req, icon = t.icon, parts = t.parts,
+                                      level = t.levels, elite = elite or nil }
+                names[#names + 1] = name
+            end
+        end
+    end
+    if value <= 0 or #types == 0 then return nil end
+    table.sort(types, function(a, b) return a.value * a.count > b.value * b.count end)
+    local run = work + Farm.DUNGEON_RESET
+    local lap = math.max(run, Farm.DUNGEON_MIN_RUN)
+    stopKey = stopKey + 1
+    local tc = {}
+    for _, ty in ipairs(types) do tc[ty.name] = ty.count end
+    local stop = { x = ent[3] / 100 * zy.w, y = ent[4] / 100 * zy.h, px = ent[3], py = ent[4], n = kills, value = value, work = work, types = tc,
+                   k = stopKey, pk = 0, label = ent[1] .. " entrance" }
+    return { kind = kind, zone = ent[2], dungeon = inst, dungeonName = ent[1], loop = true, lap = lap, run = run, travel = 0, work = work,
+             yards = 0, value = value, fullValue = value, eff = 1, gph = value * 3600 / lap, order = { stop }, stops = 1, nodes = kills,
+             covered = 0, types = types, mount = mount, respawn = lap, deaths = perRun * 3600 / lap, topLevel = top, names = names }
+end
+
+-- One build at a time: the work of a build shares its helpers (the yield of the ground searches, the progress shown on the Gather page), so a
+-- build asked for while another runs waits for it.
+local building, buildQueue = false, {}
+
 -- all the routes of a profession, best gold per hour first. It works through the zones a few at a time (so the game does not
 -- stall) and calls done(routes) at the end.
 function Farm.Build(kind, opts, done)
+    if building then
+        buildQueue[#buildQueue + 1] = { kind, opts, done }
+        return
+    end
+    building = true
     opts = opts or {}
     local targets, zones, mount, level = Prepare(kind, opts)
+    local loop = Farm.LOOP_KINDS[kind] and true or false
     local zoneList = {}
     for z in pairs(zones) do
         local ok = true
@@ -892,80 +1598,111 @@ function Farm.Build(kind, opts, done)
     local routes = {}
     Farm.progress = { kind = kind, done = 0, total = #zoneList }
     local sliceStart = 0
-    -- the work yields after every candidate loop once its time slice (8 ms) is used, so the game keeps drawing
+    -- the work yields once its time slice (8 ms) is used, so the game keeps drawing
     local function Yield()
-        if debugprofilestop and debugprofilestop() - sliceStart > 8 then coroutine.yield() end
+        if Now() - sliceStart > 8 then
+            local t = Now()
+            coroutine.yield()
+            yieldedMs = yieldedMs + (Now() - t)
+        end
     end
     local function Work()
         for zi, z in ipairs(zoneList) do
             Farm.progress.done = zi - 1
+            rowBudget = Farm.ROW_BUDGET_MS                                             -- every zone gets its own time for the ground searches
             local ts = zones[z]
             if FG.Terrain then FG.Terrain.Field(z).pairs = {} end                      -- the line costs of the zone before: not needed any more
+            Yield()
             table.sort(ts, function(a, b) if a.value ~= b.value then return a.value > b.value end return a.name < b.name end)
             local best
-            if Farm.SWEEP[z] then
-                local ends = { SweepEnds(z, ZoneYards(z)) }
-                local everything = MakeStops(z, ts) or {}
-                for _, e in ipairs(ends) do everything[#everything + 1] = e end
-                Exact(z, everything, Yield)
-            end
-            -- the best few kinds of target together (the most valuable first), the whole zone or just its best part
-            for cut = (Farm.WHOLE_ZONE and #ts or 1), (Farm.WHOLE_ZONE and #ts or math.min(#ts, 3)) do
-                local chosen = {}
-                for c = 1, cut do chosen[c] = ts[c] end
-                local stops = MakeStops(z, chosen)
-                Yield()
-                local rest = {}
-                for c = cut + 1, #ts do rest[#rest + 1] = ts[c] end
-                local restStops = #rest > 0 and MakeStops(z, rest) or nil
-                Yield()
-                if stops and #stops >= 3 then
-                    local variants = { { stops = stops, k = 1, g = 1 } }
-                    if #stops >= 24 and not Farm.SWEEP[z] and not Farm.WHOLE_ZONE then            -- a small zone is one loop (a sweep is one whole way through): no regions to choose from
-                        for k = 2, 4 do
-                            local rg = Regions(stops, k)
-                            if rg then for gi, g in ipairs(rg) do variants[#variants + 1] = { stops = g, k = k, g = gi } end end
-                        end
-                    end
-                    Yield()
-                    local names = {}
-                    for c = 1, cut do names[c] = chosen[c].name end
-                    for vi, v in ipairs(variants) do
-                        local r = RouteFor(kind, z, chosen, v.stops, mount, restStops, rest)
-                        r.part = vi > 1
-                        r.spec = { zone = z, names = names, k = v.k, g = v.g }          -- how to make the same loop again (Farm.Materialize)
-                        r.opts = { skill = opts.skill, fit = opts.fit, mount = opts.mount, level = opts.level }
-                        -- a loop over Farm.MAX_LAP_YARDS is a long walk to plan: it competes with its pay cut by how much too long it is
-                        r.score = r.gph / math.max(1, r.yards / Farm.MAX_LAP_YARDS) ^ 1.5
-                        if r.nodes >= 5 and (not best or r.score > best.score) then best = r end
-                        Yield()
+            local names = {}
+            for c = 1, #ts do names[c] = ts[c].name end
+            if loop then
+                -- the normal beasts make the zone's area loop; its elites a hunt of their own ([ELITE]), never mixed in
+                local normal, elites = {}, {}
+                for _, t in ipairs(ts) do
+                    if t.elite then elites[#elites + 1] = t else normal[#normal + 1] = t end
+                end
+                names = {}
+                for c = 1, #normal do names[c] = normal[c].name end
+                if #normal > 0 then best = SkinArea(kind, z, normal, mount, Yield) end
+                if #elites > 0 then
+                    local h = Hunt(kind, z, elites, mount, level, Yield)
+                    if h then
+                        local en = {}
+                        for c = 1, #elites do en[c] = elites[c].name end
+                        h.spec = { zone = z, names = en, k = 1, g = 1, hunt = true }
+                        h.opts = { skill = opts.skill, fit = opts.fit, mount = opts.mount, level = opts.level, hotspots = opts.hotspots }
+                        h.score = h.gph
+                        routes[#routes + 1] = h
                     end
                 end
+            else
+                if Farm.SWEEP[z] then
+                    local ends = { SweepEnds(z, ZoneYards(z)) }
+                    local everything = MakeStops(z, ts) or {}
+                    for _, e in ipairs(ends) do everything[#everything + 1] = e end
+                    Exact(z, everything, Yield)
+                end
+                -- the whole zone: every kind you can gather, in one pass
+                local stops = MakeStops(z, ts)
+                Yield()
+                if stops and #stops >= 3 then
+                    if opts.hotspots then
+                        local hs = Hotspots(stops, Farm.HotspotYards(), Yield, ZoneYards(z))
+                        if #hs >= 2 then best = RouteFor(kind, z, ts, hs, mount, nil, nil, false, { hotspots = true }) end
+                    else
+                        best = RouteFor(kind, z, ts, stops, mount, nil, nil, false)
+                    end
+                    if best and best.nodes < 5 then best = nil end
+                end
             end
-            if best then routes[#routes + 1] = best end
+            if best then
+                best.spec = { zone = z, names = names, k = 1, g = 1 }                  -- how to make the same route again (Farm.Materialize)
+                best.opts = { skill = opts.skill, fit = opts.fit, mount = opts.mount, level = opts.level, hotspots = opts.hotspots }
+                best.score = best.gph
+                routes[#routes + 1] = best
+            end
+            Yield()
+        end
+        -- the dungeons: one clear run each ([DUNGEON])
+        if loop then
+            for inst, beasts in pairs(D.dungeonBeasts or {}) do
+                local r = DungeonRoute(kind, inst, beasts, opts, mount, level)
+                if r then
+                    r.spec = { zone = r.zone, names = r.names, k = 1, g = 1, dungeon = inst }
+                    r.names = nil
+                    r.opts = { skill = opts.skill, fit = opts.fit, mount = opts.mount, level = opts.level, hotspots = opts.hotspots }
+                    r.score = r.gph
+                    routes[#routes + 1] = r
+                end
+                Yield()
+            end
         end
         Farm.progress.done = #zoneList
     end
     local co = coroutine.create(Work)
-    -- the ground distances are worked out as the routes are made: they give the game its turn too (only inside this work, never in another call)
+    -- the ground searches (Farm.lua's exact distances, Terrain.lua's zone outline) give the game its turn too: only inside this work
     Farm.Yielder = function() if coroutine.running() == co then Yield() end end
+    if FG.Terrain then FG.Terrain.Yield = Farm.Yielder end
     local function Finish()
-        -- what your own runs of this profession made against the estimate corrects every route of it
-        local cal, calRuns = 1, 0
-        if FG.FarmRun and FG.FarmRun.Calibration then cal, calRuns = FG.FarmRun.Calibration(kind) end
         for _, r in ipairs(routes) do
             Saturation(r)
             r.rawGph = r.gph
-            if calRuns > 0 then r.gph, r.cal, r.calRuns = r.gph * cal, cal, calRuns end
         end
-        table.sort(routes, function(a, b) return a.gph > b.gph end)
-        for rank, r in ipairs(routes) do
-            r.rank = rank
-            r.zoneName = FG:ZoneName(r.zone)
-        end
+        Farm.Calibrate(kind, routes)
+        for _, r in ipairs(routes) do r.zoneName = r.dungeonName or FG:ZoneName(r.zone) end
         Farm.progress = nil
         Farm.Yielder = nil
-        if done then done(routes) end
+        if FG.Terrain then FG.Terrain.Yield = nil end
+        rowBudget = 0
+        building = false
+        if done then
+            local ok, err = pcall(done, routes)
+            if not ok and geterrorhandler then geterrorhandler()(err) end
+        end
+        local nxt = table.remove(buildQueue, 1)
+        if nxt then Farm.Build(nxt[1], nxt[2], nxt[3]) end
     end
     local function Pump()
         sliceStart = debugprofilestop and debugprofilestop() or 0
@@ -976,16 +1713,53 @@ function Farm.Build(kind, opts, done)
         elseif coroutine.status(co) == "dead" then
             Finish()
         else
-            C_Timer.After(0.03, Pump)
+            C_Timer.After(0, Pump)                                         -- the next frame: 8 ms of work a frame
         end
     end
     Pump()
 end
 
+-- What your own runs of a profession made against the estimate corrects every route of it (FarmRun.Calibration). Applied whenever routes are
+-- handed out, from the estimate the route was worked out with (rawGph), so a finished run does not make the routes come out again.
+function Farm.Calibrate(kind, routes)
+    local cal, calRuns = 1, 0
+    if FG.FarmRun and FG.FarmRun.Calibration then cal, calRuns = FG.FarmRun.Calibration(kind) end
+    for _, r in ipairs(routes or {}) do
+        local raw = r.rawGph or r.gph
+        r.rawGph = raw
+        if calRuns > 0 then r.gph, r.cal, r.calRuns = raw * cal, cal, calRuns
+        else r.gph, r.cal, r.calRuns = raw, nil, nil end
+    end
+    table.sort(routes or {}, function(a, b) return a.gph > b.gph end)
+    for rank, r in ipairs(routes or {}) do r.rank = rank end
+    return routes
+end
+
 -- routes of a profession kept for as long as the prices and the settings stay the same
 local routeCache = {}
 
--- the routes as they are saved between sessions: everything but the stops (a route that is started makes its own again)
+-- The skill in the cache key: only the skill levels where another kind of node or beast comes within reach matter (skill 87 and 88 give the
+-- same routes), so a skill-up does not make the routes come out again unless it opens a new kind.
+local function SkillKey(kind, skill)
+    if not skill then return "all" end
+    local top = 0
+    for _, t in ipairs(Farm.Targets(kind)) do
+        if t.req <= skill and t.req > top then top = t.req end
+    end
+    return tostring(top)
+end
+
+local function Slot(kind, opts)
+    return kind .. "|" .. SkillKey(kind, opts.skill) .. "|" .. tostring(opts.fit) .. "|" .. tostring(opts.mount)
+        .. (opts.hotspots and ("|hot" .. math.floor(Farm.HotspotYards() + 0.5)) or "")
+end
+
+local function Key(kind, opts)
+    return Slot(kind, opts) .. "|" .. (opts.level or 0) .. "|" .. Stamp()
+end
+
+-- the routes as they are saved between sessions, with their stops (and the nodes each stop covers): making them again takes a search of the
+-- whole zone, and a route that is shown or started must be the one that was worked out. Only what a route needs is kept, not the ground.
 local function Slim(routes)
     local out = {}
     for _, r in ipairs(routes) do
@@ -993,14 +1767,28 @@ local function Slim(routes)
         for k2, v in pairs(r) do
             if k2 ~= "order" and k2 ~= "satItems" then c[k2] = v end
         end
-        if r.sweep and r.order then
-            -- a sweep keeps its stops (making them again takes a search of the whole zone); only what the route needs, not the ground
+        if r.order then
             c.order = {}
             for i, s2 in ipairs(r.order) do
                 local types = {}
                 for k2, v in pairs(s2.types) do types[k2] = v end
+                local covers
+                for _, cv in ipairs(s2.covers or {}) do
+                    covers = covers or {}
+                    local ct = {}
+                    for k2, v in pairs(cv.types) do ct[k2] = v end
+                    covers[#covers + 1] = { x = cv.x, y = cv.y, px = cv.px, py = cv.py, value = cv.value, work = cv.work, types = ct, n = cv.n, detour = cv.detour }
+                end
+                local members
+                for _, m in ipairs(s2.members or {}) do
+                    members = members or {}
+                    local mt = {}
+                    for k2, v in pairs(m.types) do mt[k2] = v end
+                    members[#members + 1] = { x = m.x, y = m.y, px = m.px, py = m.py, types = mt, n = m.n, value = m.value }
+                end
                 c.order[i] = { x = s2.x, y = s2.y, px = s2.px, py = s2.py, n = s2.n, value = s2.value, work = s2.work, types = types, k = s2.k, pk = s2.pk,
-                               flight = s2.flight, keep = s2.keep, label = s2.label, role = s2.role, backSeconds = s2.backSeconds }
+                               flight = s2.flight, keep = s2.keep, label = s2.label, role = s2.role, backSeconds = s2.backSeconds, covers = covers,
+                               members = members, hot = s2.hot and { radius = s2.hot.radius, count = s2.hot.count } or nil }
             end
         end
         c.types = {}
@@ -1018,36 +1806,204 @@ local function Slim(routes)
     return out
 end
 
+-- On disk the stops of a route are packed into one short string each: thousands of small tables with long numbers made the saved variables
+-- several megabytes (slow to load at login and to write at logout). Node names become numbers into the route's own name list, numbers keep
+-- 6 digits, and the yards (x, y) are worked out again from the map position (px, py) and the zone's size. Flight-master stops (rare, with
+-- labels) stay tables around their string.
+local PACK_V = 2
+local function Num(v)
+    if v == nil then return "" end
+    if v == math.floor(v) and v > -1e15 and v < 1e15 then return ("%d"):format(v) end          -- (keys and counts stay exact)
+    return ("%.6g"):format(v)
+end
+local function PackTypes(types, names, index)
+    local t = {}
+    for name, share in pairs(types or {}) do
+        local i = index[name]
+        if not i then i = #names + 1; names[i] = name; index[name] = i end
+        t[#t + 1] = i .. "=" .. Num(share)
+    end
+    table.sort(t)
+    return table.concat(t, "+")
+end
+local function PackStop(s, names, index)
+    local m, cv = {}, {}
+    for _, o in ipairs(s.members or {}) do
+        m[#m + 1] = table.concat({ Num(o.px), Num(o.py), Num(o.n), Num(o.value), PackTypes(o.types, names, index) }, ",")
+    end
+    for _, o in ipairs(s.covers or {}) do
+        cv[#cv + 1] = table.concat({ Num(o.px), Num(o.py), Num(o.n), Num(o.value), Num(o.work), Num(o.detour), PackTypes(o.types, names, index) }, ",")
+    end
+    local str = table.concat({
+        table.concat({ Num(s.px), Num(s.py), Num(s.n), Num(s.value), Num(s.work), Num(s.k), Num(s.pk) }, ","),
+        PackTypes(s.types, names, index),
+        s.members and table.concat(m, "/") or "-",
+        s.covers and table.concat(cv, "/") or "-",
+        s.hot and (Num(s.hot.radius) .. "," .. Num(s.hot.count)) or "",
+    }, ";")
+    if s.flight or s.keep or s.label or s.role or s.backSeconds then
+        return { s = str, flight = s.flight, keep = s.keep, label = s.label, role = s.role, backSeconds = s.backSeconds }
+    end
+    return str
+end
+local function Pack(routes)
+    local out = {}
+    for _, r in ipairs(Slim(routes)) do
+        if r.order then
+            local names, index, packed = {}, {}, {}
+            for i, s in ipairs(r.order) do packed[i] = PackStop(s, names, index) end
+            r.order, r.packed, r.names = nil, packed, names
+        end
+        out[#out + 1] = r
+    end
+    return out
+end
+
+local function Fields(str, sep)
+    local t = {}
+    for v in (str .. sep):gmatch("(.-)%" .. sep) do t[#t + 1] = v end
+    return t
+end
+local function N(v) return v ~= "" and tonumber(v) or nil end
+local function UnpackTypes(str, names)
+    local t = {}
+    if str == "" then return t end
+    for _, kv in ipairs(Fields(str, "+")) do
+        local i, share = kv:match("^(%d+)=(.*)$")
+        local name = i and names[tonumber(i)]
+        if name then t[name] = tonumber(share) end
+    end
+    return t
+end
+local function UnpackStop(p, names, zy)
+    local extra
+    if type(p) == "table" then extra, p = p, p.s end
+    local sec = Fields(p, ";")
+    local b = Fields(sec[1], ",")
+    local function XY(o)
+        if zy and o.px then o.x, o.y = o.px / 100 * zy.w, o.py / 100 * zy.h end
+        return o
+    end
+    local s = XY({ px = N(b[1]), py = N(b[2]), n = N(b[3]), value = N(b[4]), work = N(b[5]), k = N(b[6]), pk = N(b[7]),
+                   types = UnpackTypes(sec[2] or "", names) })
+    if sec[3] and sec[3] ~= "-" then
+        s.members = {}
+        if sec[3] ~= "" then
+            for _, e in ipairs(Fields(sec[3], "/")) do
+                local f = Fields(e, ",")
+                s.members[#s.members + 1] = XY({ px = N(f[1]), py = N(f[2]), n = N(f[3]), value = N(f[4]), types = UnpackTypes(f[5] or "", names) })
+            end
+        end
+    end
+    if sec[4] and sec[4] ~= "-" then
+        s.covers = {}
+        if sec[4] ~= "" then
+            for _, e in ipairs(Fields(sec[4], "/")) do
+                local f = Fields(e, ",")
+                s.covers[#s.covers + 1] = XY({ px = N(f[1]), py = N(f[2]), n = N(f[3]), value = N(f[4]), work = N(f[5]), detour = N(f[6]),
+                                               types = UnpackTypes(f[7] or "", names) })
+            end
+        end
+    end
+    if sec[5] and sec[5] ~= "" then
+        local h = Fields(sec[5], ",")
+        s.hot = { radius = N(h[1]), count = N(h[2]) }
+    end
+    if extra then
+        s.flight, s.keep, s.label, s.role, s.backSeconds = extra.flight, extra.keep, extra.label, extra.role, extra.backSeconds
+    end
+    return s
+end
+-- the saved routes as the add-on uses them (a copy: what is saved stays packed). A route's stops are unpacked the first time they are asked
+-- for (the list of routes only needs the totals; a route shown on the map or started needs its stops), so opening the page does not stall.
+local function UnpackOrder(packed, names, zone)
+    local zy = ZoneYards(zone)
+    local order = {}
+    for i, p in ipairs(packed) do order[i] = UnpackStop(p, names or {}, zy) end
+    return order
+end
+local function Unpack(saved)
+    local out = {}
+    for _, r in ipairs(saved) do
+        local c = {}
+        for k2, v in pairs(r) do if k2 ~= "packed" and k2 ~= "names" then c[k2] = v end end
+        if r.packed then
+            local packed, names = r.packed, r.names
+            setmetatable(c, { __index = function(t, k)
+                if k ~= "order" then return nil end
+                setmetatable(t, nil)
+                local ok, order = pcall(UnpackOrder, packed, names, t.zone)
+                order = ok and order or nil
+                rawset(t, "order", order)
+                return order
+            end })
+        end
+        out[#out + 1] = c
+    end
+    return out
+end
+Farm.PackRoutes, Farm.UnpackRoutes = Pack, Unpack           -- (for tests)
+
+-- the saved routes of a slot, ready to use: nil if there are none for this key
+local cleaned = false
+local function Saved(slot, key)
+    if not cleaned then                                                       -- saves in the old, unpacked form go (once a session)
+        cleaned = true
+        for k2, v in pairs(FG.db.farmCache) do
+            if type(v) ~= "table" or v.v ~= PACK_V then FG.db.farmCache[k2] = nil end
+        end
+    end
+    local saved = FG.db.farmCache[slot]
+    if not (saved and saved.key == key and saved.routes and #saved.routes > 0) then return nil end
+    local ok, routes = pcall(Unpack, saved.routes)
+    return ok and routes or nil
+end
+
+-- keeps the routes of a slot, and forgets the other slots of the same kind that were made with other prices or an older model (their key
+-- can never match again)
+local function Save(kind, slot, key, routes)
+    local stamp = Stamp()
+    for k2, v in pairs(FG.db.farmCache) do
+        if k2 ~= slot and k2:find("^" .. kind .. "|") and not (type(v) == "table" and v.v == PACK_V and type(v.key) == "string"
+            and v.key:sub(-#stamp) == stamp) then
+            FG.db.farmCache[k2] = nil
+        end
+    end
+    FG.db.farmCache[slot] = { key = key, routes = Pack(routes), v = PACK_V }
+end
+
 -- the routes if they are already there (in the memory, or saved for these prices and settings), without working anything out
 function Farm.Cached(kind, opts)
-    local key = kind .. "|" .. tostring(opts.skill) .. "|" .. tostring(opts.fit) .. "|" .. tostring(opts.mount) .. "|" .. (opts.level or 0) .. "|" .. Stamp()
+    local key = Key(kind, opts)
     local c = routeCache[kind]
-    if c and c.key == key and c.routes then return c.routes end
+    if c and c.key == key and c.routes then return Farm.Calibrate(kind, c.routes) end
     if c and c.key == key and not c.routes then return nil, true end                 -- being worked out right now
     FG.db.farmCache = FG.db.farmCache or {}
-    local saved = FG.db.farmCache[kind .. "|" .. tostring(opts.skill) .. "|" .. tostring(opts.fit) .. "|" .. tostring(opts.mount)]
-    if saved and saved.key == key and saved.routes and #saved.routes > 0 then
-        routeCache[kind] = { key = key, routes = saved.routes, waiting = {} }
-        return saved.routes
+    local saved = Saved(Slot(kind, opts), key)
+    if saved then
+        routeCache[kind] = { key = key, routes = saved, waiting = {} }
+        return Farm.Calibrate(kind, saved)
     end
     return nil
 end
 
 -- Routes come from the memory, or from the saved ones, as long as the prices and the settings are the same; they are only worked out
--- again after a new scan (or another price source), when you ask for it (Recalculate), or when the model changes.
+-- again after a new scan (or another price source), when you ask for it (Recalculate), when a new kind comes within your skill, or when the
+-- model changes.
 function Farm.Routes(kind, opts, done)
-    local key = kind .. "|" .. tostring(opts.skill) .. "|" .. tostring(opts.fit) .. "|" .. tostring(opts.mount) .. "|" .. (opts.level or 0) .. "|" .. Stamp()
+    local key = Key(kind, opts)
+    local slot = Slot(kind, opts)
     local c = routeCache[kind]
     if c and c.key == key then
-        if c.routes then done(c.routes, true) return end
+        if c.routes then done(Farm.Calibrate(kind, c.routes), true) return end
         c.waiting[#c.waiting + 1] = done
         return
     end
     FG.db.farmCache = FG.db.farmCache or {}
-    local saved = FG.db.farmCache[kind .. "|" .. tostring(opts.skill) .. "|" .. tostring(opts.fit) .. "|" .. tostring(opts.mount)]
-    if saved and saved.key == key and saved.routes and #saved.routes > 0 then
-        routeCache[kind] = { key = key, routes = saved.routes, waiting = {} }
-        done(saved.routes, true)
+    local saved = Saved(slot, key)
+    if saved then
+        routeCache[kind] = { key = key, routes = saved, waiting = {} }
+        done(Farm.Calibrate(kind, saved), true)
         return
     end
     c = { key = key, waiting = { done } }
@@ -1055,8 +2011,12 @@ function Farm.Routes(kind, opts, done)
     Farm.Build(kind, opts, function(routes)
         if routeCache[kind] ~= c then return end
         c.routes = routes
-        FG.db.farmCache[kind .. "|" .. tostring(opts.skill) .. "|" .. tostring(opts.fit) .. "|" .. tostring(opts.mount)] = { key = key, routes = Slim(routes) }
-        for _, cb in ipairs(c.waiting) do pcall(cb, routes, false) end
+        local ok, err = pcall(Save, kind, slot, key, routes)
+        if not ok and geterrorhandler then geterrorhandler()(err) end
+        for _, cb in ipairs(c.waiting) do
+            local ok, err = pcall(cb, routes, false)
+            if not ok and geterrorhandler then geterrorhandler()(err) end
+        end
         c.waiting = {}
     end)
 end
@@ -1073,33 +2033,45 @@ function Farm.Invalidate(kind)
     cache = {}
 end
 
--- A route kept without its stops gets them back: the same targets, the same zone, the same part of it.
+-- A route kept without its stops gets them back: the same targets, the same zone (and, for a skinning loop, the same area).
 function Farm.Materialize(r)
     if r.order then return r end
     local spec = r.spec
     if not spec then return r end
-    local targets, _, mount = Prepare(r.kind, r.opts or {})
+    local targets, _, mount, level = Prepare(r.kind, r.opts or {})
+    if spec.dungeon then                                     -- a dungeon: its entrance
+        local made = DungeonRoute(r.kind, spec.dungeon, D.dungeonBeasts and D.dungeonBeasts[spec.dungeon] or {}, r.opts or {}, mount, level)
+        if made then r.order = made.order end
+        return r
+    end
     local byName = {}
     for _, t in ipairs(targets) do byName[t.name] = t end
-    local chosen, inChosen = {}, {}
+    local chosen = {}
     for _, nm in ipairs(spec.names) do
-        if byName[nm] then chosen[#chosen + 1] = byName[nm]; inChosen[nm] = true end
+        if byName[nm] then chosen[#chosen + 1] = byName[nm] end
     end
-    local rest = {}                                    -- the other kinds of the zone: the same list, in the same order, as when the route was made
-    for _, t in ipairs(targets) do
-        if t.points[spec.zone] and not inChosen[t.name] then rest[#rest + 1] = t end
-    end
-    table.sort(rest, function(a, b) if a.value ~= b.value then return a.value > b.value end return a.name < b.name end)
-    local restStops = #rest > 0 and MakeStops(spec.zone, rest) or nil
-    local stops = MakeStops(spec.zone, chosen)
+    local stops = MakeStops(spec.zone, chosen, spec.hunt and Farm.HUNT_RADIUS or nil)
     if not stops then return r end
-    local group = stops
-    if spec.k > 1 then
-        local rg = Regions(stops, spec.k)
-        group = rg and rg[spec.g] or stops
+    rowBudget = Farm.ROW_BUDGET_MAIN_MS
+    local made
+    if spec.hunt then
+        made = RouteFor(r.kind, spec.zone, chosen, stops, mount, nil, nil, true, { minMobs = 0 })
+    elseif r.loop and r.area then
+        local zy = ZoneYards(spec.zone)
+        local cx, cy = r.area.px / 100 * zy.w, r.area.py / 100 * zy.h
+        local members = {}
+        for _, o in ipairs(stops) do
+            if (o.x - cx) ^ 2 + (o.y - cy) ^ 2 <= r.area.radius ^ 2 then members[#members + 1] = o end
+        end
+        if #members >= 3 then
+            made = RouteFor(r.kind, spec.zone, chosen, members, mount, nil, nil, true,
+                { minMobs = r.small and Farm.MIN_MOBS_FALLBACK or Farm.MIN_MOBS })
+        end
+    else
+        made = RouteFor(r.kind, spec.zone, chosen, stops, mount, nil, nil, false)
     end
-    local made = RouteFor(r.kind, spec.zone, chosen, group, mount, restStops, rest)
-    r.order = made.order
+    rowBudget = 0
+    if made then r.order = made.order end
     return r
 end
 
@@ -1119,15 +2091,16 @@ function Farm.LevelLoop(kind, zone, mainName, skill)
     if not ZoneYards(zone) then return nil end
     local level = (UnitLevel and UnitLevel("player")) or 1
     local mount = Farm.MountSpeed(level)
+    Farm.RUN = FG.RunSpeed and FG:RunSpeed() or 7
     local main, rest = nil, {}
     for _, t in ipairs(Farm.Targets(kind)) do
-        if t.points[zone] then
+        if t.points[zone] and not t.elite then                                   -- (no elites in the leveling loops)
             local chance = FG.GatherChance({ req = t.req }, skill)
             local c = {}
             for k2, v in pairs(t) do c[k2] = v end
             c.value = math.max(chance, t.name == mainName and 0.2 or 0)
             if t.mob then c.work = Farm.KillSeconds(t.level, level, t.hp) + Farm.SKIN_TIME + Farm.PULL_TIME
-            else c.work = t.handle end                                              -- one tap: a node gives a single skill point
+            else c.work = Farm.HANDLE[kind] or t.handle end                       -- one tap: a node gives a single skill point
             c.respawn = Farm.RESPAWN[kind]
             if t.name == mainName then main = c elseif c.value > 0 then rest[#rest + 1] = c end
         end
@@ -1137,8 +2110,10 @@ function Farm.LevelLoop(kind, zone, mainName, skill)
     local stops = MakeStops(zone, { main })
     if not stops or #stops < 3 then return nil end
     local restStops = #rest > 0 and MakeStops(zone, rest) or nil
+    rowBudget = Farm.ROW_BUDGET_MAIN_MS
     local order = Tour(stops)
-    order = Prune(order, mount, main.respawn)
+    order = Prune(order, mount, main.respawn, { loop = true })
     order = Absorb(order, restStops, mount, main.respawn)
+    rowBudget = 0
     return order
 end

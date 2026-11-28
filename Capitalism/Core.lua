@@ -7,7 +7,13 @@ local GetItemInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
 local GetItemInfoInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
 FG.GetItemInfo = GetItemInfo
 
-FG.version = "1.1.0"
+-- the version is the one in Capitalism.toc (## Version), so there is only one place to change it
+do
+    local meta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+    local ok, v = false, nil
+    if meta then ok, v = pcall(meta, ADDON, "Version") end
+    FG.version = (ok and v) or "2.2.0"
+end
 FG.AH_CUT = 0.05                              -- auction house cut
 FG.OWN_FRESH_SECONDS = 6 * 3600               -- own scan counts as "fresh" for this long
 FG.SCARCE = { [249427] = true, [249428] = true, [249429] = true } -- Pristine Leather / Hide / Scale
@@ -44,6 +50,8 @@ local defaults = {
     lockPos = false,          -- lock the window position
     tooltipPrice = true,      -- show the Auction House price in item tooltips
     hideThin = false,         -- hide items whose Auction House price looks parked or manipulated
+    minimapButton = true,     -- the button on the minimap that opens the window (MinimapButton.lua)
+    minimapPos = 200,         -- where it sits round the minimap: degrees, 0 = right, counter-clockwise
     scale = 1.0,              -- window scale
     pos = nil,
     ui = {
@@ -71,6 +79,20 @@ end
 ---------------------------------------------------------------------------
 -- Small helpers
 ---------------------------------------------------------------------------
+-- Secret values: in combat (and in some places) the game hands out some numbers - your speed, your facing, your position - as "secret"
+-- values that an add-on may not compare or calculate with (doing so is an error, every time). FG.Plain gives back the values it was given,
+-- with every secret one replaced by nil, so the caller simply skips that moment: FG.Plain(GetUnitSpeed("player")).
+local isSecret = rawget(_G, "issecretvalue")
+function FG.Plain(a, b, c, d)
+    if isSecret then
+        if isSecret(a) then a = nil end
+        if isSecret(b) then b = nil end
+        if isSecret(c) then c = nil end
+        if isSecret(d) then d = nil end
+    end
+    return a, b, c, d
+end
+
 function FG:Print(msg)
     DEFAULT_CHAT_FRAME:AddMessage("|cffffd100Capitalism!|r " .. tostring(msg))
 end
@@ -105,9 +127,68 @@ function FG:PlayerFaction()
     return nil
 end
 
-function FG:ItemName(id)
+-- Item names. The game only knows an item's name once its data is loaded, and an item that has just come into the bags (or one never
+-- seen this session) often is not: asking then gives nothing. So a missing name is asked for (RequestLoadItemDataByID), and when it
+-- arrives (GET_ITEM_INFO_RECEIVED) it is kept in db.itemNames - the next session knows it at once - and the open views are drawn
+-- again (FG:ItemNamesChanged). Until then the name from the shipped data, or "Item #id", stands in.
+local namePending = {}
+
+local function KnownName(id)
     local name = GetItemInfo and GetItemInfo(id)
-    return name or D.names[id] or ("item:" .. tostring(id))
+    if not name and C_Item and C_Item.GetItemNameByID then
+        local ok, n = pcall(C_Item.GetItemNameByID, id)
+        if ok then name = n end
+    end
+    if name == "" then name = nil end
+    return name
+end
+
+function FG:ItemName(id)
+    if id == nil then return "?" end
+    local name = KnownName(id)
+    if name then
+        local cache = FG.db and FG.db.itemNames
+        if cache and cache[id] and cache[id] ~= name then cache[id] = name end      -- (a renamed item)
+        return name
+    end
+    name = D.names[id] or (FG.db and FG.db.itemNames and FG.db.itemNames[id])
+    if type(id) == "number" and not namePending[id] and C_Item and C_Item.RequestLoadItemDataByID then
+        namePending[id] = true
+        pcall(C_Item.RequestLoadItemDataByID, id)
+    end
+    return name or ("Item #" .. tostring(id))
+end
+
+-- a name asked for has arrived: keep it, and draw the open lists again (once, a moment after the last one)
+local namesDirty
+function FG:OnItemNameArrived(id, ok)
+    if not (id and namePending[id] == true) then return end
+    if ok == false then namePending[id] = "unknown" return end     -- (the server does not know this item: not asked again)
+    namePending[id] = nil
+    local name = KnownName(id)
+    if name and FG.db then
+        if not D.names[id] then
+            FG.db.itemNames = FG.db.itemNames or {}
+            FG.db.itemNames[id] = name
+        end
+    end
+    if namesDirty then return end
+    namesDirty = true
+    C_Timer.After(0.3, function()
+        namesDirty = false
+        if FG.ItemNamesChanged then FG:ItemNamesChanged() end
+    end)
+end
+
+-- what shows item names, drawn again when names arrive
+function FG:ItemNamesChanged()
+    if self.Tracker and self.Tracker.RefreshNames then pcall(self.Tracker.RefreshNames) end
+    if self.FarmRun and self.FarmRun.RefreshNames then pcall(self.FarmRun.RefreshNames) end
+    local M = self.M
+    if M and M.frame and M.frame:IsShown() and M.current and M.pages and M.pages[M.current] then
+        local obj = M.pages[M.current].obj
+        if obj and obj.Refresh then pcall(obj.Refresh, obj, "names") end      -- "names": a quiet redraw, no opening animation
+    end
 end
 
 function FG:ItemIcon(id)
@@ -121,7 +202,7 @@ end
 function FG:ColoredItemName(id, quality)
     local name = self:ItemName(id)
     local q
-    if GetItemInfo then
+    if GetItemInfo and id then
         local _, _, qq = GetItemInfo(id)
         q = qq
     end
@@ -385,22 +466,20 @@ end
 
 -- Returns a table describing one recipe at current prices, or nil if a reagent has no price.
 function FG:EvalRecipe(r)
-    local cost, usedSnap = 0, false
+    local cost = 0
     local lines = {}
     for i, g in ipairs(r[11]) do
         local p, tag = self:ReagentPrice(g[1])
         if not p then return nil end
-        if tag == "snap" then usedSnap = true end
         cost = cost + p * g[2]
         lines[i] = { id = g[1], qty = g[2], price = p, tag = tag }
     end
     local itemId, yield = r[4], r[5]
-    local ahUnit, ahTag = self:GetPrice(itemId)
+    local ahUnit = self:GetPrice(itemId)
     local sell, profit, margin
     local vend = self:VendorSellPrice(itemId, r[6]) * yield
     local trust
     if ahUnit then
-        if ahTag == "snap" then usedSnap = true end
         trust = self:PriceTrust(itemId, cost / math.max(yield, 1))
         -- a price that is not a market price is not what the item will sell for: the vendor price is
         sell = trust and vend or ahUnit * yield * (1 - self.AH_CUT)
@@ -408,7 +487,7 @@ function FG:EvalRecipe(r)
         margin = cost > 0 and (profit / cost * 100) or 0
     end
     return {
-        r = r, cost = cost, lines = lines, snap = usedSnap,
+        r = r, cost = cost, lines = lines,
         ahUnit = ahUnit, sell = sell, profit = profit, margin = margin, trust = trust,
         listed = ahUnit and self:ListedQuantity(itemId) or nil,
         vendor = vend, vprofit = vend - cost,
@@ -421,13 +500,12 @@ end
 -- Skinning
 ---------------------------------------------------------------------------
 function FG:EvalMob(m)
-    local ev, scarce, usedSnap = 0, 0, false
+    local ev, scarce = 0, 0
     local drops = {}
     local anyTrust
     for _, d in ipairs(m[7]) do
         local p, tag = self:GetPrice(d[1])
         if p then
-            if tag == "snap" then usedSnap = true end
             local trust = self:PriceTrust(d[1], nil)
             if trust then                                   -- a parked or manipulated price: the vendor price is what it is worth
                 anyTrust = trust
@@ -443,7 +521,7 @@ function FG:EvalMob(m)
     local isDungeon = false
     for _, z in ipairs(m[4]) do if D.instances[z] then isDungeon = true end end
     return {
-        m = m, ev = ev, scarce = scarce, snap = usedSnap, drops = drops, trust = anyTrust,
+        m = m, ev = ev, scarce = scarce, drops = drops, trust = anyTrust,
         skill = FG.SkinSkillFor(m[3]), dungeon = isDungeon, elite = (m[5] == 1 or m[5] == 2),
     }
 end
@@ -478,7 +556,7 @@ function FG:EvalGather(entry)
         end
     end
     return {
-        id = id, objs = sorted, price = price, tag = tag, snap = (tag == "snap"), trust = trust, rawPrice = rawPrice,
+        id = id, objs = sorted, price = price, tag = tag, trust = trust, rawPrice = rawPrice,
         skill = minSkill or 0, bonus = (best and best[4] < 0.5) or false,
         zones = zones, listed = self:ListedQuantity(id),
     }
@@ -530,6 +608,7 @@ ev:SetScript("OnEvent", function(self, event, arg1, ...)
     elseif event == "AUCTION_ITEM_LIST_UPDATE" then
         if FG.OnAuctionListUpdate then FG:OnAuctionListUpdate() end
     elseif event == "GET_ITEM_INFO_RECEIVED" then
+        FG:OnItemNameArrived(arg1, ...)
         if FG.OnItemInfo then FG:OnItemInfo() end
     end
 end)
@@ -649,6 +728,15 @@ SlashCmdList["CAPITALISM"] = function(msg)
         end
         FG.db.guideCmp = out
         FG:Print("guidecmp done: /reload to write CapitalismDB.guideCmp to disk.")
+    elseif msg == "planstats" or msg == "planstats debug" then
+        -- how often the leveling plan was made again this session, and how long that took; "debug" prints every plan as it is made
+        local s = FG.planStats or { made = 0, kept = 0, ms = 0, maxMs = 0 }
+        FG:Print(("Leveling plans this session: %d made (%.0f ms on average, longest %.0f ms), %d kept after a bag change."):format(
+            s.made, s.made > 0 and s.ms / s.made or 0, s.maxMs, s.kept))
+        if msg == "planstats debug" then
+            FG.db.planDebug = not FG.db.planDebug or nil
+            FG:Print("Printing each plan as it is made: " .. (FG.db.planDebug and "on" or "off"))
+        end
     elseif msg == "perf" then
         -- how long the planner takes (milliseconds), cold and warm: written to CapitalismDB.perf (read it after /reload)
         local out = {}
@@ -742,14 +830,64 @@ SlashCmdList["CAPITALISM"] = function(msg)
         local first = rows and rows[1] and rows[1][2] and rows[1][2][1]
         FG:Print(("gather %s: nodes=%s steps=%d rows=%s first=%s req=%s rate=%s"):format(key, tostring(plan and plan.nodes), plan and #plan.steps or -1,
             tostring(rows and #rows), tostring(first and first[1]), tostring(first and first[2]), tostring(first and first[4])))
+    elseif msg == "selftest" then
+        if FG.SelfTest then FG:SelfTest() end
+    elseif msg == "legs" then
+        FG.db.legsDebug = FG.FarmRun.DebugLegs()
+        FG:Print("Legs written to the saved variables (legsDebug).")
+    elseif msg == "mask" then
+        -- how much of each zone's map is the zone itself (the game's continent map decides)
+        local out = {}
+        for zone in pairs(FG.Data.terrainPrior or {}) do
+            local map = FG:MapIDForZone(zone)
+            local m = map and FG.Terrain.ZoneMask(map)
+            if m then
+                local n = 0
+                for i = 0, m.n * m.n - 1 do n = n + m.cells[i] end
+                out[#out + 1] = ("%s %d%%"):format(FG:ZoneName(zone), math.floor(n * 100 / (m.n * m.n)))
+            else
+                out[#out + 1] = (FG:ZoneName(zone) or tostring(zone)) .. " none"
+            end
+        end
+        table.sort(out)
+        FG.db.maskDebug = table.concat(out, "; ")
+        FG:Print("Zone masks: " .. FG.db.maskDebug:sub(1, 240) .. " ... (written to the saved variables)")
     elseif msg == "dir export" then
         if FG.Dir then FG:Print(("%d auctioneers written to the saved variables (reload to save them)."):format(FG.Dir.ExportAuctioneers())) end
     elseif msg == "dir" then
         if FG.Dir then FG:Print(FG.Dir.Stats()) end
     elseif msg == "ledger test" then
         if FG.LedgerSelfTest then FG:LedgerSelfTest() end
+    elseif msg:find("^detect") then
+        -- /cap detect on|off: "Node detected" / "Herb detected" on a gathering route. The game names the vein or herb you are next to (about 10
+        -- yards) through its soft target for interaction, which is only on for a gamepad by default: this turns it on for keyboard and mouse
+        -- (the game setting SoftTargetInteract), and off puts back what it was.
+        local want = msg:match("^detect%s+(%a+)")
+        local cur = GetCVar and GetCVar("SoftTargetInteract")
+        if want == "on" then
+            if cur ~= "3" then FG.db.softInteractWas = cur end
+            if SetCVar then SetCVar("SoftTargetInteract", "3") end
+            FG:Print("Node detection on: walking up to a vein or a herb of your route shows \"Node detected\" (the game's interact targeting is on for keyboard and mouse now; /cap detect off puts it back).")
+        elseif want == "off" then
+            if SetCVar then SetCVar("SoftTargetInteract", FG.db.softInteractWas or "1") end
+            FG.db.softInteractWas = nil
+            FG:Print("Node detection off: the game's interact targeting is back to how it was.")
+        else
+            FG:Print(("Node detection is %s. Use /cap detect on or /cap detect off."):format((cur == "2" or cur == "3") and "on" or "off"))
+        end
+    elseif msg:find("^terrain spread") then
+        -- /cap terrain spread <yards>: how far round you the ground counts as walkable while you walk (0 = only the ground you walk on)
+        local v = tonumber(msg:match("(%d+)"))
+        if v then FG.db.terrainSpread = math.max(0, math.min(80, v)) end
+        local now = FG.Terrain and FG.Terrain.SpreadYards and FG.Terrain.SpreadYards() or 0
+        FG:Print(("Map data: the ground within %d yards of you counts as walkable while you walk%s. Use /cap terrain spread <0-80>."):format(now,
+            now == 0 and " (off: only the ground you walk on)" or ""))
     elseif msg == "terrain" or msg == "mapdata" then
         if FG.TerrainUI then FG.TerrainUI.Toggle() end
+    elseif msg == "minimap" then
+        FG.db.minimapButton = not (FG.db.minimapButton ~= false)
+        if FG.UpdateMinimapButton then FG:UpdateMinimapButton() end
+        FG:Print("Minimap button " .. (FG.db.minimapButton and "shown." or "hidden. Type /cap minimap to show it again."))
     elseif msg == "setup" or msg == "style" then
         if FG.ShowSetup then FG:ShowSetup() end
     elseif msg == "reset" then

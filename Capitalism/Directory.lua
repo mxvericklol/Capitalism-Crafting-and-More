@@ -410,7 +410,7 @@ function Dir.Load(done)
         for i, p in ipairs(PROFS) do order[p] = i end
         table.sort(Dir.cats, function(a, b)
             if a.group ~= b.group then
-                local g = { Trainers = 1, Vendors = 2, Services = 3 }
+                local g = { Services = 1, Trainers = 2, Vendors = 3 }       -- the auctioneers first
                 return (g[a.group] or 9) < (g[b.group] or 9)
             end
             local oa, ob = order[a.label], order[b.label]
@@ -538,8 +538,8 @@ local function PlayerPoint()
     local map = C_Map.GetBestMapForUnit("player")
     local pos = map and C_Map.GetPlayerMapPosition(map, "player")
     if not pos then return nil end
-    local x, y = pos:GetXY()
-    if not x or (x == 0 and y == 0) then return nil end
+    local x, y = FG.Plain(pos:GetXY())
+    if not (x and y) or (x == 0 and y == 0) then return nil end
     return FG:NavPoint(map, x, y)
 end
 

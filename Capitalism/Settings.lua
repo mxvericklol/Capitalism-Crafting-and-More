@@ -36,6 +36,7 @@ function FG:ApplySettings()
     if self.ahButton then
         self.ahButton:SetShown(db.showButton ~= false)
     end
+    if self.UpdateMinimapButton then self:UpdateMinimapButton() end
 end
 
 local function StateText(on)

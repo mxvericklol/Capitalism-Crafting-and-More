@@ -232,7 +232,7 @@ local function OnAuctionSold(name, money)
     p.craft.revenue, p.craft.cost = p.craft.revenue + money, p.craft.cost + cost
     p.craft.profit, p.craft.sold = p.craft.profit + profit, p.craft.sold + qty
     Day(p).craft = Day(p).craft + profit
-    FG:Print(("Sold %dx %s: %s profit."):format(qty, name, FG.FormatMoney(floor(profit), true)))
+    -- (no chat line here: the ledger, Ledger.lua, reports every sale; this older record only feeds the Classic Profit tab)
     if FG.ProfitUpdate then FG:ProfitUpdate() end
 end
 
@@ -288,6 +288,8 @@ for _, e in ipairs({ "CHAT_MSG_LOOT", "CHAT_MSG_MONEY", "MAIL_SHOW", "MAIL_INBOX
     pcall(ev.RegisterEvent, ev, e)
 end
 ev:SetScript("OnEvent", function(_, event, msg, ...)
+    msg = FG.Plain(msg)                                  -- (a secret value in combat: that message is skipped)
+    if msg == nil and event:find("^CHAT_MSG") then return end
     if not FG.db then return end
     if event == "CHAT_MSG_LOOT" then
         local P = Patterns()

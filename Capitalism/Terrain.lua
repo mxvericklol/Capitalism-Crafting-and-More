@@ -5,6 +5,9 @@
 -- cells on each zone map (a cell is 0.4 percent of the map, about 15 to 30 yards). What is kept per cell:
 --   walked (1)   the player walked or rode through it
 --   swim   (2)   the player swam through it (slow, avoided when there is another way)
+--   near   (4)   ground round the player while walking (T.SpreadYards, 25 yards by default): open ground is wide, so the ground beside a walk is
+--                walkable too. It spreads out from where the player is and stops at a wall (a cliff of the zone map, another zone's ground),
+--                so it never reaches over a ridge. Ground really walked counts a little more than ground beside a walk.
 -- Each step between two samples is drawn cell by cell, so a path is an unbroken line of cells. A path is only drawn between samples that
 -- are close in time and in space: a flight, a portal, a loading screen, death, a fall or a mount in the air breaks the line, so the data
 -- never claims a way over a cliff. Nothing is kept inside instances, on a taxi, while dead, or while flying.
@@ -21,8 +24,9 @@ FG.Terrain = T
 
 T.GRID = 250
 local GRID = T.GRID
-local F_WALK, F_SWIM = 1, 2
-T.F_WALK, T.F_SWIM = F_WALK, F_SWIM
+local F_WALK, F_SWIM, F_NEAR = 1, 2, 4
+T.F_WALK, T.F_SWIM, T.F_NEAR = F_WALK, F_SWIM, F_NEAR
+T.SPREAD_YARDS = 25                -- the default reach of the ground beside a walk (FG.db.terrainSpread overrides it; 0 turns it off)
 
 local MAX_STEP_YARDS = 45          -- a step longer than this between two samples is not a walk (a teleport, a flight, a loading screen)
 local MIN_STEP_YARDS = 5           -- samples are taken after this much movement
@@ -101,7 +105,7 @@ end
 local function Zone(map)
     local z = zones[map]
     if z then return z end
-    z = { cells = {}, shipped = {}, n = 0 }
+    z = { cells = {}, shipped = {}, n = 0, map = map }
     local own = DB().zones[map]
     if own then
         Decode(own, z.cells)
@@ -193,9 +197,11 @@ local function Mark(z, cx, cy, flag)
         z.cells[idx] = flag
         z.n = z.n + 1
         z.dirty = true
+        if T.MarkField then T.MarkField(z.map, idx, flag, true) end           -- the route field of this map takes it at once
     elseif bit.band(old, flag) == 0 then
         z.cells[idx] = bit.bor(old, flag)
         z.dirty = true
+        if T.MarkField then T.MarkField(z.map, idx, z.cells[idx], false) end
     end
 end
 
@@ -213,6 +219,45 @@ local function Line(z, x0, y0, x1, y1, flag)
         if e2 <= dx then err = err + dx; y0 = y0 + sy end
     end
 end
+
+-- The ground beside a walk: from the player's cell, the cells within the reach (in yards, so it is the same on a small zone map and on a
+-- big one) that can be reached without passing a wall, marked "near". A flood over the four sides of each cell, so it cannot slip through
+-- the corner of a wall.
+function T.SpreadYards()
+    local v = FG.db and FG.db.terrainSpread
+    if type(v) == "number" then return math.max(0, math.min(80, v)) end
+    return T.SPREAD_YARDS
+end
+
+local N4X, N4Y = { 1, -1, 0, 0 }, { 0, 0, 1, -1 }
+local function Spread(z, map, cx, cy)
+    local R = T.SpreadYards()
+    if R <= 0 or not (rec.w and rec.h) then return end
+    local cw, ch = rec.w / GRID, rec.h / GRID
+    if R < cw and R < ch then return end
+    local R2 = R * R
+    local wallAt = T.WallAt
+    local seen = { [cy * GRID + cx] = true }
+    local qx, qy, qi = { cx }, { cy }, 1
+    while qi <= #qx do
+        local x, y = qx[qi], qy[qi]
+        qi = qi + 1
+        for n = 1, 4 do
+            local nx, ny = x + N4X[n], y + N4Y[n]
+            if nx >= 0 and ny >= 0 and nx < GRID and ny < GRID then
+                local i = ny * GRID + nx
+                if not seen[i] and ((nx - cx) * cw) ^ 2 + ((ny - cy) * ch) ^ 2 <= R2 then
+                    seen[i] = true
+                    if not (wallAt and wallAt(map, nx, ny)) then
+                        Mark(z, nx, ny, F_NEAR)
+                        qx[#qx + 1], qy[#qy + 1] = nx, ny
+                    end
+                end
+            end
+        end
+    end
+end
+T.Spread = Spread                  -- (for tests)
 
 local function Break() rec.x, rec.y, rec.cx, rec.cy = nil, nil, nil, nil end
 
@@ -240,8 +285,8 @@ local function Tick()
     end
     local pos = C_Map.GetPlayerMapPosition(map, "player")
     if not pos then Break() return end
-    local x, y = pos:GetXY()
-    if not x or (x == 0 and y == 0) then Break() return end
+    local x, y = FG.Plain(pos:GetXY())
+    if not (x and y) or (x == 0 and y == 0) then Break() return end
     rec.live = true
     -- a fall (more than a moment in the air) breaks the path: nothing is claimed about the way down
     if IsFalling and IsFalling() then
@@ -260,6 +305,7 @@ local function Tick()
     if not rec.x then
         rec.x, rec.y, rec.cx, rec.cy = x, y, cx, cy
         Mark(z, cx, cy, flag)
+        if flag == F_WALK then Spread(z, map, cx, cy) end
         return
     end
     local dist = math.sqrt(((x - rec.x) * rec.w) ^ 2 + ((y - rec.y) * rec.h) ^ 2)
@@ -267,13 +313,17 @@ local function Tick()
     if dist > MAX_STEP_YARDS then              -- not a walk: a flight, a portal, a loading screen
         rec.x, rec.y, rec.cx, rec.cy = x, y, cx, cy
         Mark(z, cx, cy, flag)
+        if flag == F_WALK then Spread(z, map, cx, cy) end
         return
     end
     Line(z, rec.cx, rec.cy, cx, cy, flag)
+    if flag == F_WALK then Spread(z, map, cx, cy) end           -- (every few yards: the spreads overlap into one wide band)
     rec.x, rec.y, rec.cx, rec.cy = x, y, cx, cy
     rec.samples = rec.samples + 1
     rec.lastAt = GetTime()
 end
+
+T.Tick = Tick                      -- (for tests: one sample of the recorder)
 
 local acc = 0
 local frame = CreateFrame("Frame")
@@ -361,9 +411,10 @@ local function SpawnPoints()
             for zone, pts in pairs(byZone) do
                 local list = spawnCache[zone]
                 if not list then list = {}; spawnCache[zone] = list end
-                for _, p in ipairs(pts) do
+                for k, p in ipairs(pts) do
                     local xi = math.floor(p / 1001)
                     list[#list + 1] = { xi / 1000, (p - xi * 1001) / 1000 }       -- tenths of a percent -> 0 to 1
+                    if T.Yield and k % 2000 == 0 then T.Yield() end
                 end
             end
         end
@@ -402,14 +453,47 @@ function T.SpawnPoints(zone) return SpawnPoints()[zone] end
 function T.SpawnPointsByZone() return SpawnPoints() end
 
 ---------------------------------------------------------------------------
--- The cost of ground, for the routes
---   from the 2D zone map (Data_TerrainPrior.lua): open ground 1, mountains 2.2 to 8 (crossed only when there is no way round), roads 0.55
---   from what players walked: a walked cell costs 0.6, whatever the map says (a path between peaks is a path)
--- A cost of 2 means: walking there takes twice as long as the same distance on open ground.
+-- The ground, for the routes. Every cell has two numbers:
+--   cost   what the path finder avoids (steering): open ground 1, a road a little less, slopes more, a cliff or another zone's ground a wall
+--   time   how much slower than open ground it is to cross (what a walk really takes): 1 on open ground, a road or ground players walked,
+--          up to 1.5 on a heavy slope or in water, 40 on a wall
+-- Distances and times use time; only the choice of the way uses cost. A way is never shorter than the straight line (time is 1 or more).
+--
+-- Where the numbers come from, the later overriding the earlier:
+--   1. the 2D zone map (Data_TerrainPrior.lua): read from the map art, which often takes dark forest or blighted ground for mountains, so its
+--      slopes only steer the way (B to D), and only its cliffs (F) are walls
+--   2. the spawn points of every node and beast of the zone (Data_Farm.lua): somebody gathered or killed there, so the ground round them is
+--      walkable whatever the map art says
+--   3. the ground players really walked (recorded, imported, shipped in Data_Terrain.lua)
+-- Another zone's ground (the zone mask) is a wall.
+--
+-- The grid is square on the map but not in yards (a zone map is about 1.5 times wider than tall in yards), so every step is weighed by its
+-- real length: sx, sy are the width and the height of a cell relative to a square cell of the same area.
 ---------------------------------------------------------------------------
-local PRIOR_COST = { A = 1.0, B = 7.0, C = 22.0, D = 80.0, E = 0.55, F = 5000 }       -- the ridges are close to walls: a path goes round them unless there is no way round
-local WALKED_COST, SWIM_COST = 0.6, 3.0
+local PRIOR_COST = { A = 1.0, B = 1.8, C = 4.0, D = 10.0, E = 0.85, F = 5000 }
+local PRIOR_TIME = { A = 1.0, B = 1.05, C = 1.2, D = 1.5, E = 1.0, F = 40 }
+local WALKED_COST, SWIM_COST, SPAWN_COST, NEAR_COST = 0.8, 5.0, 1.0, 0.9
+local SWIM_TIME, WALL_TIME = 1.5, 40
+local OUT_COST = 3000
+local WALL = 1000                  -- a cell that costs this or more is a wall
+local MIN_COST = 0.8               -- the cheapest cell there is (for the A* estimate)
+local SPAWN_RADIUS = 1             -- cells round a spawn point that are known to be walkable (3 x 3 cells, about 40 x 25 yards)
 local PG = 125
+T.WALL = WALL
+
+-- Walls checked by hand, where the map art cannot tell a ridge from forest: { [zone] = { { x1, y1, x2, y2 }, ... } }, the line of the ridge in
+-- percent of the zone map. Each is drawn about 3 cells thick (EXCLUDE_HALF either side), so neither a diagonal step nor the coarse grid
+-- slips through. Keep this list short: only ridges a player has reported.
+local EXCLUDE_HALF = 1.6
+T.EXCLUDE = {
+    -- Mount Hyjal: the ridge between the south-west valley and the valley to its north-east (the map art calls two thirds of Hyjal "steep", so the
+    -- prior cannot see it). Reported 2026-11-25: a mining route crossed it.
+    [616] = {
+        { 41.5, 41.8, 45.1, 46.3 },
+        { 45.1, 46.3, 48.0, 48.2 },
+        { 48.0, 48.2, 51.0, 49.4 },
+    },
+}
 
 local priors = {}
 local function Prior(zone)
@@ -421,51 +505,275 @@ local function Prior(zone)
     local pos = 0
     for code, len in s:gmatch("(%u)([%l%d]+)") do
         local n = FromB36(len)
-        local c = PRIOR_COST[code] or 1
-        for k = pos, pos + n - 1 do p[k] = c end
+        for k = pos, pos + n - 1 do p[k] = code end
         pos = pos + n
     end
     priors[zone] = p
     return p
 end
 
-local fields = {}
--- the cost field of a zone (zone id): { cost = { [cell index] = cost }, map, pairs = cache of line costs }
+---------------------------------------------------------------------------
+-- The zone itself. A zone's map is a rectangle, and the art round the zone (its neighbours, mountains, the sea) is on it too. A route must stay in
+-- its own zone: the game's continent map says which zone is at a point, so every cell of the zone's rectangle is asked once (a 63 x 63 sample,
+-- kept in the saved variables) and the cells that are another zone's are walls.
+-- Asking takes about 12 000 calls the first time: inside a route build it gives the game its turn every row (T.Yield, set by Farm.Build).
+---------------------------------------------------------------------------
+local MASK_N = 63
+local masks = {}
+
+local function ContinentMap(map)
+    if not (C_Map and C_Map.GetMapInfo) then return nil end
+    local info = C_Map.GetMapInfo(map)
+    local guard = 0
+    while info and guard < 10 do
+        if info.mapType == (Enum and Enum.UIMapType and Enum.UIMapType.Continent) then return info.mapID end
+        if not info.parentMapID or info.parentMapID == 0 then return nil end
+        info = C_Map.GetMapInfo(info.parentMapID)
+        guard = guard + 1
+    end
+end
+
+-- { n = 63, cells = { [j * 63 + i] = 1 inside the zone / 0 outside } } for a zone's map, or nil when the game cannot say
+function T.ZoneMask(map)
+    if not map then return nil end
+    local m = masks[map]
+    if m ~= nil then return m or nil end
+    local saved = FG.db and FG.db.zoneMasks and FG.db.zoneMasks[map]
+    if saved and #saved == MASK_N * MASK_N then
+        local cells = {}
+        for i = 1, #saved do cells[i - 1] = saved:byte(i) == 49 and 1 or 0 end
+        m = { n = MASK_N, cells = cells }
+        masks[map] = m
+        return m
+    end
+    local cont = ContinentMap(map)
+    if not (cont and C_Map.GetWorldPosFromMapPos and C_Map.GetMapPosFromWorldPos and C_Map.GetMapInfoAtPosition and CreateVector2D) then
+        masks[map] = false
+        return nil
+    end
+    local raw, inside = {}, 0
+    for j = 0, MASK_N - 1 do
+        for i = 0, MASK_N - 1 do
+            local x, y = (i + 0.5) / MASK_N, (j + 0.5) / MASK_N
+            local v = 0
+            local ok, inst, world = pcall(C_Map.GetWorldPosFromMapPos, map, CreateVector2D(x, y))
+            if ok and world then
+                local ok2, _, pos = pcall(C_Map.GetMapPosFromWorldPos, inst, world, cont)
+                if ok2 and pos then
+                    local px, py = pos:GetXY()
+                    local ok3, info = pcall(C_Map.GetMapInfoAtPosition, cont, px, py)
+                    if ok3 and info and info.mapID then
+                        if info.mapID == map then v = 1
+                        else
+                            local ci = C_Map.GetMapInfo(info.mapID)
+                            if ci and ci.parentMapID == map then v = 1 end         -- a part of this zone
+                        end
+                    end
+                end
+            end
+            raw[j * MASK_N + i] = v
+            inside = inside + v
+        end
+        if T.Yield then T.Yield() end
+        if masks[map] ~= nil then return masks[map] or nil end    -- worked out meanwhile (by a call that did not wait)
+    end
+    if inside < MASK_N * MASK_N * 0.08 then              -- the game could not place the zone: no mask
+        masks[map] = false
+        return nil
+    end
+    -- a cell next to the zone is the zone's (the edge of a sample is rough, and spots stand right on the border)
+    local cells, out = {}, {}
+    for j = 0, MASK_N - 1 do
+        for i = 0, MASK_N - 1 do
+            local v = raw[j * MASK_N + i]
+            if v == 0 then
+                for dj = -1, 1 do
+                    for di = -1, 1 do
+                        local a, b = i + di, j + dj
+                        if a >= 0 and b >= 0 and a < MASK_N and b < MASK_N and raw[b * MASK_N + a] == 1 then v = 1 end
+                    end
+                end
+            end
+            cells[j * MASK_N + i] = v
+            out[#out + 1] = v == 1 and "1" or "0"
+        end
+    end
+    m = { n = MASK_N, cells = cells }
+    masks[map] = m
+    if FG.db then
+        FG.db.zoneMasks = FG.db.zoneMasks or {}
+        FG.db.zoneMasks[map] = table.concat(out)
+    end
+    return m
+end
+
+---------------------------------------------------------------------------
+-- The field of a zone: { zone, map, cost, time, sx, sy, ... }. A field is two tables of 62 500 cells, so only the few used last are kept.
+-- Ground recorded while you walk goes into the field at once (T.MarkField, called by the recorder): the field is not made again for it.
+---------------------------------------------------------------------------
+local fields, fieldsByMap, fieldTick, FIELDS_KEPT = {}, {}, 0, 6
+
+local function Evict()
+    local n, oldest, oz = 0, nil, nil
+    for zone, f in pairs(fields) do
+        n = n + 1
+        if not oldest or f.used < oldest then oldest, oz = f.used, zone end
+    end
+    if n > FIELDS_KEPT and oz then
+        local f = fields[oz]
+        fields[oz] = nil
+        if f and f.map and fieldsByMap[f.map] == f then fieldsByMap[f.map] = nil end
+    end
+end
+
+-- the size of a cell relative to a square one of the same area (1, 1 when the game does not say how big the map is)
+local function CellShape(map)
+    local w, h
+    if map and FG.MapYards then w, h = FG.MapYards(map) end              -- (both values: "a and f()" would keep only the first)
+    if not (w and h and w > 0 and h > 0) then return 1, 1, nil end
+    local g = math.sqrt(w * h)
+    return w / g, h / g, g / GRID                         -- sx, sy, and the yards of a square cell of that area
+end
+
+local function Neighbours(sx, sy)
+    local dx = { 1, -1, 0, 0, 1, 1, -1, -1 }
+    local dy = { 0, 0, 1, -1, 1, -1, 1, -1 }
+    local w = {}
+    for n = 1, 8 do w[n] = math.sqrt((dx[n] * sx) ^ 2 + (dy[n] * sy) ^ 2) end
+    return dx, dy, w
+end
+
 function T.Field(zone)
+    fieldTick = fieldTick + 1
     local map = FG.MapIDForZone and FG:MapIDForZone(zone)
     local z = map and Zone(map)
     local own = z and z.n or 0
     local f = fields[zone]
-    if f and f.own == own then return f end
+    if f and f.own == own then f.used = fieldTick return f end
     local prior = Prior(zone)
-    local cost = {}
+    local cost, time = {}, {}
     for cy = 0, GRID - 1 do
         local prow = math.floor(cy / 2) * PG
         for cx = 0, GRID - 1 do
-            cost[cy * GRID + cx] = prior and prior[prow + math.floor(cx / 2)] or 1
+            local code = prior and prior[prow + math.floor(cx / 2)] or "A"
+            local i = cy * GRID + cx
+            cost[i], time[i] = PRIOR_COST[code] or 1, PRIOR_TIME[code] or 1
+        end
+        if T.Yield and cy % 10 == 9 then T.Yield() end               -- (inside a route build only: the game gets its turn)
+    end
+    -- ground that is another zone's: a wall, so no way of a route runs through it
+    local mask = map and T.ZoneMask(map)
+    if mask then
+        local N = mask.n
+        for cy = 0, GRID - 1 do
+            local my = math.floor(cy * N / GRID)
+            for cx = 0, GRID - 1 do
+                if mask.cells[my * N + math.floor(cx * N / GRID)] == 0 then
+                    local i = cy * GRID + cx
+                    cost[i], time[i] = OUT_COST, WALL_TIME
+                end
+            end
+            if T.Yield and cy % 10 == 9 then T.Yield() end
         end
     end
+    -- the spawn points, and the flight masters of the zone (people stand at both): walkable ground, whatever the map art says
+    local spawns = {}
+    for _, p in ipairs(SpawnPoints()[zone] or {}) do spawns[#spawns + 1] = p end
+    if map and FG.MapIDForName then
+        for _, fl in ipairs(D.flights or {}) do
+            if FG:MapIDForName(fl[3]) == map then spawns[#spawns + 1] = { fl[4] / 100, fl[5] / 100 } end
+        end
+    end
+    if #spawns > 0 then
+        for _, p in ipairs(spawns) do
+            local pcx, pcy = math.floor(p[1] * GRID), math.floor(p[2] * GRID)
+            for dy = -SPAWN_RADIUS, SPAWN_RADIUS do
+                for dx = -SPAWN_RADIUS, SPAWN_RADIUS do
+                    local cx, cy = pcx + dx, pcy + dy
+                    if cx >= 0 and cy >= 0 and cx < GRID and cy < GRID then
+                        local i = cy * GRID + cx
+                        if cost[i] > SPAWN_COST then cost[i], time[i] = SPAWN_COST, 1 end
+                    end
+                end
+            end
+        end
+    end
+    local sx, sy, cellYards = CellShape(map)
+    local ndx, ndy, nw = Neighbours(sx, sy)
+    f = { zone = zone, map = map, cost = cost, time = time, own = own, pairs = {}, used = fieldTick,
+          prior = (prior and true or false) or (mask ~= nil), masked = mask ~= nil,
+          sx = sx, sy = sy, cellYards = cellYards, ndx = ndx, ndy = ndy, nw = nw }
     if z then
         local function Apply(cells)
             for i, fl in pairs(cells) do
                 if bit.band(fl, F_WALK) ~= 0 then
                     if cost[i] > WALKED_COST then cost[i] = WALKED_COST end
-                else
-                    cost[i] = SWIM_COST                    -- only ever swum: water is slow
+                    time[i] = 1
+                elseif bit.band(fl, F_NEAR) ~= 0 then      -- beside a walk: walkable (a wall stays a wall)
+                    if cost[i] < WALL then
+                        if cost[i] > NEAR_COST then cost[i] = NEAR_COST end
+                        time[i] = 1
+                    end
+                elseif cost[i] < WALL then                 -- only ever swum: water is slow (and a wall stays a wall)
+                    cost[i], time[i] = SWIM_COST, SWIM_TIME
                 end
             end
         end
         Apply(z.shipped)
         Apply(z.cells)
     end
-    f = { zone = zone, map = map, cost = cost, own = own, pairs = {}, prior = prior and true or false }
+    -- ridges checked by hand that the map art misses: walls, whatever the evidence beside them says
+    local ex = T.EXCLUDE[zone]
+    if ex then
+        f.excluded = {}
+        for _, seg in ipairs(ex) do
+            local ax, ay, bx, by = seg[1] / 100 * GRID, seg[2] / 100 * GRID, seg[3] / 100 * GRID, seg[4] / 100 * GRID
+            local len2 = math.max((bx - ax) ^ 2 + (by - ay) ^ 2, 1e-6)
+            for cy = math.max(0, math.floor(math.min(ay, by) - 3)), math.min(GRID - 1, math.ceil(math.max(ay, by) + 3)) do
+                for cx = math.max(0, math.floor(math.min(ax, bx) - 3)), math.min(GRID - 1, math.ceil(math.max(ax, bx) + 3)) do
+                    local px, py = cx + 0.5, cy + 0.5
+                    local t = math.max(0, math.min(1, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / len2))
+                    local qx, qy = ax + t * (bx - ax), ay + t * (by - ay)
+                    if (px - qx) ^ 2 + (py - qy) ^ 2 <= EXCLUDE_HALF * EXCLUDE_HALF then
+                        local i = cy * GRID + cx
+                        cost[i], time[i] = PRIOR_COST.F, WALL_TIME
+                        f.excluded[i] = true
+                    end
+                end
+            end
+        end
+    end
+    if map and fieldsByMap[map] and fieldsByMap[map] ~= f then fieldsByMap[map] = nil end
     fields[zone] = f
+    if map then fieldsByMap[map] = f end
+    Evict()
     return f
 end
 
--- the average cost along the straight line between two points (0 to 1 on the zone map): how much longer than open ground it takes
+-- the recorder found a new cell (or a new flag on one): the field of that map, if one is kept, takes it at once
+function T.MarkField(map, idx, flags, isNew)
+    local f = fieldsByMap[map]
+    if not f then return end
+    if isNew then f.own = f.own + 1 end
+    if f.excluded and f.excluded[idx] then return end         -- a ridge checked by hand stays a wall
+    if bit.band(flags, F_WALK) ~= 0 then
+        if f.cost[idx] > WALKED_COST then f.cost[idx] = WALKED_COST end
+        f.time[idx] = 1
+    elseif bit.band(flags, F_NEAR) ~= 0 then
+        if f.cost[idx] < WALL then
+            if f.cost[idx] > NEAR_COST then f.cost[idx] = NEAR_COST end
+            f.time[idx] = 1
+        end
+    elseif f.cost[idx] < WALL and f.cost[idx] > WALKED_COST then
+        f.cost[idx], f.time[idx] = SWIM_COST, SWIM_TIME
+    end
+    -- (the coarse ground and what was worked out from it stay as they are until the field is made again: a few cells do not change them)
+end
+
+-- the average time factor along the straight line between two points (0 to 1 on the zone map): how much longer than over open ground the
+-- straight way takes; 1 or more, and far more when the line crosses a wall
 function T.LineMult(f, x1, y1, x2, y2)
-    local cost = f.cost
+    local time = f.time
     local cx0, cy0 = math.floor(x1 * GRID), math.floor(y1 * GRID)
     local cx1, cy1 = math.floor(x2 * GRID), math.floor(y2 * GRID)
     cx0, cy0 = math.max(0, math.min(GRID - 1, cx0)), math.max(0, math.min(GRID - 1, cy0))
@@ -477,80 +785,134 @@ function T.LineMult(f, x1, y1, x2, y2)
     local guard = 0
     while guard < 600 do
         guard = guard + 1
-        sum = sum + cost[cy0 * GRID + cx0]
+        sum = sum + time[cy0 * GRID + cx0]
         n = n + 1
         if cx0 == cx1 and cy0 == cy1 then break end
         local e2 = 2 * err
         if e2 >= dy then err = err + dy; cx0 = cx0 + sx end
         if e2 <= dx then err = err + dx; cy0 = cy0 + sy end
     end
-    return sum / n
+    return math.max(1, sum / n)
 end
 
--- A*: the cheapest way over the cells, as waypoints (0 to 1 on the zone map) every few cells, and the cost relative to open ground
--- (the length of the way times its cost, divided by the straight distance). Returns nil when there is no way.
-local NEIGH = { { 1, 0, 1 }, { -1, 0, 1 }, { 0, 1, 1 }, { 0, -1, 1 }, { 1, 1, 1.414 }, { 1, -1, 1.414 }, { -1, 1, 1.414 }, { -1, -1, 1.414 } }
+-- the straight distance between two cells, in square-cell units (the real length of the step on the ground)
+local function Straight(f, ax, ay, bx, by)
+    return math.sqrt(((bx - ax) * f.sx) ^ 2 + ((by - ay) * f.sy) ^ 2)
+end
+
+-- Is the straight line between two cells as good as the way it replaces? Every cell it touches (a diagonal step touches the two cells beside
+-- it as well, so a line cannot slip between two walls at their corner) must be no wall and cost no more than `limit`: the dearest cell of the
+-- searched way it would replace (and at least open ground), so a shortcut never cuts over a slope the way went round.
+local function LineClear(cost, n, ax, ay, bx, by, limit)
+    local dx, dy = math.abs(bx - ax), -math.abs(by - ay)
+    local sx, sy = ax < bx and 1 or -1, ay < by and 1 or -1
+    local err = dx + dy
+    local x, y = ax, ay
+    local guard = 0
+    while guard < 2000 do
+        guard = guard + 1
+        local c = cost[y * n + x]
+        if not c or c >= WALL or c > limit then return false end
+        if x == bx and y == by then return true end
+        local e2 = 2 * err
+        local mx, my = e2 >= dy, e2 <= dx
+        if mx and my then                                    -- a diagonal step: both cells beside it count
+            local c1, c2 = cost[y * n + x + sx], cost[(y + sy) * n + x]
+            if not c1 or not c2 or c1 >= WALL or c2 >= WALL or c1 > limit or c2 > limit then return false end
+        end
+        if mx then err = err + dy; x = x + sx end
+        if my then err = err + dx; y = y + sy end
+    end
+    return false
+end
+
+-- String pulling: from each corner of a searched way, the farthest cell ahead (up to 64 cells) that a clear straight line reaches becomes
+-- the next corner. The staircase of grid steps becomes the few bends that are really there. cells: from the start to the goal.
+local function Pull(cost, n, cells, extra)
+    local out = { cells[1] }
+    local at = 1
+    local m = #cells
+    while at < m do
+        local ax, ay = cells[at] % n, math.floor(cells[at] / n)
+        local nextAt = at + 1
+        local worst = 1
+        for k = at + 1, math.min(m, at + 64) do
+            local c = cost[cells[k]] or 1
+            if c > worst then worst = c end
+        end
+        for k = math.min(m, at + 64), at + 2, -1 do
+            local bx, by = cells[k] % n, math.floor(cells[k] / n)
+            -- the limit: the dearest cell between here and there on the searched way
+            local limit = 1
+            for q = at, k do local c = cost[cells[q]] or 1; if c > limit then limit = c end end
+            if LineClear(cost, n, ax, ay, bx, by, limit * 1.0001) and (not extra or extra(ax, ay, bx, by)) then nextAt = k break end
+        end
+        out[#out + 1] = cells[nextAt]
+        at = nextAt
+    end
+    return out
+end
+T.Pull = Pull
+
+-- A*: the cheapest way over the cells, as waypoints (0 to 1 on the zone map) at its bends, and how many times longer than the straight line
+-- the way takes to walk (1 or more). Returns nil when there is no way within the search limit. A diagonal step is only taken when both cells
+-- beside it are no wall (a way cannot slip between two walls at their corner).
+local FINE_LIMIT = 16000
 local function FineSearch(f, x1, y1, x2, y2)
-    local cost = f.cost
+    local cost, time = f.cost, f.time
+    local ndx, ndy, nw, fsx, fsy = f.ndx, f.ndy, f.nw, f.sx, f.sy
     local sx, sy = math.max(0, math.min(GRID - 1, math.floor(x1 * GRID))), math.max(0, math.min(GRID - 1, math.floor(y1 * GRID)))
     local tx, ty = math.max(0, math.min(GRID - 1, math.floor(x2 * GRID))), math.max(0, math.min(GRID - 1, math.floor(y2 * GRID)))
     local start, goal = sy * GRID + sx, ty * GRID + tx
     if start == goal then return { { x2, y2 } }, 1 end
+    local floor, sqrt = math.floor, math.sqrt
+    local HW = MIN_COST * 1.15                          -- the estimate: the straight line at the cheapest cost, a little over-weighted (faster, nearly as good)
+    local function H(cx, cy) return sqrt(((cx - tx) * fsx) ^ 2 + ((cy - ty) * fsy) ^ 2) * HW end
     local g, came, closed = { [start] = 0 }, {}, {}
-    -- binary heap of { f, index }
-    local heap, hn = {}, 0
-    local function Push(fv, idx)
-        hn = hn + 1
-        heap[hn] = { fv, idx }
-        local i = hn
-        while i > 1 do
-            local p = math.floor(i / 2)
-            if heap[p][1] <= heap[i][1] then break end
-            heap[p], heap[i] = heap[i], heap[p]
-            i = p
-        end
-    end
-    local function Pop()
-        local top = heap[1]
-        heap[1] = heap[hn]
-        heap[hn] = nil
+    local hk, hv, hn = { H(sx, sy) }, { start }, 1     -- binary heap: keys and cells side by side
+    local expanded = 0
+    while hn > 0 and expanded < FINE_LIMIT do
+        local idx = hv[1]
+        hk[1], hv[1] = hk[hn], hv[hn]
+        hk[hn], hv[hn] = nil, nil
         hn = hn - 1
         local i = 1
         while true do
-            local l, r, m = i * 2, i * 2 + 1, i
-            if l <= hn and heap[l][1] < heap[m][1] then m = l end
-            if r <= hn and heap[r][1] < heap[m][1] then m = r end
+            local l = i * 2
+            local m = i
+            if l <= hn and hk[l] < hk[m] then m = l end
+            if l < hn and hk[l + 1] < hk[m] then m = l + 1 end
             if m == i then break end
-            heap[m], heap[i] = heap[i], heap[m]
+            hk[m], hk[i], hv[m], hv[i] = hk[i], hk[m], hv[i], hv[m]
             i = m
         end
-        return top
-    end
-    local function H(cx, cy)                       -- octile distance at the cheapest cost, a little over-weighted (faster, nearly as good)
-        local dx, dy = math.abs(cx - tx), math.abs(cy - ty)
-        return (math.max(dx, dy) + 0.414 * math.min(dx, dy)) * 0.55 * 1.25
-    end
-    Push(H(sx, sy), start)
-    local expanded = 0
-    while hn > 0 and expanded < 14000 do
-        local cur = Pop()
-        local idx = cur[2]
         if idx == goal then break end
         if not closed[idx] then
             closed[idx] = true
             expanded = expanded + 1
-            local cx, cy = idx % GRID, math.floor(idx / GRID)
-            local gc = g[idx]
-            for _, nb in ipairs(NEIGH) do
-                local nx, ny = cx + nb[1], cy + nb[2]
+            if T.Yield and expanded % 4000 == 0 then T.Yield() end
+            local cy = floor(idx / GRID)
+            local cx = idx - cy * GRID
+            local gc, base = g[idx], cost[idx]
+            for n = 1, 8 do
+                local nx, ny = cx + ndx[n], cy + ndy[n]
                 if nx >= 0 and ny >= 0 and nx < GRID and ny < GRID then
                     local ni = ny * GRID + nx
-                    if not closed[ni] then
-                        local ng = gc + nb[3] * (cost[idx] + cost[ni]) / 2
-                        if not g[ni] or ng < g[ni] then
+                    if not closed[ni] and (n <= 4 or (cost[cy * GRID + nx] < WALL and cost[ny * GRID + cx] < WALL)) then
+                        local ng = gc + nw[n] * (base + cost[ni]) * 0.5
+                        local old = g[ni]
+                        if not old or ng < old then
                             g[ni] = ng
                             came[ni] = idx
-                            Push(ng + H(nx, ny), ni)
+                            hn = hn + 1
+                            local j = hn
+                            hk[j], hv[j] = ng + H(nx, ny), ni
+                            while j > 1 do
+                                local p = floor(j / 2)
+                                if hk[p] <= hk[j] then break end
+                                hk[p], hk[j], hv[p], hv[j] = hk[j], hk[p], hv[j], hv[p]
+                                j = p
+                            end
                         end
                     end
                 end
@@ -558,60 +920,64 @@ local function FineSearch(f, x1, y1, x2, y2)
         end
     end
     if not came[goal] then return nil end
-    -- back from the goal; a waypoint every 6 cells
+    -- back from the goal: the time of the way, and a waypoint every 6 cells
     local cells = {}
     local i = goal
     while i and i ~= start do cells[#cells + 1] = i; i = came[i] end
-    local pts = {}
-    for k = #cells, 1, -1 do
-        if (#cells - k) % 6 == 5 or k == 1 then
-            local cx, cy = cells[k] % GRID, math.floor(cells[k] / GRID)
-            pts[#pts + 1] = { (cx + 0.5) / GRID, (cy + 0.5) / GRID }
-        end
+    cells[#cells + 1] = start
+    local walk = 0
+    for k = #cells, 2, -1 do
+        local a, b = cells[k], cells[k - 1]
+        local ay, by = floor(a / GRID), floor(b / GRID)
+        walk = walk + Straight(f, a - ay * GRID, ay, b - by * GRID, by) * (time[a] + time[b]) * 0.5
     end
+    -- the corners of the way: string pulling over the cells from the start to the goal
+    local forward = {}
+    for k = #cells, 1, -1 do forward[#forward + 1] = cells[k] end
+    local corners = Pull(cost, GRID, forward)
+    local pts = {}
+    for k = 2, #corners do
+        local cx, cy = corners[k] % GRID, floor(corners[k] / GRID)
+        pts[#pts + 1] = { (cx + 0.5) / GRID, (cy + 0.5) / GRID }
+    end
+    if #pts == 0 then pts[1] = { x2, y2 } end
     pts[#pts] = { x2, y2 }
-    local straight = math.sqrt((tx - sx) ^ 2 + (ty - sy) ^ 2)
-    return pts, g[goal] / math.max(straight, 1)
+    local straight = Straight(f, sx, sy, tx, ty)
+    return pts, math.max(1, walk / math.max(straight, 1))
 end
-
 
 ---------------------------------------------------------------------------
 -- The coarse ground: one cell for 2 x 2 of the fine ones (125 x 125). Cheap enough to search a whole zone from one point (a Dijkstra), which is
--- how a zone with one way through it gets true walking distances (the way round the ridges, not the straight line through them).
+-- how true walking distances are found (the way round the ridges, not the straight line through them).
 ---------------------------------------------------------------------------
 local CG = math.floor(GRID / 2)
 local DijkstraFrom
 
 local function Coarse(f)
     local c = f.ccost
-    if c then return c end
-    local cost = f.cost
+    if c then return c, f.ctime end
+    local cost, time = f.cost, f.time
     c = {}
+    local t = {}
     for cy = 0, CG - 1 do
         for cx = 0, CG - 1 do
             local i0 = cy * 2 * GRID + cx * 2
-            c[cy * CG + cx] = (cost[i0] + cost[i0 + 1] + cost[i0 + GRID] + cost[i0 + GRID + 1]) / 4
+            local i1, i2, i3 = i0 + 1, i0 + GRID, i0 + GRID + 1
+            local k = cy * CG + cx
+            c[k] = (cost[i0] + cost[i1] + cost[i2] + cost[i3]) / 4
+            t[k] = (time[i0] + time[i1] + time[i2] + time[i3]) / 4
         end
+        if T.Yield and cy % 25 == 24 then T.Yield() end
     end
-    f.ccost = c
-    return c
+    f.ccost, f.ctime = c, t
+    return c, t
 end
 
-local CNEIGH = { { 1, 0, 1 }, { -1, 0, 1 }, { 0, 1, 1 }, { 0, -1, 1 }, { 1, 1, 1.414 }, { 1, -1, 1.414 }, { -1, 1, 1.414 }, { -1, -1, 1.414 } }
-
--- the cheapest cost from a cell to every cell (or until `goal` is reached): dist[cell], prev[cell]
-local NDX = { 1, -1, 0, 0, 1, 1, -1, -1 }
-local NDY = { 0, 0, 1, -1, 1, -1, 1, -1 }
-local NW = { 1, 1, 1, 1, 1.414, 1.414, 1.414, 1.414 }
-
+-- the cheapest cost from a cell (or several) to every cell, or until `goal` is reached: dist[cell] (steering), prev[cell], tm[cell] (the time
+-- of that way, in square coarse cells of open ground)
 local function Dijkstra(f, start, goal)
-    local c = Coarse(f)
-    local tf = f.ctime
-    if not tf then                                   -- the time factor of a cell: its cost on walkable ground, a slope is a little slower than level ground
-        tf = {}
-        for idx, v in pairs(c) do tf[idx] = v <= 1.05 and v or 1.6 end
-        f.ctime = tf
-    end
+    local c, tf = Coarse(f)
+    local NDX, NDY, NW = f.ndx, f.ndy, f.nw
     local dist, prev, tm = {}, {}, {}
     local hk, hv, hn = {}, {}, 0
     local starts = type(start) == 'table' and start or { start }
@@ -622,7 +988,10 @@ local function Dijkstra(f, start, goal)
         hk[hn], hv[hn] = 0, st
     end
     local floor = math.floor
+    local pops = 0
     while hn > 0 do
+        pops = pops + 1
+        if T.Yield and pops % 1000 == 0 then T.Yield() end
         local k, idx = hk[1], hv[1]
         hk[1], hv[1] = hk[hn], hv[hn]
         hk[hn], hv[hn] = nil, nil
@@ -644,7 +1013,7 @@ local function Dijkstra(f, start, goal)
             local base, tb, tmi = c[idx], tf[idx], tm[idx]
             for n = 1, 8 do
                 local nx, ny = cx + NDX[n], cy + NDY[n]
-                if nx >= 0 and ny >= 0 and nx < CG and ny < CG then
+                if nx >= 0 and ny >= 0 and nx < CG and ny < CG and (n <= 4 or (c[cy * CG + nx] < WALL and c[ny * CG + cx] < WALL)) then
                     local ni = ny * CG + nx
                     local w = NW[n]
                     local ng = k + w * (base + c[ni]) * 0.5
@@ -676,18 +1045,18 @@ local function CoarseCell(x, y)
 end
 T.CoarseCell = CoarseCell
 
--- costs from a point to a list of points: how many times longer than the straight line over open ground the cheapest way is (1 or more)
+-- from a point to a list of points: how many times longer than the straight line the cheapest way takes to walk (1 or more)
 function T.RatiosFrom(f, x, y, targets)
-    local _, _, dist = Dijkstra(f, CoarseCell(x, y))                  -- the time of the way, not the cost that steers it
+    local _, _, tm = Dijkstra(f, CoarseCell(x, y))
     local out = {}
     local sc = CoarseCell(x, y)
     local sx, sy = sc % CG, math.floor(sc / CG)
     for key, p in pairs(targets) do
         local tc = CoarseCell(p[1], p[2])
         local tx, ty = tc % CG, math.floor(tc / CG)
-        local straight = math.sqrt((tx - sx) ^ 2 + (ty - sy) ^ 2)
-        local d = dist[tc]
-        out[key] = (d and straight >= 1.5) and math.max(d / straight, 0.5) or 1
+        local straight = Straight(f, sx, sy, tx, ty)
+        local d = tm[tc]
+        out[key] = (d and straight >= 1.5) and math.max(d / straight, 1) or 1
     end
     return out
 end
@@ -696,18 +1065,32 @@ end
 function T.CoarsePath(f, x1, y1, x2, y2)
     local a, b = CoarseCell(x1, y1), CoarseCell(x2, y2)
     if a == b then return { { x2, y2 } }, 1 end
-    local dist, prev = Dijkstra(f, a, b)
+    local dist, prev, tm = Dijkstra(f, a, b)
     if not dist[b] then return nil end
     local cells, i = {}, b
     while i and i ~= a do cells[#cells + 1] = i; i = prev[i] end
-    local pts = {}
-    for k = #cells, 1, -1 do
-        if (#cells - k) % 3 == 2 or k == 1 then
-            pts[#pts + 1] = { (cells[k] % CG + 0.5) / CG, (math.floor(cells[k] / CG) + 0.5) / CG }
-        end
+    local forward = { a }
+    for k = #cells, 1, -1 do forward[#forward + 1] = cells[k] end
+    -- a coarse cell is 2 x 2 fine ones: a shortcut must also stay off the fine walls (the corners of a coarse line can touch them)
+    local fine = f.cost
+    local function FineClear(ax, ay, bx, by)
+        return LineClear(fine, GRID, ax * 2 + 1, ay * 2 + 1, bx * 2 + 1, by * 2 + 1, WALL - 1)
     end
+    local corners = Pull(Coarse(f), CG, forward, FineClear)
+    local pts = {}
+    for k = 2, #corners do
+        pts[#pts + 1] = { (corners[k] % CG + 0.5) / CG, (math.floor(corners[k] / CG) + 0.5) / CG }
+    end
+    if #pts == 0 then pts[1] = { x2, y2 } end
     pts[#pts] = { x2, y2 }
-    return pts, dist[b]
+    local straight = Straight(f, a % CG, math.floor(a / CG), b % CG, math.floor(b / CG))
+    return pts, math.max(1, (tm[b] or 0) / math.max(straight, 1))
+end
+
+-- Does the straight line between two points (0 to 1 on the zone map) stay off walls (a cliff, another zone)? Corners included.
+function T.Clear(f, x1, y1, x2, y2)
+    local function C(v) return math.max(0, math.min(GRID - 1, math.floor(v * GRID))) end
+    return LineClear(f.cost, GRID, C(x1), C(y1), C(x2), C(y2), WALL - 1)
 end
 
 -- the cheapest way between two points: the fine ground first (a short way), the coarse ground when that is too much to search
@@ -717,8 +1100,8 @@ function T.FindPath(f, x1, y1, x2, y2)
     return T.CoarsePath(f, x1, y1, x2, y2)
 end
 
--- how far a spot is from ground a player can walk on, in cost: the cheapest way from any open or road cell (cost 1 or less) to every cell. A spot a few
--- cells up a slope is a short climb from the road; one behind a ridge or a cliff is not worth the trip.
+-- how far a spot is from open ground or a road (cost 1 or less), in steering cost: a spot a few cells up a slope is a short climb; one behind a
+-- ridge is not. (The spawn points are walkable ground themselves, so this says little about them: the routes no longer filter by it.)
 function T.Reach(f)
     if f.reach then return f.reach end
     local c = Coarse(f)
@@ -729,16 +1112,80 @@ function T.Reach(f)
     return dist
 end
 
--- the cost field of the zone that is on a map (the other way round from T.Field(zone id)): zones with a map reading, found by name
+-- Which cells are one piece of ground: the walkable cells (nothing that is another zone's or a wall) joined to their neighbours. A spot in a piece the rest
+-- of the zone cannot walk to has no way to it that stays in the zone, so a route leaves it out. comp[cell] = the piece's number.
+function T.Components(f)
+    if f.comp then return f.comp end
+    local c = Coarse(f)
+    local NDX, NDY = f.ndx, f.ndy
+    local comp, label = {}, 0
+    local filled = 0
+    for first = 0, CG * CG - 1 do
+        if not comp[first] and c[first] and c[first] < WALL then
+            label = label + 1
+            local stack, sp = { first }, 1
+            comp[first] = label
+            while sp > 0 do
+                local idx = stack[sp]
+                sp = sp - 1
+                filled = filled + 1
+                if T.Yield and filled % 2000 == 0 then T.Yield() end      -- (inside a route build only: the game gets its turn)
+                local cy = math.floor(idx / CG)
+                local cx = idx - cy * CG
+                for n = 1, 8 do
+                    local nx, ny = cx + NDX[n], cy + NDY[n]
+                    if nx >= 0 and ny >= 0 and nx < CG and ny < CG then
+                        local ni = ny * CG + nx
+                        if not comp[ni] and c[ni] < WALL then
+                            comp[ni] = label
+                            sp = sp + 1
+                            stack[sp] = ni
+                        end
+                    end
+                end
+            end
+        end
+    end
+    f.comp = comp
+    return comp
+end
+
+-- the zone (area id) of a map: zones with a map reading or spawn points, found by name
 local zoneOfMap
-function T.FieldForMap(map)
+function T.ZoneOfMap(map)
     if not zoneOfMap then
         zoneOfMap = {}
         for zone in pairs(D.terrainPrior or {}) do
             local m = FG.MapIDForZone and FG:MapIDForZone(zone)
             if m then zoneOfMap[m] = zone end
         end
+        for zone in pairs(SpawnPoints()) do
+            local m = FG.MapIDForZone and FG:MapIDForZone(zone)
+            if m and not zoneOfMap[m] then zoneOfMap[m] = zone end
+        end
     end
-    local zone = zoneOfMap[map]
+    return zoneOfMap[map]
+end
+
+-- the cost field of the zone that is on a map (the other way round from T.Field(zone id))
+function T.FieldForMap(map)
+    local zone = T.ZoneOfMap(map)
     return zone and T.Field(zone) or nil
+end
+
+-- Is a cell a wall, for the ground beside a walk? A cliff of the zone map, or another zone's ground when the zone's outline is already known
+-- (it is never worked out here: that takes thousands of calls, and the recorder runs all the time).
+function T.WallAt(map, cx, cy)
+    local f = fieldsByMap[map]
+    if f then return f.cost[cy * GRID + cx] >= WALL end
+    local zone = T.ZoneOfMap(map)
+    local prior = zone and Prior(zone)
+    if prior and prior[math.floor(cy / 2) * PG + math.floor(cx / 2)] == "F" then return true end
+    local m = masks[map]
+    if m == nil and FG.db and FG.db.zoneMasks and FG.db.zoneMasks[map] then m = T.ZoneMask(map) end      -- (a saved outline: quick to read)
+    if m then
+        local N = m.n
+        if m.cells[math.floor(cy * N / GRID) * N + math.floor(cx * N / GRID)] == 0 then return true end
+    end
+    return false
 end

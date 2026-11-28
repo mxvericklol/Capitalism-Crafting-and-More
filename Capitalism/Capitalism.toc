@@ -13,6 +13,7 @@ Data_Skinning.lua
 Data_Gathering.lua
 Data_Spawns.lua
 Data_Farm.lua
+Data_Elites.lua
 Data_TerrainPrior.lua
 Data_Terrain.lua
 FarmRun.lua
@@ -26,6 +27,7 @@ Data_Training.lua
 Data_Vendors.lua
 Data_Tools.lua
 Data_NPCs.lua
+Data_Quests.lua
 Data_Transport.lua
 Core.lua
 Debug.lua
@@ -34,6 +36,7 @@ Scan.lua
 Calc.lua
 Queue.lua
 BestCrafts.lua
+Favor.lua
 Tooltip.lua
 Settings.lua
 Items.lua
@@ -60,5 +63,8 @@ Modern\CraftQueue.lua
 Modern\Gather.lua
 Modern\Profit.lua
 Modern\Directory.lua
+Modern\Favor.lua
+Modern\Home.lua
 TerrainUI.lua
 Modern\Setup.lua
+MinimapButton.lua

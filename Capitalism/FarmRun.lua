@@ -36,7 +36,8 @@ function Run.Calibration(kind)
     local sum, n = 0, 0
     for i = #runs, 1, -1 do
         local r = runs[i]
-        if r.kind == kind and r.seconds >= 600 and (r.estimate or 0) > 0 then
+        -- only runs of the current route model: an estimate of an older model is not comparable
+        if r.kind == kind and r.seconds >= 600 and (r.estimate or 0) > 0 and r.model == FG.Farm.MODEL then
             sum = sum + math.min(3, (r.gold * 3600 / r.seconds) / r.estimate)
             n = n + 1
             if n >= 5 then break end
@@ -49,11 +50,29 @@ end
 ---------------------------------------------------------------------------
 -- Counting
 ---------------------------------------------------------------------------
+-- the name of a spell: C_Spell on retail-style clients (the global GetSpellInfo can be missing there), the old global otherwise
+local function SpellName(id)
+    if not id then return nil end
+    if C_Spell and C_Spell.GetSpellName then
+        local ok, name = pcall(C_Spell.GetSpellName, id)
+        if ok and name then return name end
+    end
+    if C_Spell and C_Spell.GetSpellInfo then
+        local ok, info = pcall(C_Spell.GetSpellInfo, id)
+        if ok and type(info) == "table" and info.name then return info.name end
+    end
+    if GetSpellInfo then
+        local ok, name = pcall(GetSpellInfo, id)
+        if ok and name then return name end
+    end
+    return nil
+end
+
 local HARVEST = {}                 -- spell names that count as a harvest: Mining, Herb Gathering, Skinning
 local function HarvestNames()
     if next(HARVEST) then return HARVEST end
     for _, id in ipairs({ 2575, 2576, 3564, 10248, 29354, 2366, 2368, 3570, 11993, 28695, 8613, 8617, 8618, 10768 }) do
-        local name = GetSpellInfo and GetSpellInfo(id)
+        local name = SpellName(id)
         if name then HARVEST[name] = true end
     end
     return HARVEST
@@ -104,6 +123,26 @@ end
 
 local ShowGain                         -- (defined with the window)
 
+-- A run books what it makes as it goes (Ledger.lua LedgerRouteSync), so a reload, a logout or a disconnect loses nothing. The few numbers
+-- the ledger and the calibration need are kept in db.routeLive (the route itself is too big to keep): a run that a reload ended is
+-- closed with them at the next login.
+local function Sync(final, s)
+    s = s or state
+    if not (s and s.live) then return end
+    local v = s.live
+    v.active, v.gold, v.harvests, v.kills, v.laps, v.itemList = s.active, s.gold, s.harvests, s.kills, s.laps, s.itemList
+    pcall(FG.LedgerRouteSync, FG, v, final)
+end
+
+-- the run's line in the calibration (db.farmRuns): only runs of a minute or more
+local function Finish(v)
+    if (v.active or 0) < 60 then return end
+    FG.db.farmRuns = FG.db.farmRuns or {}
+    table.insert(FG.db.farmRuns, { kind = v.kind, zone = v.zone, seconds = math.floor(v.active), gold = v.gold or 0, harvests = v.harvests or 0,
+                                   kills = v.kills or 0, laps = v.laps or 0, estimate = v.estimate, at = v.startedAt, model = v.model })
+    while #FG.db.farmRuns > 60 do table.remove(FG.db.farmRuns, 1) end
+end
+
 local function Gain(id, qty)
     local e = state.items[id]
     local isNew = not e
@@ -126,11 +165,53 @@ local function OnBags()
     if not state or not state.bag then return end
     local now = BagCounts()
     if state.phase ~= "loop" or state.paused then state.bag = now return end
+    local any = false
     for id, c in pairs(now) do
         local prev = state.bag[id] or 0
-        if c > prev then Gain(id, c - prev) end
+        if c > prev then Gain(id, c - prev); any = true end
     end
     state.bag = now
+    if any then Sync() end
+end
+
+---------------------------------------------------------------------------
+-- Messages in the middle of the screen: big, short, fading ("Hotspot 3: 5 spawn points", "Node detected: Mithril Deposit")
+---------------------------------------------------------------------------
+local popup
+function Run.Popup(text, r, g, b)
+    if not popup then
+        popup = CreateFrame("Frame", nil, UIParent)
+        popup:SetSize(900, 60)
+        popup:SetPoint("CENTER", UIParent, "CENTER", 0, 170)
+        popup:SetFrameStrata("HIGH")
+        popup.text = popup:CreateFontString(nil, "OVERLAY")
+        popup.text:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 22, "OUTLINE")
+        popup.text:SetPoint("CENTER")
+        popup:SetScript("OnUpdate", function(f, dt)
+            f.t = (f.t or 0) + dt
+            if f.t > 3.5 then f:Hide() return end
+            f:SetAlpha(f.t < 2.5 and 1 or (3.5 - f.t))
+        end)
+    end
+    popup.text:SetText(text)
+    popup.text:SetTextColor(r or 1, g or 0.82, b or 0.25)
+    popup.t = 0
+    popup:SetAlpha(1)
+    popup:Show()
+end
+
+-- Find Minerals / Find Herbs: is the tracking of the route's profession on? true, false, or nil when the character does not have it
+local TRACK = { mining = { 2580, "Find Minerals" }, herbalism = { 2383, "Find Herbs" } }
+function Run.TrackingOn(kind)
+    local t = TRACK[kind]
+    if not (t and C_Minimap and C_Minimap.GetNumTrackingTypes and C_Minimap.GetTrackingInfo) then return nil end
+    local ok, n = pcall(C_Minimap.GetNumTrackingTypes)
+    if not ok or type(n) ~= "number" then return nil end
+    for i = 1, n do
+        local ok2, info = pcall(C_Minimap.GetTrackingInfo, i)
+        if ok2 and type(info) == "table" and (info.spellID == t[1] or info.name == t[2]) then return info.active and true or false end
+    end
+    return nil
 end
 
 local function OnHarvest()
@@ -139,15 +220,38 @@ local function OnHarvest()
     StartClock()
     local st = state.stop
     if st then st.got = (st.got or 0) + 1; st.lastGot = GetTime() end
+    if st and st.hot and st.arrived then
+        Run.Popup(("Gathered %d  (%d spawn points here)"):format(st.got, st.hot.count or 0), 0.35, 0.9, 0.5)
+    end
+end
+
+-- Node detection: the game does not let an add-on read the minimap's Find Minerals / Find Herbs dots, but it names the object the soft
+-- target (interact) is on - a vein or a herb within about 10 yards, when soft targeting for interaction is on (/cap detect on).
+local detected = {}
+local function OnSoftInteract()
+    if not (state and state.phase == "loop" and not state.paused) then return end
+    local kind = state.route.kind
+    if kind ~= "mining" and kind ~= "herbalism" then return end
+    local name = UnitName and FG.Plain(UnitName("softinteract"))
+    if type(name) ~= "string" or name == "" then return end
+    local known = false
+    for _, t in ipairs(state.route.types or {}) do if t.name == name then known = true break end end
+    if not known then return end
+    local now = GetTime()
+    if detected[name] and now - detected[name] < 6 then return end
+    detected[name] = now
+    Run.Popup(((kind == "mining") and "Node detected: " or "Herb detected: ") .. name, 0.4, 0.85, 1)
 end
 
 local ev = CreateFrame("Frame")
-for _, name in ipairs({ "UNIT_SPELLCAST_SUCCEEDED", "BAG_UPDATE_DELAYED", "CHAT_MSG_MONEY", "CHAT_MSG_COMBAT_XP_GAIN" }) do pcall(ev.RegisterEvent, ev, name) end
+for _, name in ipairs({ "UNIT_SPELLCAST_SUCCEEDED", "BAG_UPDATE_DELAYED", "CHAT_MSG_MONEY", "CHAT_MSG_COMBAT_XP_GAIN", "PLAYER_SOFT_INTERACT_CHANGED" }) do pcall(ev.RegisterEvent, ev, name) end
 ev:SetScript("OnEvent", function(_, event, a, b, c)
+    a, b, c = FG.Plain(a, b, c)                          -- (secret values in combat are skipped)
     if not state then return end
+    if event == "PLAYER_SOFT_INTERACT_CHANGED" then OnSoftInteract() return end
     if event == "UNIT_SPELLCAST_SUCCEEDED" then
         if a == "player" then
-            local name = GetSpellInfo and c and GetSpellInfo(c)
+            local name = SpellName(c)
             if name then
                 -- the spells you cast during a run are kept (db.farmDebug) so a gathering spell this list does not know can be added
                 local dbg = FG.db.farmDebug or {}
@@ -163,10 +267,10 @@ ev:SetScript("OnEvent", function(_, event, a, b, c)
         OnBags()
     elseif event == "CHAT_MSG_MONEY" then
         if not state.paused then
-            local coin = CoinFromMessage(a)
+            local coin = CoinFromMessage(a or "")
             state.coin = state.coin + coin
             state.gold = state.gold + coin
-            if coin > 0 then StartClock() end
+            if coin > 0 then StartClock(); Sync() end
         end
     elseif event == "CHAT_MSG_COMBAT_XP_GAIN" then
         -- "X dies, you gain N experience": a kill of yours (the combat log events are closed to add-ons in this client)
@@ -206,9 +310,18 @@ end
 local function Rotate(route)
     local order = route.order
     local n = #order
-    if route.sweep then                                -- a sweep starts at its first flight master and ends at the last: no turning it round
+    if route.sweep or route.open then
+        -- a sweep starts at its first flight master and ends at the last: no turning it round. A pass through the zone is walked from the end
+        -- nearer to you (where you are now, or where the travel plan lets you off)
+        local reverse = false
+        if route.open and not route.sweep and n > 1 then
+            local e1, s1 = Relative(route, order[1])
+            local e2, s2 = Relative(route, order[n])
+            if e1 and e2 and (e2 * e2 + s2 * s2) < (e1 * e1 + s1 * s1) then reverse = true end
+        end
         local out = {}
-        for i, s in ipairs(order) do
+        for i = 1, n do
+            local s = order[reverse and (n - i + 1) or i]
             s.got, s.lastGot, s.arrived = nil, nil, nil
             out[i] = s
         end
@@ -297,22 +410,19 @@ end
 
 -- The way to the stop you are heading for: the cheapest way over the ground (Terrain.lua) from where you stand, as waypoints. The arrow points
 -- at the next waypoint, not straight at the stop, so it leads round mountains and along roads. Made again every few seconds.
+-- (the arrow points straight at the stop: no way over the ground is planned for it any more)
 local function PlanPath()
-    local s = state
-    s.path, s.pathI, s.pathAt = nil, 1, GetTime()
-    local zy = FG.Farm.ZoneYards(s.route.zone)
-    if not (zy and FG.Terrain and C_Map and C_Map.GetPlayerMapPosition) then return end
-    local pos = C_Map.GetPlayerMapPosition(zy.map, "player")
-    if not pos then return end
-    local px, py = pos:GetXY()
-    if not px or (px == 0 and py == 0) then return end
-    local ok, pts = pcall(FG.Terrain.FindPath, FG.Terrain.Field(s.route.zone), px, py, s.stop.px / 100, s.stop.py / 100)
-    if ok and pts and #pts > 1 then s.path = pts end
+    if state then state.path, state.pathI, state.pathAt = nil, 1, GetTime() end
 end
 
 local function Advance()
     local s = state
     s.idx = s.idx + 1
+    if s.route.open and s.idx > #s.stops then          -- an open route is over at its last stop
+        C_Timer.After(0, function() if state == s then Run.Stop() end end)
+        s.idx = #s.stops
+        return
+    end
     if Run.MapRefresh then C_Timer.After(0, Run.MapRefresh) end
     if s.idx > #s.stops then
         s.idx = 1
@@ -396,15 +506,19 @@ local function BuildHud()
     f.counts:SetPoint("TOPLEFT", 12, -194)
     f.counts:SetWidth(240)
 
-    f.pause = m.Button(f, "Pause", 74, 22)
+    f.pause = m.Button(f, "Pause", 56, 22)
     f.pause:SetPoint("BOTTOMLEFT", 10, 10)
     f.pause:SetScript("OnClick", function() Run.Pause() end)
-    f.skip = m.Button(f, "Skip stop", 74, 22)
+    f.skip = m.Button(f, "Skip", 56, 22)
     f.skip:SetPoint("LEFT", f.pause, "RIGHT", 6, 0)
     f.skip.tip = "Go on to the next stop"
     f.skip:SetScript("OnClick", function() if state and state.phase == "loop" then Advance() end end)
-    f.stopBtn = m.Button(f, "Stop", 74, 22, true)
-    f.stopBtn:SetPoint("LEFT", f.skip, "RIGHT", 6, 0)
+    f.reverse = m.Button(f, "Reverse", 56, 22)
+    f.reverse:SetPoint("LEFT", f.skip, "RIGHT", 6, 0)
+    f.reverse.tip = "Walk the route the other way from here"
+    f.reverse:SetScript("OnClick", function() Run.Reverse() end)
+    f.stopBtn = m.Button(f, "Stop", 56, 22, true)
+    f.stopBtn:SetPoint("LEFT", f.reverse, "RIGHT", 6, 0)
     f.stopBtn:SetScript("OnClick", function() Run.Stop() end)
 
     -- the materials gained, attached under the window: a row per item, new ones fade in, the quantity of one already there just goes up
@@ -499,6 +613,14 @@ ShowGain = function(e, isNew)
     if state then lp.sum:SetText(Money(state.gold)) end
 end
 
+-- names that arrived after a row was drawn (an item new to the game client): drawn again (Core.lua FG:ItemNamesChanged)
+function Run.RefreshNames()
+    if not (hud and hud.loot) then return end
+    for _, row in ipairs(hud.loot.rows) do
+        if row.itemId and row:IsShown() then row.name:SetText(FG:ColoredItemName(row.itemId)) end
+    end
+end
+
 local function Draw()
     local s = state
     if not (s and hud and hud:IsShown()) then return end
@@ -518,8 +640,12 @@ local function Draw()
     local noun = route.kind == "skinning" and "skinned" or "harvested"
     local line = ("%d %s"):format(s.harvests, noun)
     if route.kind == "skinning" then line = line .. ("   %d kills"):format(s.kills) end
-    line = line .. ("   lap %d"):format(s.laps + 1)
-    if #s.lapTimes > 0 then
+    if route.open then
+        line = line .. ("   stop %d of %d"):format(s.idx, #s.stops)
+    else
+        line = line .. ("   lap %d"):format(s.laps + 1)
+    end
+    if not route.open and #s.lapTimes > 0 then
         local sum = 0
         for _, t in ipairs(s.lapTimes) do sum = sum + t end
         line = line .. ("  (avg %s)"):format(Clock(sum / #s.lapTimes))
@@ -548,25 +674,31 @@ local function Update(_, dt)
     acc = 0
     if s.paused then Draw() return end
     if s.clock then s.active = s.active + step end          -- the clock starts with the first thing you gather
+    s.syncAcc = (s.syncAcc or 0) + step
+    if s.syncAcc >= 5 then s.syncAcc = 0; Sync() end        -- (the run's time on the Profit page and in db.routeLive)
     if s.phase == "loop" then
         local stop = s.stop
         local east, south = Relative(s.route, stop)
         local yards = east and math.sqrt(east * east + south * south)
         local f = hud
-        -- the arrow: at the next waypoint of the way, when there is one
-        local ae, as = east, south
-        if yards and yards > 40 then
-            if not s.path or GetTime() - (s.pathAt or 0) > 6 then PlanPath() end
-            local zy = FG.Farm.ZoneYards(s.route.zone)
-            while s.path and zy do
-                local wp = s.path[s.pathI]
-                if not wp then break end
-                local we, ws = FG:NavRelative({ map = zy.map, x = wp[1] * 100, y = wp[2] * 100 })
-                if not we then break end
-                if math.sqrt(we * we + ws * ws) < 16 and s.pathI < #s.path then s.pathI = s.pathI + 1
-                else ae, as = we, ws break end
+        -- a dungeon run: the arrow leads to the entrance; inside there is no map position, the HUD says what to do
+        if s.route.dungeon then
+            f.next:SetText(("[DUNGEON] %s"):format(s.route.dungeonName or "Dungeon"))
+            if yards and yards > 40 then
+                f.ae, f.as = east, south
+                f.arrow:SetVertexColor(FG.ARROW_COLOR[1], FG.ARROW_COLOR[2], FG.ARROW_COLOR[3])
+                f.dist:SetText(("%d yards to the entrance"):format(math.floor(yards + 0.5)))
+            else
+                f.ae = nil
+                f.arrow:SetVertexColor(0.6, 0.6, 0.6)
+                f.dist:SetText("Clear and skin the beasts inside, then leave and reset the instance (5 an hour)")
             end
+            Draw()
+            return
         end
+        -- the arrow points straight at the stop: the player finds the way round a hill or a cliff (a way over the ground the add-on works
+        -- out can be wrong, the player's eyes are not)
+        local ae, as = east, south
         if yards then
             f.ae, f.as = ae, as
             f.arrow:SetVertexColor(FG.ARROW_COLOR[1], FG.ARROW_COLOR[2], FG.ARROW_COLOR[3])
@@ -577,8 +709,64 @@ local function Update(_, dt)
                 what = stop.role == "start" and "flight master" or "flight master: take the flight back"
             end
             for name, c in pairs(stop.types) do what = what .. (what ~= "" and ", " or "") .. name .. (c > 1 and (" x" .. c) or "") end
+            if stop.covers then what = what .. ("  |cff8b93a0+%d nearby on the minimap|r"):format(#stop.covers) end
             f.dist:SetText(("%d yards  -  %s"):format(math.floor(yards + 0.5), what))
             local now = GetTime()
+            -- A hotspot: lead to its middle; there the minimap (Find Minerals / Find Herbs) shows which of its spawn points have a node. While
+            -- you gather, the arrow already points at the next hotspot; the route moves on when you leave this one towards the next (or when
+            -- you have gathered as many as it has spawn points).
+            if stop.hot then
+                local R = stop.hot.radius or 100
+                local count = stop.hot.count or 0
+                local nextStop = s.stops[s.idx + 1] or ((not s.route.open) and s.stops[1]) or nil
+                if not stop.arrived then
+                    f.next:SetText(("Hotspot %d of %d"):format(s.idx, #s.stops))
+                    f.dist:SetText(("%d yards  -  %d spawn points: %s"):format(math.floor(yards + 0.5), count, what))
+                    if yards <= 30 then
+                        stop.arrived = now
+                        Run.Popup(("Hotspot %d: %d spawn points - check %s on your minimap"):format(s.idx, count,
+                            s.route.kind == "herbalism" and "Find Herbs" or "Find Minerals"))
+                    end
+                else
+                    local ne, ns
+                    if nextStop then ne, ns = Relative(s.route, nextStop) end
+                    local nyards = ne and math.sqrt(ne * ne + ns * ns)
+                    f.next:SetText(("Clearing hotspot %d of %d"):format(s.idx, #s.stops))
+                    f.dist:SetText(nyards and ("Gather what the minimap shows  -  next hotspot %d yards"):format(math.floor(nyards + 0.5))
+                        or "Gather what the minimap shows  -  the last hotspot")
+                    if ne then f.ae, f.as = ne, ns end
+                    if (stop.got or 0) >= count and count > 0 then Advance()
+                    elseif nyards and yards > R * 0.7 and nyards < yards then Advance() end
+                end
+                Draw()
+                return
+            end
+            -- Rejoin further on: off the route (you went for a node, or took another way), a stop a little ahead can be much nearer than the
+            -- one the arrow points at. Then the route goes on from there; it never sends you back.
+            if yards > 60 and not stop.flight and now - (s.rejoinAt or 0) > 2 then
+                s.rejoinAt = now
+                local bestK, bestY
+                for k = 1, 12 do
+                    local j = s.idx + k
+                    if j > #s.stops then
+                        if s.route.open then break end
+                        j = (j - 1) % #s.stops + 1
+                    end
+                    local cand = s.stops[j]
+                    if cand.flight then break end
+                    local ce, cs = Relative(s.route, cand)
+                    if ce then
+                        local cy = math.sqrt(ce * ce + cs * cs)
+                        if cy < yards * 0.5 and cy < 120 and (not bestY or cy < bestY) then bestK, bestY = k, cy end
+                    end
+                end
+                if bestK then
+                    local j = s.idx + bestK - 1
+                    if j <= #s.stops then s.idx = j; Advance()                 -- (one jump: one path to plan)
+                    else for _ = 1, bestK do Advance() end end                -- (round the end of a loop: the laps are counted)
+                    return
+                end
+            end
             if yards <= RADIUS and not stop.arrived then stop.arrived = now end
             if stop.arrived then
                 -- On to the next step as soon as you are at this one: the node (herb, ore, beast) is not always there, and one that is can be
@@ -614,6 +802,12 @@ local function BeginLoop()
     PlanPath()
     state.stop.got, state.stop.lastGot, state.stop.arrived = nil, nil, nil
     FG:Print("Route started: " .. state.route.zoneName .. ". Follow the arrow.")
+    if state.route.hotspots then
+        local on = Run.TrackingOn(state.route.kind)
+        local spell = state.route.kind == "herbalism" and "Find Herbs" or "Find Minerals"
+        if on == false then Run.Popup(spell .. " is off: turn it on to see which spawn points have a node", 1, 0.45, 0.35)
+        else Run.Popup(("Route of hotspots: go to the middle of each, %s shows the nodes"):format(spell)) end
+    end
 end
 
 function Run.Active() return state ~= nil end
@@ -629,6 +823,11 @@ function Run.Start(route)
               items = {}, itemList = {}, gold = 0, coin = 0, harvests = 0, kills = 0, startedAt = time(), paused = false }
     state.stop = stops[1]
     state.clock = false
+    local t0 = state.startedAt
+    state.live = { sid = "route:" .. t0 .. ":" .. math.random(100000, 999999), kind = route.kind, zone = route.zone, startedAt = t0,
+                   label = (route.kind or "route"):gsub("^%l", string.upper) .. ": " .. (route.zoneName or "?"), zoneName = route.zoneName,
+                   estimate = route.rawGph or route.gph, model = FG.Farm.MODEL, active = 0, gold = 0 }
+    FG.db.routeLive = state.live
     local h = BuildHud()
     for _, r in ipairs(h.loot.rows) do r:Hide() end
     wipe(h.loot.rows)
@@ -651,6 +850,22 @@ function Run.Start(route)
     Draw()
 end
 
+-- walk the route the other way: the stops after this one come in the other order (an open route: back towards where it began)
+function Run.Reverse()
+    local s = state
+    if not (s and s.stops and #s.stops > 1) or s.phase ~= "loop" or s.route.sweep then return end
+    local n = #s.stops
+    local out = {}
+    for i = n, 1, -1 do out[#out + 1] = s.stops[i] end
+    s.stops = out
+    s.idx = n - s.idx + 1
+    s.stop = s.stops[s.idx]
+    s.stop.arrived = nil
+    PlanPath()
+    if Run.MapRefresh then C_Timer.After(0, Run.MapRefresh) end
+    FG:Print("Route reversed.")
+end
+
 function Run.Pause()
     if not state then return end
     state.paused = not state.paused
@@ -664,22 +879,36 @@ function Run.Stop(silent)
     if hud then hud:Hide(); if hud.loot then hud.loot:Hide() end end
     if Run.ClearMap then Run.ClearMap() end
     FG:NavClear()
-    if s.active >= 60 then
-        FG.db.farmRuns = FG.db.farmRuns or {}
-        table.insert(FG.db.farmRuns, { kind = s.route.kind, zone = s.route.zone, seconds = math.floor(s.active), gold = s.gold, harvests = s.harvests,
-                                       kills = s.kills, laps = s.laps, estimate = s.route.rawGph or s.route.gph, at = s.startedAt })
-        while #FG.db.farmRuns > 60 do table.remove(FG.db.farmRuns, 1) end
-    end
-    if FG.LedgerRoute and s.gold > 0 then
-        local kindName = (s.route.kind or "route"):gsub("^%l", string.upper)
-        pcall(FG.LedgerRoute, FG, kindName .. ": " .. (s.route.zoneName or "?"), s.route.kind, s.gold, math.floor(s.active), s.itemList)
-    end
+    Sync(true, s)
+    if s.live then Finish(s.live) end
+    FG.db.routeLive = nil
     if not silent then
         local rate = s.active > 0 and s.gold * 3600 / s.active or 0
         FG:Print(("Route finished: %s in %s, %s made (%s an hour), %d %s."):format(s.route.zoneName, Clock(s.active), Money(s.gold), Money(rate),
             s.harvests, s.route.kind == "skinning" and "skinned" or "harvested"))
     end
 end
+
+-- a run that a reload, a logout or a disconnect ended: closed at the next login with what it had made (already booked)
+local liveEv = CreateFrame("Frame")
+pcall(liveEv.RegisterEvent, liveEv, "PLAYER_ENTERING_WORLD")
+pcall(liveEv.RegisterEvent, liveEv, "PLAYER_LOGOUT")
+liveEv:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_LOGOUT" then
+        if state then Sync() end
+        return
+    end
+    liveEv:UnregisterEvent("PLAYER_ENTERING_WORLD")
+    local v = FG.db and FG.db.routeLive
+    if type(v) ~= "table" or state then return end
+    FG.db.routeLive = nil
+    pcall(FG.LedgerRouteSync, FG, v, true)
+    Finish(v)
+    if (v.gold or 0) > 0 or (v.active or 0) >= 60 then
+        FG:Print(("The route run in %s ended with the reload: %s in %s, booked to the Profit page."):format(v.zoneName or "?", Money(v.gold or 0),
+            Clock(v.active or 0)))
+    end
+end)
 
 ---------------------------------------------------------------------------
 -- The route on the world map: the loop as a line, an icon on every spawn (the item the spot gives), the stop you are heading for ringed
@@ -709,26 +938,40 @@ end
 
 -- The way between two stops as map fractions (0-1): the cheapest way over the ground when the add-on knows it, else straight. Worked out a few
 -- legs at a time (a small time budget per refresh) and kept, so opening the map never stalls.
+-- a leg of the route on the map: the straight line between its stops (the line the arrow follows)
 local function LegPath(route, i, a, b)
-    local key = route.zone .. ":" .. i
-    local leg = MAP.legs[key]
-    if leg and leg.ax == a.px and leg.ay == a.py and leg.bx == b.px and leg.by == b.py then return leg.pts end
-    if MAP.budget and debugprofilestop() > MAP.budget then return nil end
-    local pts
-    if FG.Terrain and FG.Terrain.FindPath and FG.Terrain.Field then
-        local search = (route.sweep and FG.Terrain.CoarsePath) or FG.Terrain.FindPath      -- a zone with true distances: the same coarse ground they came from
-        local ok, p = pcall(search, FG.Terrain.Field(route.zone), a.px / 100, a.py / 100, b.px / 100, b.py / 100)
-        if ok and p and #p >= 1 then
-            pts = { { a.px / 100, a.py / 100 } }                  -- the waypoints start after the first cell
-            for _, q in ipairs(p) do pts[#pts + 1] = q end
+    return { { a.px / 100, a.py / 100 }, { b.px / 100, b.py / 100 } }
+end
+
+-- debug (/cap legs): each leg of the previewed route, how it was found
+function Run.DebugLegs()
+    local route = MAP.route
+    if not (route and route.order) then return "no route previewed" end
+    local f = FG.Terrain.Field(route.zone)
+    local out = { ("zone %s masked=%s prior=%s sweep=%s"):format(tostring(route.zone), tostring(f and f.masked), tostring(f and f.prior), tostring(route.sweep)) }
+    local n = #route.order
+    for i, a in ipairs(route.order) do
+        local b = route.order[i % n + 1]
+        local d = math.sqrt((a.px - b.px) ^ 2 + (a.py - b.py) ^ 2)
+        if d > 12 and not (route.open and i == n) then
+            local ok, p, r = pcall(FG.Terrain.FindPath, f, a.px / 100, a.py / 100, b.px / 100, b.py / 100)
+            if ok and p then
+                local t = {}
+                for _, q in ipairs(p) do t[#t + 1] = ("%.0f,%.0f"):format(q[1] * 100, q[2] * 100) end
+                out[#out + 1] = "   path " .. table.concat(t, " ")
+                local c = f.cost
+                local mid = p[math.max(1, math.floor(#p / 2))]
+                out[#out + 1] = ("   mid cost %s"):format(tostring(c[math.floor(mid[2] * 250) * 250 + math.floor(mid[1] * 250)]))
+            end
+            out[#out + 1] = ("%d: (%.0f,%.0f)->(%.0f,%.0f) d=%.0f ok=%s pts=%s ratio=%s"):format(i, a.px, a.py, b.px, b.py, d, tostring(ok), ok and p and #p or tostring(p), tostring(r))
         end
     end
-    pts = pts or { { a.px / 100, a.py / 100 }, { b.px / 100, b.py / 100 } }
-    MAP.legs[key] = { ax = a.px, ay = a.py, bx = b.px, by = b.py, pts = pts }
-    return pts
+    return table.concat(out, "\n")
 end
 
 local function HideMap()
+    for _, t in ipairs(MAP.cpins or {}) do t:Hide() end
+    for _, t in ipairs(MAP.hrings or {}) do t:Hide() end
     for _, d in ipairs(MAP.dots) do d:Hide() end
     for _, l in ipairs(MAP.lines) do l:Hide() end
     for _, l in ipairs(MAP.under) do l:Hide() end
@@ -824,7 +1067,9 @@ function Run.MapRefresh()
     end
     for i, s in ipairs(order) do
         local nxt = order[i % n + 1]
-        if s.flight and nxt.flight then
+        if route.open and i == n then
+            Flush()                                              -- an open route does not go back to its first stop
+        elseif s.flight and nxt.flight then
             Flush()                                              -- the way back of a sweep is a flight: no line
         else
             local pts = LegPath(route, i, s, nxt)
@@ -884,6 +1129,51 @@ function Run.MapRefresh()
         pin.text:SetTextColor(1, 1, 1)
         pin.text:Show()
     end
+    -- the nodes the path passes (picked up with a short detour): a small, faint icon each
+    MAP.cpins = MAP.cpins or {}
+    local cn = 0
+    MAP.hrings = MAP.hrings or {}
+    local hn = 0
+    for _, st in ipairs(order) do
+        if st.hot and zy then
+            hn = hn + 1
+            local ring = MAP.hrings[hn]
+            if not ring then
+                ring = f:CreateTexture(nil, "OVERLAY", nil, 0)
+                ring:SetTexture(RING_TEX)
+                MAP.hrings[hn] = ring
+            end
+            local rw = 2 * (st.hot.radius or 100) / zy.w * sx * w
+            local rh = 2 * (st.hot.radius or 100) / zy.h * sy * h
+            ring:SetSize(rw, rh)
+            ring:SetVertexColor(1, 0.82, 0.25, 0.35)
+            ring:ClearAllPoints()
+            ring:SetPoint("CENTER", f, "TOPLEFT", (ox + st.px / 100 * sx) * w, -(oy + st.py / 100 * sy) * h)
+            ring:Show()
+        end
+    end
+    for k = hn + 1, #MAP.hrings do MAP.hrings[k]:Hide() end
+    for _, st in ipairs(order) do
+        for _, cv in ipairs(st.covers or st.members or {}) do
+            cn = cn + 1
+            local t = MAP.cpins[cn]
+            if not t then
+                t = f:CreateTexture(nil, "OVERLAY", nil, 1)
+                t:SetTexCoord(0.1, 0.9, 0.1, 0.9)
+                MAP.cpins[cn] = t
+            end
+            local best, bv
+            for name, c in pairs(cv.types) do if not bv or c > bv then best, bv = name, c end end
+            local ic = best and iconOf[best]
+            t:SetTexture((ic and FG:ItemIcon(ic)) or "Interface\\Icons\\INV_Misc_QuestionMark")
+            t:SetSize(9 * ratio, 9 * ratio)
+            t:SetAlpha(0.75)
+            t:ClearAllPoints()
+            t:SetPoint("CENTER", f, "TOPLEFT", (ox + cv.px / 100 * sx) * w, -(oy + cv.py / 100 * sy) * h)
+            t:Show()
+        end
+    end
+    for k = cn + 1, #MAP.cpins do MAP.cpins[k]:Hide() end
     if pending then C_Timer.After(0.05, Run.MapRefresh) end
     for i = n + 1, #MAP.pins do MAP.pins[i].icon:Hide(); MAP.pins[i].ring:Hide(); MAP.pins[i].text:Hide() end
 end

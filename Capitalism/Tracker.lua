@@ -1,6 +1,9 @@
 -- Capitalism!: the manual profit tracker. The run window of the gathering routes, without the navigation: start it at any time (running your own
 -- route, questing, anything) and it counts what comes into your bags at what it sells for (the Auction House after its cut, or the vendor price
--- when that is more), the coin you loot and the gold quests give you. Stop it and the session is booked to the profit ledger.
+-- when that is more), the coin you loot and the gold quests give you. What it counts is booked to the profit ledger at once, and the
+-- running session is kept in the saved variables: a /reload, a logout or a disconnect picks the session up where it was. Stop (or
+-- Reset, which starts a new session) only closes it.
+-- (A crash of the game itself still loses what changed since the last reload or logout: the game writes saved variables only then.)
 -- Items that come into the bags from a mailbox, a vendor, the bank, the Auction House or a trade are not counted (they were not made on your
 -- way): the bags are measured again when those windows close.
 local ADDON, FG = ...
@@ -47,6 +50,8 @@ end
 
 local ShowGain, Draw
 
+local function Sync() if state then FG:LedgerTrackerSync(state) end end
+
 local function Total()
     local items = 0
     for _, it in ipairs(state.itemList) do items = items + it.gold end
@@ -68,19 +73,40 @@ local function Gain(id, qty)
     if ShowGain then ShowGain(e, isNew) end
 end
 
+local function CharKey()
+    return (UnitName and UnitName("player") or "?") .. "-" .. (GetRealmName and GetRealmName() or "?")
+end
+
 -- while one of these windows is open, what moves in the bags is not what you made
 local BUSY = { MERCHANT_SHOW = "merchant", AUCTION_HOUSE_SHOW = "ah", MAIL_SHOW = "mail", BANKFRAME_OPENED = "bank", TRADE_SHOW = "trade", GUILDBANKFRAME_OPENED = "gbank" }
 local FREE = { MERCHANT_CLOSED = "merchant", AUCTION_HOUSE_CLOSED = "ah", MAIL_CLOSED = "mail", BANKFRAME_CLOSED = "bank", TRADE_CLOSED = "trade", GUILDBANKFRAME_CLOSED = "gbank" }
 
+-- A paused tracker starts again by itself with the next thing you gain (an item, coin, quest gold): that gain is counted.
+-- What moves while a vendor, the mailbox, the bank, the Auction House or a trade is open does not wake it.
+local function Wake()
+    if not (state and state.paused) then return end
+    state.paused = false
+    FG:Print("Profit tracker resumed: you gained something.")
+    if FG.TrackerChanged then FG:TrackerChanged() end
+end
+
 local function OnBags()
     if not state then return end
     local now = BagCounts()
-    if state.paused or next(state.busy) then state.bag = now return end
+    if state.loading or next(state.busy) or not state.bag then state.bag = now return end
+    if state.paused then
+        local gained = false
+        for id, c in pairs(now) do if c > (state.bag[id] or 0) then gained = true break end end
+        if not gained then state.bag = now return end
+        Wake()
+    end
+    local any = false
     for id, c in pairs(now) do
         local prev = state.bag[id] or 0
-        if c > prev then Gain(id, c - prev) end
+        if c > prev then Gain(id, c - prev); any = true end
     end
     state.bag = now
+    if any then Sync() end
 end
 
 local ev = CreateFrame("Frame")
@@ -97,6 +123,7 @@ local function CoinFromMessage(msg)
 end
 
 ev:SetScript("OnEvent", function(_, event, a, b, c)
+    a, b, c = FG.Plain(a, b, c)                          -- (secret values in combat are skipped)
     if not state then return end
     if BUSY[event] then state.busy[BUSY[event]] = true return end
     if FREE[event] then
@@ -104,21 +131,24 @@ ev:SetScript("OnEvent", function(_, event, a, b, c)
         C_Timer.After(0.5, function() if state and not next(state.busy) then state.bag = BagCounts() end end)
         return
     end
-    if state.paused then return end
     if event == "BAG_UPDATE_DELAYED" then
         OnBags()
     elseif event == "CHAT_MSG_MONEY" then
         local coin = CoinFromMessage(a or "")
         if coin > 0 and not (state.lastQuest and GetTime() - state.lastQuest.at < 2 and state.lastQuest.money == coin) then
+            Wake()
             state.coin = state.coin + coin
+            Sync()
         end
     elseif event == "QUEST_TURNED_IN" then
         local money = tonumber(c) or 0                          -- (questID, experience, money)
         if money > 0 then
+            Wake()
             state.quest = state.quest + money
             state.quests = state.quests + 1
             state.lastQuest = { at = GetTime(), money = money }
-        else
+            Sync()
+        elseif not state.paused then
             state.quests = state.quests + 1
         end
     end
@@ -195,10 +225,11 @@ local function BuildHud()
 
     f.pause = m.Button(f, "Pause", 74, 22)
     f.pause:SetPoint("BOTTOMLEFT", 10, 10)
+    f.pause.tip = "Stop the clock until you gain something (an item, coin or quest gold): the tracker then resumes by itself"
     f.pause:SetScript("OnClick", function() T.Pause() end)
     f.reset = m.Button(f, "Reset", 74, 22)
     f.reset:SetPoint("LEFT", f.pause, "RIGHT", 6, 0)
-    f.reset.tip = "Start the count again from nothing (nothing is booked)"
+    f.reset.tip = "Close this session (what it counted is already booked) and start a new count from nothing"
     f.reset:SetScript("OnClick", function() T.Reset() end)
     f.stopBtn = m.Button(f, "Stop", 74, 22, true)
     f.stopBtn:SetPoint("LEFT", f.reset, "RIGHT", 6, 0)
@@ -296,6 +327,14 @@ ShowGain = function(e, isNew)
     if state then lp.sum:SetText(Money(state.itemsGold or 0)) end
 end
 
+-- names that arrived after a row was drawn (an item new to the game client): drawn again (Core.lua FG:ItemNamesChanged)
+function T.RefreshNames()
+    if not (hud and hud.loot) then return end
+    for _, row in ipairs(hud.loot.rows) do
+        if row.itemId and row:IsShown() then row.name:SetText(FG:ColoredItemName(row.itemId)) end
+    end
+end
+
 Draw = function()
     if not (hud and state) then return end
     local f = hud
@@ -321,6 +360,8 @@ driver:SetScript("OnUpdate", function(_, dt)
     local step = acc
     acc = 0
     if not state.paused then state.active = state.active + step end
+    state.syncAcc = (state.syncAcc or 0) + step
+    if state.syncAcc >= 5 then state.syncAcc = 0; Sync() end         -- (the session's time on the Profit page)
     Draw()
     if FG.TrackerTick then FG:TrackerTick() end
 end)
@@ -332,17 +373,29 @@ function T.Active() return state ~= nil end
 function T.State() return state end
 
 local function Fresh()
-    return { t0 = time(), active = 0, items = {}, itemList = {}, itemsGold = 0, coin = 0, quest = 0, quests = 0, paused = false, busy = {}, bag = BagCounts() }
+    local t0 = time()
+    return { t0 = t0, sid = t0 .. ":" .. math.random(100000, 999999), char = CharKey(), active = 0, items = {}, itemList = {}, itemsGold = 0,
+             coin = 0, quest = 0, quests = 0, paused = false, busy = {}, bag = BagCounts() }
 end
 
-function T.Start()
-    if state then return end
-    state = Fresh()
+-- the running session lives in the saved variables, so it outlasts a reload
+local function Keep(s)
+    state = s
+    if FG.db then FG.db.trackerLive = s end
+end
+
+local function ClearList()
     local h = BuildHud()
     for _, r in ipairs(h.loot.rows) do r:Hide() end
     wipe(h.loot.rows)
     h.loot:Hide()
-    h:Show()
+    return h
+end
+
+function T.Start()
+    if state then return end
+    Keep(Fresh())
+    ClearList():Show()
     Draw()
     FG:Print("Tracking profit: what comes into your bags, the coin you loot and the gold quests give you are being counted.")
     if FG.TrackerChanged then FG:TrackerChanged() end
@@ -351,30 +404,79 @@ end
 function T.Pause()
     if not state then return end
     state.paused = not state.paused
-    if not state.paused then state.bag = BagCounts() end
+    state.bag = BagCounts()                                  -- (paused: what is in the bags now is the mark a gain is measured from)
     Draw()
     if FG.TrackerChanged then FG:TrackerChanged() end
 end
 
 function T.Reset()
-    if not state then return end
-    state = Fresh()
-    local h = BuildHud()
-    for _, r in ipairs(h.loot.rows) do r:Hide() end
-    wipe(h.loot.rows)
-    h.loot:Hide()
+    local s = state
+    if not s then return end
+    FG:LedgerTrackerSync(s, true)
+    local total = (s.itemsGold or 0) + s.coin + s.quest
+    Keep(Fresh())
+    ClearList()
     Draw()
+    FG:Print(("Profit tracker: %s in %s booked, counting again from nothing."):format(FG.FormatMoney(total, true), Clock(s.active)))
+    if FG.TrackerChanged then FG:TrackerChanged() end
 end
 
 function T.Stop()
     local s = state
     if not s then return end
-    state = nil
+    Keep(nil)
     if hud then hud:Hide(); hud.loot:Hide() end
     local total = (s.itemsGold or 0) + s.coin + s.quest
-    FG:LedgerTracker({ t0 = s.t0, secs = math.floor(s.active), items = s.itemsGold, coin = s.coin, quest = s.quest, itemList = s.itemList })
+    FG:LedgerTrackerSync(s, true)
     FG:Print(("Profit tracker stopped: %s in %s."):format(FG.FormatMoney(total, true), Clock(s.active)))
     if FG.TrackerChanged then FG:TrackerChanged() end
 end
 
 function T.Show() if state and hud then hud:Show() end end
+
+-- After a reload or a login: a session that was running carries on. Bags are measured again only once the game has filled them, so
+-- what was already in them is not counted as gained. A session left running on another character is closed (it is already booked).
+local function Restore()
+    local s = FG.db and FG.db.trackerLive
+    if type(s) ~= "table" or state then return end
+    if s.char and s.char ~= CharKey() then
+        FG.db.trackerLive = nil
+        FG:LedgerTrackerSync(s, true)
+        FG:Print(("Profit tracker: the session left running on %s was closed (%s, already booked)."):format(s.char,
+            FG.FormatMoney((s.itemsGold or 0) + (s.coin or 0) + (s.quest or 0), true)))
+        return
+    end
+    -- items[id] and itemList hold the same entries: saved, they come back as two copies, so items is made again from the list
+    s.items = {}
+    s.itemList = s.itemList or {}
+    for _, it in ipairs(s.itemList) do s.items[it.id] = it end
+    s.busy, s.lastQuest, s.bag, s.loading = {}, nil, nil, true
+    s.active, s.coin, s.quest, s.quests = s.active or 0, s.coin or 0, s.quest or 0, s.quests or 0
+    s.char = s.char or CharKey()
+    state = s
+    local h = ClearList()
+    h:Show()
+    if #s.itemList > 0 then ShowGain(nil, false) end
+    Draw()
+    C_Timer.After(3, function()
+        if state ~= s then return end
+        s.bag, s.loading = BagCounts(), nil
+    end)
+    FG:Print("Profit tracker: carrying on with the session started " .. date("%H:%M", s.t0) .. ".")
+    if FG.TrackerChanged then FG:TrackerChanged() end
+end
+
+local loginEv = CreateFrame("Frame")
+pcall(loginEv.RegisterEvent, loginEv, "PLAYER_ENTERING_WORLD")
+pcall(loginEv.RegisterEvent, loginEv, "PLAYER_LOGOUT")
+loginEv:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_LOGOUT" then
+        if state then
+            FG:LedgerTrackerSync(state)
+            state.bag = nil                                         -- (measured again at login; no need to save it)
+        end
+        return
+    end
+    loginEv:UnregisterEvent("PLAYER_ENTERING_WORLD")
+    Restore()
+end)

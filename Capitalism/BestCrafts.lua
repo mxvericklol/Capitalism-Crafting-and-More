@@ -147,7 +147,7 @@ local function Evaluate(self, r, rank)
     e.totalCost = e.cost * crafts
     e.proven, e.coveredCrafts = proven, covered or 0
     e.score = e.totalProfit * (proven and 1 or UNPROVEN)
-    e.itemId, e.name = r[4], D.names[r[4]] or ("item:" .. r[4])
+    e.itemId, e.name = r[4], D.names[r[4]] or FG:ItemName(r[4])
     local cast = D.castTime and D.castTime[r[1]]
     e.seconds = crafts * (math.max(cast or 3, 1.5) + 0.5)
     e.perDay = perDay

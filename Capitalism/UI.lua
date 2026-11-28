@@ -268,7 +268,7 @@ local function CraftBuild(profFilter, mode)
                         if rank and r[3] > rank then keep = false end
                     end
                     if keep then
-                        e.name = D.names[r[4]] or ("item:" .. r[4])
+                        e.name = D.names[r[4]] or FG:ItemName(r[4])
                         e.itemId = r[4]
                         out[#out + 1] = e
                     end

@@ -152,7 +152,7 @@ function FG:CalcBuildList()
     local list = {}
     for _, r in ipairs(D.recipes) do
         if not prof or r[2] == prof then
-            local name = D.names[r[4]] or ("item:" .. r[4])
+            local name = D.names[r[4]] or FG:ItemName(r[4])
             if q == "" or name:lower():find(q, 1, true) then
                 list[#list + 1] = { r = r, name = name }
             end

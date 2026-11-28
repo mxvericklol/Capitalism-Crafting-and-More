@@ -4,20 +4,18 @@
 -- points on the same continent. The plan is made again every second from where you are, so it follows you onto a ship or a
 -- flight without any bookkeeping.
 --
--- Times are estimates: walking at a normal pace (faster once you can ride), 5 minutes for a ship or zeppelin (waiting and sailing),
--- and a flight at about 28 yards per second. Which flight points connect directly is not known to the addon, so flight points you
--- have discovered on the same continent are treated as connected: the flight map of the game is the final word.
+-- Times are estimates: walking or riding at the speeds of Navigation.lua (your mount and your flights are measured in the game), 5 minutes
+-- for a ship or zeppelin (waiting and sailing). Which flight points connect directly is not known to the addon, so flight points you have
+-- discovered on the same continent are treated as connected (a flight's path is taken as a quarter longer than the straight line): the
+-- flight map of the game is the final word. Nobody walks across the sea: an island (Teldrassil, Zephras Isle) is only left by boat or flight.
 local ADDON, FG = ...
 local D = FG.Data
 
-local WALK_SPEED, RIDE_SPEED, FLY_SPEED = 7, 11, 22
 local HOP_SECONDS = { ship = 330, zeppelin = 300, ferry = 150 }
-local FLY_OVERHEAD = 60
 -- A straight line on the map is not a walk: cliffs, walls and water make the real way longer (about 40 percent on average, a lot more in
 -- the mountains), so walking takes longer than the map says. And the best way is not only the quickest: a flight can be left alone while
 -- you do something else, a walk cannot, so a flight counts as shorter than it is and a walk as longer. The times shown are the estimates of
 -- the real time; the bias only decides which way is chosen.
-local WALK_TERRAIN = 1.4
 local WALK_BIAS = 1.3
 local FLY_BIAS = 0.7
 local DOCK_NAMES = { ship = "boat", zeppelin = "zeppelin", ferry = "ferry" }
@@ -95,6 +93,30 @@ local function Allowed(who)
     return who == "B" or (who == "A" and f == "Alliance") or (who == "H" and f == "Horde") or f == nil
 end
 
+-- Islands: the maps you cannot walk off (by name, as this client names them). A map is on an island when it, or a map it is part of, is one.
+local ISLAND_NAMES = { ["teldrassil"] = "teldrassil", ["darnassus"] = "teldrassil", ["rut'theran village"] = "teldrassil",
+                       ["zephras isle"] = "zephras" }
+local islandOf = {}
+local function Island(map)
+    if not map then return "main" end
+    local v = islandOf[map]
+    if v then return v end
+    v = "main"
+    local id, guard = map, 0
+    while id and guard < 8 and C_Map and C_Map.GetMapInfo do
+        local ok, info = pcall(C_Map.GetMapInfo, id)
+        if not (ok and info) then break end
+        local isl = info.name and ISLAND_NAMES[info.name:lower()]
+        if isl then v = isl break end
+        if Enum and Enum.UIMapType and info.mapType == Enum.UIMapType.Continent then break end
+        id = info.parentMapID
+        guard = guard + 1
+    end
+    islandOf[map] = v
+    return v
+end
+FG.MapIsland = Island
+
 -- nodes with their position on their continent's map, in yards (built once, rebuilt when the flight points or faction change)
 local function BuildNodes()
     if FG.routeNodes then return FG.routeNodes end
@@ -105,6 +127,7 @@ local function BuildNodes()
         local cont, ex, sy = FG:NavPoint(map, n.x / 100, n.y / 100)
         if not cont then return end
         n.map, n.cont, n.ex, n.sy = map, cont, ex, sy
+        n.island = Island(map)
         n.index = #nodes + 1
         nodes[#nodes + 1] = n
     end
@@ -145,6 +168,7 @@ function FG:RouteGraphReset() self.routeNodes = nil end
 
 local function Dist(a, b) return math.sqrt((a.ex - b.ex) ^ 2 + (a.sy - b.sy) ^ 2) end
 
+
 -- legs from `from` ({ map, x01, y01 } position of the player) to `dest` ({ map, x, y percent, name }), or nil
 -- each leg: { kind = "walk"|"ship"|"zeppelin"|"ferry"|"fly", node (where the leg starts or goes), text, secs }
 function FG:PlanTravel(dest)
@@ -152,17 +176,19 @@ function FG:PlanTravel(dest)
     local pmap = C_Map.GetBestMapForUnit("player")
     local ppos = pmap and C_Map.GetPlayerMapPosition(pmap, "player")
     if not ppos then return nil end
-    local px, py = ppos:GetXY()
+    local px, py = FG.Plain(ppos:GetXY())
+    if not (px and py) then return nil end
     local pc, pex, psy = self:NavPoint(pmap, px, py)
     local tc, tex, tsy = self:NavPoint(dest.map, dest.x / 100, dest.y / 100)
     if not (pc and tc) then return nil end
-    local S = { kind = "start", cont = pc, ex = pex, sy = psy, label = "you" }
-    local T = { kind = "dest", cont = tc, ex = tex, sy = tsy, label = dest.name or "the destination", map = dest.map, x = dest.x, y = dest.y }
+    local S = { kind = "start", cont = pc, ex = pex, sy = psy, label = "you", island = Island(pmap) }
+    local T = { kind = "dest", cont = tc, ex = tex, sy = tsy, label = dest.name or "the destination", map = dest.map, x = dest.x, y = dest.y,
+                island = Island(dest.map) }
     local nodes = BuildNodes()
     local all = { S, T }
     for _, n in ipairs(nodes) do all[#all + 1] = n end
     local N = #all
-    local speed = (IsMounted and IsMounted()) and RIDE_SPEED or ((UnitLevel and UnitLevel("player") or 1) >= 40 and RIDE_SPEED or WALK_SPEED)
+    local speed = self:TravelSpeed()
 
     -- the cost of going from node a to node b, and how (nil if there is no link)
     -- returns the cost used to choose, how, and the estimated seconds
@@ -171,12 +197,12 @@ function FG:PlanTravel(dest)
             -- riding a ship or zeppelin (a dock to its arrival dock)
             if HOP_SECONDS[a.kind] and a.arrive == b then return HOP_SECONDS[a.kind] * FLY_BIAS, a.kind, HOP_SECONDS[a.kind] end
             if a.kind == "flight" and b.kind == "flight" and a.cont == b.cont and a ~= b then
-                local secs = Dist(a, b) / FLY_SPEED + FLY_OVERHEAD
+                local secs = FG:TaxiSeconds(Dist(a, b))
                 return secs * FLY_BIAS, "fly", secs
             end
         end
-        if a.cont == b.cont and a ~= b then
-            local secs = Dist(a, b) * WALK_TERRAIN / speed
+        if a.cont == b.cont and a ~= b and (a.island or "main") == (b.island or "main") then
+            local secs = Dist(a, b) * FG.WALK_DETOUR / speed
             return secs * WALK_BIAS, "walk", secs
         end
         return nil

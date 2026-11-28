@@ -7,7 +7,6 @@ local MAT_ROW_H = 22
 local Q_ROWS, Q_ROW_H = 4, 20
 local QM_ROWS = 8
 local GRAY = "|cff888888"
-local SNAP_MARK = "|cffff8040*|r"
 
 local function Money(c)
     if c == nil then return GRAY .. "?|r" end
@@ -99,7 +98,7 @@ end
 function FG:QueueCompute()
     local index = RecipeIndex()
     self:LevelEnsureIndex()
-    local out = { entries = {}, mats = {}, cost = 0, buyCost = 0, sell = 0, missing = 0, snap = false }
+    local out = { entries = {}, mats = {}, cost = 0, buyCost = 0, sell = 0, missing = 0 }
     local need, order = {}, {}
     for _, e in ipairs(self:QueueList()) do
         local r = index[e.rid]
@@ -129,7 +128,7 @@ function FG:QueueCompute()
                 local p = self:ReagentPrice(g[1])
                 if p and rowCost then rowCost = rowCost + p * g[2] * crafts else rowCost = nil end
             end
-            local ahUnit, tag = self:GetPrice(r[4])
+            local ahUnit = self:GetPrice(r[4])
             local vendorNet = (r[4] and r[4] > 0) and (self:VendorSellPrice(r[4], r[6]) or 0) * row.made or 0
             local ahNet
             if ahUnit then
@@ -140,14 +139,14 @@ function FG:QueueCompute()
                     ahNet = ahUnit * row.made * (1 - self.AH_CUT)
                     out.sell = out.sell + ahNet
                 end
-                if tag == "snap" then out.snap = true end
             end
             -- what this craft is worth: the Auction House or the vendor, whichever pays more
             row.cost, row.ahNet, row.vendorNet = rowCost, ahNet, vendorNet
             if ahNet and ahNet >= vendorNet then row.revenue, row.via = ahNet, "AH"
             elseif vendorNet > 0 then row.revenue, row.via = vendorNet, "vendor" end
             row.profit = (rowCost and row.revenue) and (row.revenue - rowCost) or nil
-            out.best = (out.best or 0) + (row.revenue or 0)            out.entries[#out.entries + 1] = row
+            out.best = (out.best or 0) + (row.revenue or 0)
+            out.entries[#out.entries + 1] = row
         end
     end
     for _, id in ipairs(order) do
@@ -158,7 +157,6 @@ function FG:QueueCompute()
         if price then
             out.cost = out.cost + price * n
             out.buyCost = out.buyCost + price * buy
-            if tag == "snap" then out.snap = true end
         else
             out.missing = out.missing + 1
         end
@@ -211,7 +209,7 @@ function FG:CalcQueueUpdate()
             row.name:SetText(self:ColoredItemName(l.id))
             row.need:SetText(tostring(l.need))
             row.have:SetText((l.have >= l.need and "|cff33ff33" or "|cffffffff") .. l.have .. "|r")
-            row.cost:SetText(l.total and (Money(l.total) .. (l.tag == "snap" and SNAP_MARK or "")) or (GRAY .. "?|r"))
+            row.cost:SetText(l.total and Money(l.total) or (GRAY .. "?|r"))
             if l.buy > 0 then row.btn:Enable() else row.btn:Disable() end
             row:Show()
         else
@@ -222,7 +220,7 @@ function FG:CalcQueueUpdate()
     Q.more:SetText((#c.mats > QM_ROWS or #c.entries > Q_ROWS) and (GRAY .. "scroll with the mouse wheel for more|r") or "")
 
     local vals = {
-        Money(c.cost) .. (c.snap and SNAP_MARK or ""),
+        Money(c.cost),
         Money(c.buyCost),
         c.best > 0 and Money(c.best) or (GRAY .. "no sale price|r"),
         Signed(c.bestProfit),

@@ -92,16 +92,12 @@ end
 
 -- price of one unit of a material: the cheaper of vendor and AH, where the AH price can be the average price for the whole
 -- quantity the route needs (set by LevelPlan from the auction listings, see self.levelAvg)
--- plain = true: the market price only (what the route really costs); otherwise the units the player already owns are priced
--- at what they could be sold for (not free: self.levelOwned[id] = { frac = share of the route's need that is owned, value })
+-- the price of one unit of a material for the planner: its market price (the average over the units the route buys when that is
+-- higher). Units already in your bags cost the same: owning them is not a discount.
 function FG:LevelUnitPrice(id, plain)
     local p, tag = self:ReagentPrice(id)
     local avg = self.levelAvg and self.levelAvg[id]
     if p and avg and tag ~= "vendor" and avg > p then p = avg end
-    local own = (not plain) and self.levelOwned and self.levelOwned[id]
-    if own then
-        if p then p = p * (1 - own.frac) + own.value * own.frac else p = own.value end
-    end
     return p, tag
 end
 
@@ -259,24 +255,20 @@ end
 
 -- how many of an item the player has (bags, and the bank when it has been opened)
 local function OwnedCount(id)
+    local n
     if C_Item and C_Item.GetItemCount then
-        local ok, n = pcall(C_Item.GetItemCount, id, true)
-        if ok and n then return n end
+        local ok, c = pcall(C_Item.GetItemCount, id, true)
+        if ok and c then n = c end
     end
-    if GetItemCount then
-        local ok, n = pcall(GetItemCount, id, true)
-        if ok and n then return n end
+    if not n and GetItemCount then
+        local ok, c = pcall(GetItemCount, id, true)
+        if ok and c then n = c end
     end
-    return 0
-end
-
--- what an owned item is worth to its owner: the better of vendor price and AH price after the cut, 15% off so that using
--- it is only a slight favourite over selling it
-local function OwnValue(self, id)
-    local v = self:VendorSellPrice(id, nil) or 0
-    local ah = self:GetPrice(id)
-    if ah then v = math.max(v, ah * (1 - self.AH_CUT)) end
-    return v * 0.85
+    n = n or 0
+    -- while a plan is made, every item it looks up in the bags is noted (see LevelPlanCached)
+    local watch = FG.levelWatch
+    if watch and id ~= nil then watch[id] = n > 0 end
+    return n
 end
 
 -- Tools that nobody sells on the Auction House (the Runed enchanting rods) are made: the price of such a tool is what it costs to make
@@ -306,7 +298,7 @@ local function MadeCost(self, id, depth)
         if not u then return nil end
         cost = cost + u * g[2]
     end
-    local fee = (rec.fee > 0 and not (FG.IsRecipeKnown and FG.IsRecipeKnown(rec))) and rec.fee or 0
+    local fee = (rec.fee > 0 and not (FG.IsRecRecipeKnown and FG.IsRecRecipeKnown(rec))) and rec.fee or 0
     return (cost + CRAFT_EFFORT) / (rec.yield or 1) + fee, rec
 end
 
@@ -444,16 +436,234 @@ function FG:LevelReadSpell(rec)
     return table.concat(old, ",") ~= table.concat(new, ",") or before ~= #rec.toolList
 end
 
--- is the recipe already known to the player?
+-- is the recipe already known to the player? (FG:IsRecipeKnown in BestCrafts.lua: the recipes read from the profession window,
+-- then the spell book)
 local function KnownRecipe(rec)
+    if not (rec and rec.sid) then return false end
+    if FG.IsRecipeKnown then return FG:IsRecipeKnown(rec.sid) end
     local ok, known = pcall(function()
         return (IsPlayerSpell and IsPlayerSpell(rec.sid)) or (IsSpellKnown and IsSpellKnown(rec.sid))
     end)
     return ok and known and true or false
 end
+FG.IsRecRecipeKnown = KnownRecipe            -- the same question for a planner recipe (a table with .sid)
+
+-- The pattern of a planner recipe (Data_Sources.lua): { item = the pattern's item id (or nil), name, sources = { {kind, id, name, ...} },
+-- price = its Auction House price (or nil) }, or nil. Found through the item the recipe makes (the source data has its own recipe ids).
+local patternIndex
+function FG:LevelPattern(rec)
+    if not (rec and rec.product and rec.product > 0) then return nil end
+    if not patternIndex then
+        patternIndex = {}
+        for _, r in ipairs(D.recipes or {}) do
+            local src = D.recipeSrc and D.recipeSrc[r[1]]
+            if src then
+                patternIndex[r[4]] = patternIndex[r[4]] or {}
+                table.insert(patternIndex[r[4]], { skill = r[3], src = src })
+            end
+        end
+    end
+    local list = patternIndex[rec.product]
+    if not list then return nil end
+    local pick = list[1]
+    for _, e in ipairs(list) do if e.skill == rec.L then pick = e end end      -- (two recipes of one item: the one of this skill)
+    local item = pick.src[1] ~= 0 and pick.src[1] or nil
+    return { item = item, name = pick.src[2], sources = pick.src[3] or {}, price = item and self:GetPrice(item) or nil }
+end
+
+-- Where a pattern can be had: { auction, vendor, quest, drop, bop }. The Auction House only for a pattern that does not bind on pickup:
+-- the game says so once it has loaded the item; until then a pattern seen on the Auction House can be bought there, and one that only
+-- comes from quests is taken as bind on pickup (quest reward patterns mostly are).
+function FG:PatternAvail(pat)
+    local a = { auction = false, vendor = false, quest = false, drop = false, bop = false }
+    if not pat then return a end
+    for _, src in ipairs(pat.sources or {}) do
+        local k = src[1]
+        if k == "v" then a.vendor = true
+        elseif k == "q" then a.quest = true
+        elseif k == "d" or k == "o" then a.drop = true end
+    end
+    local bind
+    if pat.item and GetItemInfo then
+        local ok, b = pcall(function() return select(14, GetItemInfo(pat.item)) end)
+        bind = ok and tonumber(self.Plain and self.Plain(b) or b) or nil
+        if bind == nil and C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, pat.item) end
+    end
+    if bind ~= nil then
+        a.bop = (bind == 1)
+    elseif pat.price then
+        a.bop = false
+    else
+        a.bop = a.quest and not a.vendor and not a.drop
+    end
+    a.auction = (pat.item ~= nil) and not a.bop
+    return a
+end
+
+---------------------------------------------------------------------------
+-- Recipe quests (Data_Quests.lua): the quest that rewards a pattern, the quests it needs first (a chain), and where to pick each up.
+-- quests[id] = { name, questLevel, requiredLevel, {kind n/o/i, id, name}, {{zoneId, 0, x, y}}, {all first}, {one of first},
+--                {skillId, value} or 0, {factionId, value} or 0, friendly "A"/"H"/"AH" }
+---------------------------------------------------------------------------
+local SKILL_NAMES = { [164] = "Blacksmithing", [165] = "Leatherworking", [171] = "Alchemy", [182] = "Herbalism", [185] = "Cooking",
+                      [186] = "Mining", [197] = "Tailoring", [202] = "Engineering", [333] = "Enchanting", [356] = "Fishing",
+                      [393] = "Skinning", [129] = "First Aid" }
+local STANDINGS = { { 42000, "Exalted" }, { 21000, "Revered" }, { 9000, "Honored" }, { 3000, "Friendly" }, { 0, "Neutral" } }
+
+function FG:QuestInfo(id)
+    local q = D.quests and D.quests[id]
+    if not q then return nil end
+    return { id = id, name = q[1], level = q[2], reqLevel = q[3], starter = q[4], spots = q[5], group = q[6], single = q[7],
+             skill = q[8] ~= 0 and q[8] or nil, rep = q[9] ~= 0 and q[9] or nil, side = q[10] }
+end
+
+function FG:QuestDone(id)
+    local f = (C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted) or IsQuestFlaggedCompleted
+    if not f then return false end
+    local ok, done = pcall(f, id)
+    return ok and self.Plain(done) == true
+end
+
+-- a quest your faction can pick up (an NPC friendly to it, or to both)
+local function QuestFits(q)
+    local fac = FG.EffectiveFaction and FG:EffectiveFaction() or FG:PlayerFaction()
+    if not fac or not q.side or q.side == "" or q.side == "AH" then return true end
+    return (q.side == "A" and fac == 1) or (q.side == "H" and fac == 2)
+end
+
+-- the quest of your faction that rewards a pattern ({ item, name, sources } from LevelPattern), or nil
+function FG:RecipeQuest(pat)
+    for _, src in ipairs(pat and pat.sources or {}) do
+        if src[1] == "q" then
+            local q = self:QuestInfo(src[2])
+            if q and QuestFits(q) then return q end
+        end
+    end
+    return nil
+end
+
+-- the quests to do before this one, in the order to do them (each one's own prerequisites first): all of a group, and of "one
+-- of these" the one you did (else the first your faction can do). { info, done } each.
+function FG:QuestChain(id)
+    local out, seen = {}, {}
+    local function Walk(qid, depth)
+        local q = self:QuestInfo(qid)
+        if not q or depth > 15 then return end
+        local function Pre(pid)
+            if seen[pid] then return end
+            seen[pid] = true
+            Walk(pid, depth + 1)
+            local p = self:QuestInfo(pid)
+            if p then out[#out + 1] = { info = p, done = self:QuestDone(pid) } end
+        end
+        for _, pid in ipairs(q.group or {}) do Pre(pid) end
+        if q.single and #q.single > 0 then
+            local pick
+            for _, pid in ipairs(q.single) do if self:QuestDone(pid) then pick = pid break end end
+            if not pick then
+                for _, pid in ipairs(q.single) do
+                    local p = self:QuestInfo(pid)
+                    if p and QuestFits(p) then pick = pid break end
+                end
+            end
+            if pick then Pre(pick) end
+        end
+    end
+    Walk(id, 0)
+    return out
+end
+
+-- the next quest to pick up on the way to this one: the first prerequisite not done, else the quest itself
+function FG:QuestNext(id)
+    for _, c in ipairs(self:QuestChain(id)) do
+        if not c.done then return c.info end
+    end
+    return self:QuestInfo(id)
+end
+
+-- where a quest is picked up: the starter's spots (Data_NPCs, a quest addon if there is one), else the quest's own
+function FG:QuestSpots(q)
+    if not q then return {} end
+    local st = q.starter or {}
+    if st[1] == "n" then
+        local list = self:NPCSpots(st[2])
+        if #list > 0 then return list end
+    end
+    local list = {}
+    for _, sp in ipairs(q.spots or {}) do
+        local mapID, name = self:MapIDForZone(sp[1])
+        if mapID then list[#list + 1] = { mapID = mapID, zone = name or self:ZoneName(sp[1]), x = sp[3], y = sp[4] } end
+    end
+    return list
+end
+
+-- the requirements of a recipe quest as text lines: its level and where it is always; skill, reputation and the chain only when
+-- the quest has them
+function FG:QuestText(q)
+    local lines = {}
+    local st = q.starter or {}
+    local sp = self:QuestSpots(q)[1]
+    lines[#lines + 1] = ("Quest: %s  (level %d%s)"):format(q.name, q.level or 0,
+        (q.reqLevel or 0) > 0 and (", needs level " .. q.reqLevel) or "")
+    if st[1] == "i" then
+        lines[#lines + 1] = "Starts from the item " .. (st[3] or "?")
+    elseif st[3] then
+        lines[#lines + 1] = ("From %s%s"):format(st[3], sp and sp.zone and (", " .. sp.zone) or "")
+    end
+    if q.skill then
+        lines[#lines + 1] = ("Needs %s %d"):format(SKILL_NAMES[q.skill[1]] or "skill", q.skill[2] or 0)
+    end
+    if q.rep then
+        local fname = GetFactionInfoByID and self.Plain((GetFactionInfoByID(q.rep[1]))) or nil
+        local stand = "Neutral"
+        for _, s in ipairs(STANDINGS) do if (q.rep[2] or 0) >= s[1] then stand = s[2] break end end
+        lines[#lines + 1] = ("Needs %s with %s"):format(stand, fname or ("faction " .. q.rep[1]))
+    end
+    local chain = self:QuestChain(q.id)
+    if #chain > 0 then
+        local names = {}
+        for _, c in ipairs(chain) do
+            names[#names + 1] = c.done and ("|cff55dd77" .. c.info.name .. " (done)|r") or c.info.name
+        end
+        lines[#lines + 1] = "Complete first: " .. table.concat(names, ", ")
+    end
+    return lines
+end
+
+-- "Go to quest": the map, a waypoint and the arrow on where the next quest of the chain is picked up
+function FG:NavToQuest(id)
+    local q = self:QuestNext(id)
+    if not q then return false end
+    local st = q.starter or {}
+    if st[1] == "i" then
+        self:Print(("%s starts from the item %s."):format(q.name, st[3] or "?"))
+        return false
+    end
+    local s = self:QuestSpots(q)[1]
+    if not s then
+        self:Print(("No position known for %s (%s)."):format(st[3] or "the quest giver", q.name))
+        return false
+    end
+    local who = st[3] or q.name
+    self:SetWaypoint(s.mapID, s.x, s.y, who)
+    self:OpenMap(s.mapID)
+    if self.NavSet then self:NavSet({ map = s.mapID, x = s.x, y = s.y, name = who, zone = s.zone }) end
+    self:Print(("Pick up %s from %s in %s (%.1f, %.1f)."):format(q.name, who, s.zone or "?", s.x, s.y))
+    return true
+end
+
+-- What learning a recipe you do not know costs, and whether there is anything to learn at all. A trainer recipe without a fee comes
+-- with the profession; every other one has to be learned: its fee (trainer or vendor), or for a drop or quest recipe the pattern's
+-- Auction House price (0 when nobody sells it there). Returns needLearn, cost, estimated.
+function FG:LevelLearnCost(rec)
+    if KnownRecipe(rec) then return false, 0 end
+    if rec.fee > 0 then return true, rec.fee, rec.feeEst end
+    if rec.src == 1 then return false, 0 end
+    local pat = self:LevelPattern(rec)
+    return true, (pat and pat.price) or 0, false
+end
 
 -- the best recipe for each skill point from..to-1, then grouped into steps
-FG.IsRecipeKnown = KnownRecipe
 
 function FG:LevelSolve(key, from, to, opts)
     opts = opts or {}
@@ -464,10 +674,12 @@ function FG:LevelSolve(key, from, to, opts)
     self.priceStamp = tostring(self.db.scanTime or 0) .. "|" .. (self.db.source or "") .. "|" .. math.floor(GetTime() / 60) .. "|" .. (self.levelRound or 0)
     local usable, partial = {}, {}
     for _, rec in ipairs(recs) do
-        local ok = rec.src == 1 or (rec.src == 2 and opts.vendor) or (rec.src == 3 and opts.drops)
+        -- trainer recipes always; vendor and drop/quest ones when their switch is on, or when you already know them
+        local ok = rec.src == 1 or (rec.src == 2 and opts.vendor) or (rec.src == 3 and opts.drops) or (rec.src ~= 1 and KnownRecipe(rec))
         if ok then
             self:LevelCraftCost(rec)
-            rec.learnFee = (rec.fee > 0 and not KnownRecipe(rec)) and rec.fee or 0
+            local _, learnCost = self:LevelLearnCost(rec)                 -- (a drop pattern: its Auction House price)
+            rec.learnFee = learnCost
             -- a tool the player does not have is bought with the first recipe that needs it
             for _, t in ipairs(self:LevelMissingTools(rec)) do rec.learnFee = rec.learnFee + (t.price or 0) end
             if rec.partial then partial[#partial + 1] = rec else usable[#usable + 1] = rec end
@@ -568,20 +780,29 @@ function FG:LevelSolve(key, from, to, opts)
     local cur
     local paid = {}
     local toolSeen = {}
+    -- a stretch of one recipe ends at a rank's cap the route trains at (75, 150, 225): the skill stops there until the next rank is
+    -- trained, so the trainer step goes in between (plan.trains)
+    local capSplit = {}
+    for _, tr in ipairs(self:LevelTrainSteps(key, from, to, opts.scratch)) do
+        if not tr.learn then capSplit[tr.at] = true end
+    end
     for s = from, to - 1 do
         local best = choice[s]
         local bestChance = best and chanceAt[s][best]
         if best then
-            if cur and cur.rec == best then
+            if cur and cur.rec == best and not capSplit[s] then
                 cur.s1 = s + 1
                 cur.expected = cur.expected + 1 / bestChance
                 cur.cost = cur.cost + best.mcost / bestChance
                 cur.chance1 = bestChance
             else
-                local learn = best.fee > 0 and not KnownRecipe(best) and best.fee or 0
+                -- a recipe you do not know is learned before its first step (needLearn), whatever teaches it: a trainer, a vendor's
+                -- pattern, or a pattern that drops (bought on the Auction House)
+                local needLearn, learn, est = self:LevelLearnCost(best)
+                needLearn = needLearn and not paid[best]
                 cur = { rec = best, s0 = s, s1 = s + 1, expected = 1 / bestChance, cost = best.mcost / bestChance,
-                        chance0 = bestChance, chance1 = bestChance, fee = paid[best] and 0 or learn, feeEst = best.feeEst,
-                        tools = {}, toolCost = 0 }
+                        chance0 = bestChance, chance1 = bestChance, fee = needLearn and learn or 0, feeEst = est,
+                        needLearn = needLearn or nil, tools = {}, toolCost = 0 }
                 for _, t in ipairs(self:LevelMissingTools(best)) do
                     local tkey = t.id or t.name
                     if not toolSeen[tkey] then
@@ -684,23 +905,21 @@ function FG:LevelAddToQueue(plan, step)
 end
 
 -- Prices that depend on the route itself: buying a lot of one material pushes the auction price up (listings are walked
--- cheapest first), and units the player already owns are not bought. The first pass plans with the lowest price of every
--- material; then the route's total need of each material is priced that way and the plan is made again - twice at most.
+-- cheapest first). The first pass plans with the lowest price of every material; then the route's total need of each material is
+-- priced that way and the plan is made again - twice at most.
+-- What is in your bags does not change the plan: a material you own costs what it would cost to buy (using it, you give up what
+-- buying it again would cost), so buying the materials does not change the route or its profit.
 function FG:LevelPlan(key, from, to, opts)
     self.levelAvg, self.levelOwned, self.levelRound = nil, nil, 0
     local plan = self:LevelSolve(key, from, to, opts)
     for round = 1, 2 do
-        local avg, own, any = {}, {}, false
+        local avg, any = {}, false
         for _, m in ipairs(self:LevelMaterials(plan, nil)) do
             local a = self.LadderAverage and self:LadderAverage(m.id, m.qty)
             if a then avg[m.id], any = a, true end
-            local have = OwnedCount(m.id)
-            if have > 0 and m.qty > 0 then
-                own[m.id], any = { frac = math.min(have, m.qty) / m.qty, value = OwnValue(self, m.id) }, true
-            end
         end
         if not any then break end
-        self.levelAvg, self.levelOwned, self.levelRound = avg, own, round
+        self.levelAvg, self.levelRound = avg, round
         plan = self:LevelSolve(key, from, to, opts)
     end
     if opts and opts.ah then
@@ -728,6 +947,8 @@ function FG:LevelPlan(key, from, to, opts)
         plan = best
     end
     self.levelOwned = nil
+    -- the ranks to train on the way (kept apart from plan.steps, which are all recipe stretches)
+    plan.trains = self:LevelTrainSteps(key, plan.from, plan.to, opts and opts.scratch)
     return plan
 end
 
@@ -869,6 +1090,59 @@ function FG:GatherRank(key)
         end
     end
     return nil
+end
+
+-- the same for any profession, by its skill line (crafting and secondary ones too): skill and the highest skill the rank allows
+function FG:ProfessionMax(line)
+    if not (line and GetProfessions and GetProfessionInfo) then return nil end
+    local ok, a, b, c, d, e = pcall(GetProfessions)
+    if not ok then return nil end
+    for _, idx in pairs({ a, b, c, d, e }) do
+        if idx then
+            local ok2, _, _, rank, maxRank, _, _, l = pcall(GetProfessionInfo, idx)
+            if ok2 then
+                rank, maxRank, l = FG.Plain(rank, maxRank, l)
+                if l == line then return rank or 0, maxRank or 75 end
+            end
+        end
+    end
+    return nil
+end
+
+---------------------------------------------------------------------------
+-- The trainer steps of a crafting route: learning the profession when you do not have it (Apprentice), then the next rank at every cap
+-- the route reaches (75 Journeyman, 150 Expert, 225 Artisan) that your rank does not already pass. Which trainer is not part of a step:
+-- that is worked out when you go (FG:NearestTrainer), from where you are then.
+--   { train = true, learn = true for the first, rank, rankName, prof (the name the trainer data uses), key, at, minSkill, minLevel, cost }
+---------------------------------------------------------------------------
+FG.RANK_NAMES = RANK_NAMES
+local RANK_CAPS = { 75, 150, 225 }                 -- the highest skill of Apprentice, Journeyman, Expert
+
+function FG:LevelProfName(key)
+    for _, p in ipairs(D.levelingProfs or {}) do if p[1] == key then return p[2] end end
+    local k = KINDS[key]
+    return k and k.name or key
+end
+
+function FG:LevelTrainSteps(key, from, to, scratch)
+    local name = self:LevelProfName(key)
+    local training = D.training and D.training[name]
+    if not training then return {} end
+    local rank, maxRank = self:ProfessionMax(LINES[key])
+    local out = {}
+    local function Add(i, at, learn)
+        local rk = training[i]
+        if not rk then return end
+        out[#out + 1] = { train = true, learn = learn or nil, rank = i, rankName = RANK_NAMES[i] or ("Rank " .. i), prof = name, key = key,
+                          at = at, minSkill = rk[2], minLevel = rk[3], cost = rk[4] }
+    end
+    from, to = from or 1, to or 300
+    if rank and from < rank then scratch = true end      -- a route from below your skill (Full path): every rank, as for a new character
+    if (scratch or not rank) and from <= 1 then Add(1, 1, true) end
+    for i, cap in ipairs(RANK_CAPS) do
+        if from <= cap and cap < to and (scratch or not (maxRank and maxRank > cap)) then Add(i + 1, cap) end
+    end
+    return out
 end
 
 -- node list of one kind: { name, req, sample, zones, item, rate }
@@ -1241,7 +1515,9 @@ end
 ---------------------------------------------------------------------------
 -- Plans are kept for a while: making one takes 15 to 275 ms (the whole route 1-300 of a crafting profession), and the same plan is
 -- asked for again and again (the overview, then the route view of the same profession). A plan stays valid until the prices change
--- (a new scan, another price source), the bags change, or two minutes have passed.
+-- (a new scan, another price source), a tool it looked for comes into or leaves the bags, or two minutes have passed.
+-- The materials in the bags do not change a plan (see LevelPlan), only the tools do: so after a bag change the few tools the plan
+-- looked up are checked again (a handful of item counts) instead of making the whole plan again on every loot.
 ---------------------------------------------------------------------------
 local planCache, planCacheStamp = {}, nil
 local bagEv = CreateFrame("Frame")
@@ -1252,14 +1528,45 @@ function FG:PlanStamp()
     return tostring(self.db and self.db.scanTime or 0) .. "|" .. tostring(self.db and self.db.source or "") .. "|" .. (FG.bagStamp or 0)
 end
 
+-- the tools a plan looked up are where they were: then the plan still holds after a bag change
+local function ToolsSame(watch)
+    for id, had in pairs(watch) do
+        if (OwnedCount(id) > 0) ~= had then return false end
+    end
+    return true
+end
+
+FG.planStats = { made = 0, kept = 0, ms = 0, maxMs = 0 }
+
 function FG:LevelPlanCached(key, from, to, opts)
     opts = opts or {}
-    local stamp = self:PlanStamp()
+    local stamp = tostring(self.db and self.db.scanTime or 0) .. "|" .. tostring(self.db and self.db.source or "")
     if stamp ~= planCacheStamp then planCache, planCacheStamp = {}, stamp end
     local k = ("%s:%d:%d:%d%d%d"):format(key, from or 1, to or 300, opts.vendor and 1 or 0, opts.drops and 1 or 0, opts.ah and 1 or 0)
     local hit = planCache[k]
-    if hit and GetTime() - hit.t < 120 then return hit.plan end
-    local plan = self:LevelPlan(key, from, to, opts)
-    planCache[k] = { plan = plan, t = GetTime() }
+    local bags = FG.bagStamp or 0
+    if hit and GetTime() - hit.t < 120 then
+        if hit.bags ~= bags then
+            if ToolsSame(hit.watch) then hit.bags = bags; self.planStats.kept = self.planStats.kept + 1 else hit = nil end
+        end
+        if hit then
+            hit.plan.trains = self:LevelTrainSteps(key, hit.plan.from, hit.plan.to, opts.scratch)  -- (cheap; a rank just trained drops out)
+            return hit.plan
+        end
+    end
+    local watch, outer = {}, FG.levelWatch
+    FG.levelWatch = watch
+    local t0 = debugprofilestop and debugprofilestop()
+    local ok, plan = pcall(self.LevelPlan, self, key, from, to, opts)
+    FG.levelWatch = outer
+    if outer then for id, had in pairs(watch) do outer[id] = had end end
+    if not ok then error(plan, 0) end
+    if t0 then
+        local ms = debugprofilestop() - t0
+        local s = self.planStats
+        s.made, s.ms, s.maxMs = s.made + 1, s.ms + ms, math.max(s.maxMs, ms)
+        if FG.db and FG.db.planDebug then FG:Print(("plan %s %d-%d made in %.0f ms"):format(key, from or 1, to or 300, ms)) end
+    end
+    planCache[k] = { plan = plan, t = GetTime(), bags = bags, watch = watch }
     return plan
 end

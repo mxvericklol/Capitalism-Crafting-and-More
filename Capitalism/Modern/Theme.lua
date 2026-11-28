@@ -138,6 +138,61 @@ function M.CountTo(fs, to, format, from)
     end)
 end
 
+-- an amount of money that counts from `from` (default: what it shows now) to `to`; signed = green "+" / red "-"
+function M.CountMoney(fs, to, from, signed, plain)
+    to = math.floor(to or 0)
+    local function Fmt(v)
+        v = math.floor(v + 0.5)
+        if signed then
+            if v == 0 then return FG.FormatMoney(0, plain) end
+            return (v > 0 and "|cff4dd08a+" or "|cffed5c54-") .. FG.FormatMoney(math.abs(v), true) .. "|r"
+        end
+        return FG.FormatMoney(v, plain)
+    end
+    local cur = from or fs.moneyShown or 0
+    fs.moneyShown = to
+    fs.countId = (fs.countId or 0) + 1
+    local id = fs.countId
+    if not fs:IsVisible() or cur == to then fs:SetText(Fmt(to)) return end
+    local t, dur = 0, 0.7
+    M.Animate(function(dt)
+        if fs.countId ~= id then return true end              -- a newer count took over
+        t = t + dt
+        local k = math.min(1, t / dur)
+        k = 1 - (1 - k) ^ 3                                    -- ease out
+        fs:SetText(Fmt(cur + (to - cur) * k))
+        return k >= 1
+    end)
+end
+
+-- fade a frame in after `delay` seconds (rows of a list that just got new data, cards of a page that just opened)
+function M.FadeIn(f, delay, dur)
+    if not f:IsVisible() then f:SetAlpha(1) return end
+    f:SetAlpha(0)
+    f.fadeId = (f.fadeId or 0) + 1
+    local id, t = f.fadeId, -(delay or 0)
+    dur = dur or 0.25
+    M.Animate(function(dt)
+        if f.fadeId ~= id then return true end
+        t = t + dt
+        if t <= 0 then return false end
+        local k = math.min(1, t / dur)
+        f:SetAlpha(k)
+        return k >= 1
+    end)
+end
+
+-- a soft pulse (a "live" dot): the alpha of a texture goes up and down while its frame is shown
+function M.Pulse(tex, speed)
+    local holder = CreateFrame("Frame", nil, tex:GetParent())
+    local t = 0
+    holder:SetScript("OnUpdate", function(_, dt)
+        t = t + dt * (speed or 2.4)
+        tex:SetAlpha(0.45 + 0.55 * (0.5 + 0.5 * math.sin(t)))
+    end)
+    return holder
+end
+
 ---------------------------------------------------------------------------
 -- Buttons
 ---------------------------------------------------------------------------

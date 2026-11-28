@@ -49,14 +49,7 @@ local function Day(L, t)
     return d
 end
 
-local function ItemName(id)
-    local n = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
-    if not n then
-        local info = FG.GetItemInfo or (C_Item and C_Item.GetItemInfo) or _G.GetItemInfo
-        if info then n = info(id) end
-    end
-    return n or (D.names and D.names[id]) or ("item " .. tostring(id))
-end
+local function ItemName(id) return FG:ItemName(id) end
 
 -- book copper (positive or negative) to a kind (craft, route, tracker, quest, item, sold) under a key, for the ranking and the day chart
 -- kinds counted in the lifetime profit: craft, route, tracker, quest. "item" is what was gathered (an estimate, inside route and tracker
@@ -94,6 +87,40 @@ local function RecipeFor(id)
     return productRecipe[id]
 end
 
+-- the item a craft queue entry makes: { rid = recipe id } (Data_Recipes.lua) or { sid = spell id } (the leveling planner)
+local recipeById
+local function QueueProduct(q)
+    if q.rid then
+        if not recipeById then
+            recipeById = {}
+            for _, r in ipairs(D.recipes or {}) do recipeById[r[1]] = r end
+        end
+        local r = recipeById[q.rid]
+        return r and r[4]
+    elseif q.sid then
+        local rec = FG.levelIndex and FG.levelIndex[q.sid]
+        return rec and rec.product
+    end
+end
+
+-- The lots are kept to the last 600. Auctions point at their lots by position, so when the oldest lots go, every pointer moves down with
+-- them, and a pointer at a lot that is gone is dropped.
+local MAX_LOTS = 600
+local function TrimLots(L)
+    local drop = #L.lots - MAX_LOTS
+    if drop <= 0 then return end
+    for _ = 1, drop do table.remove(L.lots, 1) end
+    for _, a in ipairs(L.auctions) do
+        if a.picks then
+            local kept = {}
+            for _, p in ipairs(a.picks) do
+                if p[1] > drop then kept[#kept + 1] = { p[1] - drop, p[2] } end
+            end
+            a.picks = kept
+        end
+    end
+end
+
 local function OnCrafted(id, qty)
     local r = RecipeFor(id)
     if not r then return end                                   -- not one of the crafts we know
@@ -105,7 +132,7 @@ local function OnCrafted(id, qty)
     if FG.QueueList then
         local okq, list = pcall(FG.QueueList, FG)
         if okq and type(list) == "table" then
-            for _, q in ipairs(list) do if q.id == id or q.product == id or q.item == id then queued = true break end end
+            for _, q in ipairs(list) do if QueueProduct(q) == id then queued = true break end end
         end
     end
     -- pieces made together in one session join one lot (the same item, made within the hour, not yet sold)
@@ -115,7 +142,7 @@ local function OnCrafted(id, qty)
         lot.n, lot.unsold = lot.n + qty, lot.unsold + qty
     else
         L.lots[#L.lots + 1] = { id = id, t = time(), n = qty, unit = unit, unsold = qty, listed = 0, sold = 0, vendored = 0, rev = 0, profit = 0, queued = queued }
-        while #L.lots > 600 do table.remove(L.lots, 1) end
+        TrimLots(L)
     end
     if FG.LedgerChanged then FG:LedgerChanged() end
 end
@@ -209,7 +236,8 @@ local function OnMoneyCollected(name, money)
     a = ActiveByName(L, name)                                    -- sold while you were offline: the mail is the first we hear of it
     if a then
         a.state, a.net, a.soldAt, a.paid = "sold", money, time(), true
-        BookSale(L, a, money, "sold")
+        local profit = BookSale(L, a, money, "sold")
+        FG:Print(("Sold %dx %s: %s."):format(a.qty, a.name, FG.FormatMoney(floor(profit), true)))
         return
     end
     local id
@@ -285,24 +313,40 @@ local function BagCounts()
     return out
 end
 
+-- A piece only counts as sold when the vendor paid for it: the gold you got since the last look at the bags is shared out over what
+-- left them, at each item's vendor price. What left without gold coming in was used up some other way - by a craft (the materials of
+-- what you make while a merchant is open), a quest, or deleting it - and is not a sale.
+local moneySnap
+local function Money()
+    local m = GetMoney and FG.Plain(GetMoney())
+    return type(m) == "number" and m or nil
+end
+
 local function OnVendorBags()
     if not (merchantOpen and bagSnap) then return end
     local now = BagCounts()
+    local money = Money()
+    local budget = (money and moneySnap) and (money - moneySnap) or 0          -- what the vendor paid since the last look
     local L = FG:Ledger()
     for id, before in pairs(bagSnap) do
         local gone = before - (now[id] or 0)
-        if gone > 0 then
+        if gone > 0 and budget > 0 then
             local unitPrice = FG.VendorSellPrice and FG:VendorSellPrice(id, nil) or 0
-            local taken, cost = TakeFrom(L, id, "unsold", "vendored", gone)
-            if taken > 0 then
-                local revenue = unitPrice * taken
-                local profit = revenue - cost
-                FG:LedgerBook("craft", id, ItemName(id), floor(profit), id)
-                FG:Print(("Sold %dx %s to a vendor: %s."):format(taken, ItemName(id), FG.FormatMoney(floor(profit), true)))
+            -- as many as the gold covers (a vendor pays at least 1 copper a piece)
+            local paidFor = unitPrice > 0 and math.min(gone, floor(budget / unitPrice + 0.5)) or 0
+            if paidFor > 0 then
+                budget = budget - unitPrice * paidFor
+                local taken, cost = TakeFrom(L, id, "unsold", "vendored", paidFor)
+                if taken > 0 then
+                    local revenue = unitPrice * taken
+                    local profit = revenue - cost
+                    FG:LedgerBook("craft", id, ItemName(id), floor(profit), id)
+                    FG:Print(("Sold %dx %s to a vendor: %s."):format(taken, ItemName(id), FG.FormatMoney(floor(profit), true)))
+                end
             end
         end
     end
-    bagSnap = now
+    bagSnap, moneySnap = now, money
 end
 
 ---------------------------------------------------------------------------
@@ -416,6 +460,8 @@ for _, e in ipairs({ "CHAT_MSG_LOOT", "CHAT_MSG_SYSTEM", "AUCTION_HOUSE_AUCTION_
     pcall(ev.RegisterEvent, ev, e)
 end
 ev:SetScript("OnEvent", function(_, event, msg)
+    msg = FG.Plain(msg)                                  -- (a secret value in combat: that message is skipped)
+    if msg == nil and event:find("^CHAT_MSG") then return end
     if event == "PLAYER_LOGIN" then
         HookPosting()
         C_Timer.After(5, function() if FG.db then ExpireOld() end end)
@@ -448,9 +494,9 @@ ev:SetScript("OnEvent", function(_, event, msg)
     elseif event == "MAIL_CLOSED" then
         lastMail = nil
     elseif event == "MERCHANT_SHOW" then
-        merchantOpen, bagSnap = true, BagCounts()
+        merchantOpen, bagSnap, moneySnap = true, BagCounts(), Money()
     elseif event == "MERCHANT_CLOSED" then
-        merchantOpen, bagSnap = false, nil
+        merchantOpen, bagSnap, moneySnap = false, nil, nil
     elseif event == "BAG_UPDATE_DELAYED" then
         OnVendorBags()
     end
@@ -572,18 +618,97 @@ function FG:LedgerRoute(label, kind, gold, seconds, items)
 end
 
 -- a finished manual tracker session
-function FG:LedgerTracker(session)
-    if not session then return end
-    local itemsGold = session.items or 0
-    if itemsGold + (session.coin or 0) > 0 then self:LedgerBook("tracker", "tracker", "Manual profit tracker", itemsGold + (session.coin or 0)) end
-    if (session.quest or 0) > 0 then self:LedgerBook("quest", "quests", "Quest rewards", session.quest) end
-    for _, it in ipairs(session.itemList or {}) do
-        if it.gold and it.gold > 0 then self:LedgerBook("item", it.id, ItemName(it.id), it.gold, it.id, true) end
+-- The manual tracker books as it goes (see Tracker.lua): each call adds what was counted since the last one, so a reload, a logout
+-- or a disconnect in the middle of a session loses nothing. s.booked holds what is already in the ledger. The session's row
+-- (L.sessions) and its line in the latest bookings (L.recent) are found by the session's id and updated in place: a table shared
+-- between two saved variables would come back as two copies after a reload.
+local function Add(L, kind, key, label, copper, id, newEntry)
+    L.earn[kind] = L.earn[kind] or {}
+    local e = L.earn[kind][key]
+    if not e then
+        e = { label = label, copper = 0, n = 0, id = id }
+        L.earn[kind][key] = e
     end
-    local L = self:Ledger()
-    table.insert(L.sessions, 1, { t = session.t0, secs = session.secs or 0, gold = itemsGold + (session.coin or 0) + (session.quest or 0), kind = "tracker", label = "Manual tracker" })
-    while #L.sessions > 60 do table.remove(L.sessions) end
+    e.copper = e.copper + copper
+    if newEntry then e.n = e.n + 1 end
+    e.label = label or e.label
+    if kind ~= "item" then
+        local d = Day(L)
+        d[kind] = (d[kind] or 0) + copper
+    end
 end
+
+local function FindBy(list, sid)
+    for i, e in ipairs(list) do if e.sid == sid then return e, i end end
+end
+
+-- Books what a running session counted since the last call. how = { kind, key, label (of the booking), row (the session's name on
+-- the Profit page), made (copper so far, items and coin), quest (quest gold so far, booked apart) }.
+-- final: the session ends here, so its row is made even when it made nothing.
+local function SyncSession(self, s, how, final)
+    local L = self:Ledger()
+    local b = s.booked
+    if not b then
+        b = { items = {} }
+        s.booked = b
+    end
+    b.items = b.items or {}
+    local changed = false
+    local made = how.made or 0
+    if made ~= (b.made or 0) then
+        Add(L, how.kind, how.key, how.label, made - (b.made or 0), nil, not b.madeOnce)
+        b.made, b.madeOnce, changed = made, true, true
+    end
+    local quest = how.quest or 0
+    if quest ~= (b.quest or 0) then
+        Add(L, "quest", "quests", "Quest rewards", quest - (b.quest or 0), nil, not b.questOnce)
+        b.quest, b.questOnce, changed = quest, true, true
+    end
+    for _, it in ipairs(s.itemList or {}) do
+        local was = b.items[it.id]
+        if (it.gold or 0) ~= (was or 0) then
+            Add(L, "item", it.id, ItemName(it.id), (it.gold or 0) - (was or 0), it.id, was == nil)
+            b.items[it.id], changed = it.gold or 0, true
+        end
+    end
+    local total = made + quest
+    local sid = s.sid
+    local row = FindBy(L.sessions, sid)
+    if not row and (total ~= 0 or final) then
+        row = { t = how.t0 or time(), kind = how.kind, label = how.row, sid = sid }
+        table.insert(L.sessions, 1, row)
+        while #L.sessions > 60 do table.remove(L.sessions) end
+    end
+    if row then row.secs, row.gold = math.floor(how.secs or 0), total end
+    if changed then
+        local rec = FindBy(L.recent, sid)
+        if not rec then
+            rec = { t = time(), kind = how.kind, label = how.label, sid = sid }
+            table.insert(L.recent, 1, rec)
+            while #L.recent > RECENT_KEPT do table.remove(L.recent) end
+        end
+        rec.copper = total
+        if self.LedgerChanged then self:LedgerChanged() end
+    end
+end
+
+-- the manual tracker (Tracker.lua)
+function FG:LedgerTrackerSync(s, final)
+    if not s then return end
+    s.sid = s.sid or s.t0
+    SyncSession(self, s, { kind = "tracker", key = "tracker", label = "Manual profit tracker", row = "Manual tracker", t0 = s.t0,
+                           secs = s.active, made = (s.itemsGold or 0) + (s.coin or 0), quest = s.quest }, final)
+end
+
+-- a route run (FarmRun.lua): s = { sid, label, startedAt, active, gold (items and coin), itemList }
+function FG:LedgerRouteSync(s, final)
+    if not (s and s.sid) then return end
+    SyncSession(self, s, { kind = "route", key = s.label, label = s.label, row = s.label, t0 = s.startedAt, secs = s.active,
+                           made = s.gold }, final and (s.gold or 0) > 0)
+end
+
+-- (the old name: one final booking of a whole session)
+function FG:LedgerTracker(session) self:LedgerTrackerSync(session, true) end
 
 ---------------------------------------------------------------------------
 -- A way to try it without an Auction House: /cap ledger test
