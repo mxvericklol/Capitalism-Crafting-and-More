@@ -83,3 +83,13 @@ the addon. Each Full Scan stores how many of every item were listed and how long
 (at least 30 minutes apart) gives the units that disappeared, minus the ones that simply ran out of time, divided by
 the days between the scans. The figure is averaged over about two weeks of scans and shows `-` until you have done
 two Full Scans a few hours apart. It is a lower bound: auctions posted after the first scan can hide some sales.
+
+## License
+
+Copyright (c) 2026 mxvericklol. **All rights reserved.** Capitalism! is not open source: you may download it and use it to
+play, and you are welcome to open issues and pull requests, but copying, re-uploading, modifying and sharing, or reusing its
+code or data in other projects needs written permission. See [LICENSE](LICENSE) for the full terms.
+
+Some of the data was compiled from Wowhead and QuestieDB and stays under their owners' terms: see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). World of Warcraft is a trademark of Blizzard Entertainment, Inc.; this addon
+is not made or endorsed by Blizzard.

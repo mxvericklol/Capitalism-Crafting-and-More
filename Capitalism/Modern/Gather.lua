@@ -2,6 +2,7 @@
 -- The best routes for Mining, Herbalism and Skinning, ranked by estimated gold per hour (Farm.lua works them out from the exact spawn
 -- points, your Auction House prices, walking or riding speed and, for beasts, respawn and how long a kill takes). Mining and Herbalism: one
 -- pass through a zone that picks up every node worth the walk. Skinning: a loop round an area of 15 or more beasts, farmed again and again.
+-- Combat: the same kind of loop round any mobs, for everything they drop (Data_Combat.lua), and optionally aimed at one item.
 -- A switch keeps only the routes for your skill and level. Starting a route closes this window and opens the small run window (FarmRun.lua).
 local ADDON, FG = ...
 local M = FG.M
@@ -14,11 +15,41 @@ local KINDS = {
     { key = "mining", label = "Mining", icon = "Interface\\Icons\\Trade_Mining", noun = "nodes", tip = "Ore veins: one long pass through a zone that picks up every vein worth the walk. Clear the zone, then move on to the next one." },
     { key = "herbalism", label = "Herbalism", icon = "Interface\\Icons\\Trade_Herbalism", noun = "plants", tip = "Herbs: one long pass through a zone that picks up every herb worth the walk. Clear the zone, then move on to the next one." },
     { key = "skinning", label = "Skinning", icon = "Interface\\Icons\\INV_Misc_Pelt_Wolf_01", noun = "beasts", tip = "Beasts: a loop round an area with 15 or more of them, farmed again and again while they respawn." },
+    { key = "hybrid", label = "Hybrid", icon = "Interface\\Icons\\INV_Misc_Flower_02", noun = "spawns", hybrid = true,
+      tip = "Two professions on one route: pick a Primary and a Secondary skill. The route is one pass of hotspots through the zone, built round the Primary's spawns; the Secondary's nodes or beasts in each hotspot are gathered there, and it gets hotspots of its own only where they pay as well. The run window has a button for the tracking the next stop needs." },
+    { key = "combat", label = "Combat", icon = "Interface\\Icons\\Ability_DualWield", noun = "mobs", combat = true,
+      tip = "Mobs killed for their loot: a loop round an area of 15 or more, farmed while they respawn. A kill is worth everything it drops (each item's chance from Wowhead's Forever pages x its price), and the skin too when your Skinning pays for the time. Pick a target item to see only the mobs that drop it." },
 }
+local SKILLS = { "herbalism", "mining", "skinning" }
 
 local function Cfg()
     FG.db.mgather = FG.db.mgather or { kind = "mining", onlySkill = true, mount = "auto" }
-    return FG.db.mgather
+    local cfg = FG.db.mgather
+    local a, b = tostring(cfg.kind):match("^(%a+)%+(%a+)$")          -- (a hybrid kept by an earlier version: "mining+herbalism")
+    if a then cfg.kind, cfg.primary, cfg.secondary = "hybrid", a, b end
+    return cfg
+end
+
+-- the two skills of a hybrid route: what was picked, else the gathering professions the character has (the highest first)
+local function HybridPair()
+    local cfg = Cfg()
+    if not (cfg.primary and cfg.secondary and cfg.primary ~= cfg.secondary) then
+        local have = {}
+        for _, k in ipairs(SKILLS) do have[#have + 1] = { k = k, r = FG:GatherRank(k) or -1 } end
+        table.sort(have, function(a, b) if a.r ~= b.r then return a.r > b.r end return a.k < b.k end)
+        cfg.primary, cfg.secondary = have[1].k, have[2].k
+    end
+    return cfg.primary, cfg.secondary
+end
+
+-- the kind of route the page asks Farm.lua for: a profession, or "primary+secondary"
+local function RouteKind()
+    local cfg = Cfg()
+    if cfg.kind == "hybrid" then
+        local a, b = HybridPair()
+        return a .. "+" .. b
+    end
+    return cfg.kind
 end
 
 local function KindInfo(key)
@@ -32,12 +63,23 @@ local function Opts()
     local cfg = Cfg()
     local o = { mount = cfg.mount }
     if cfg.onlySkill then
-        o.skill = FG:GatherRank(cfg.kind) or 1
+        local parts = Farm.HYBRID[RouteKind()]
+        if parts then
+            o.skills = {}
+            for _, part in ipairs(parts) do o.skills[part] = FG:GatherRank(part) or 1 end
+        else
+            o.skill = FG:GatherRank(cfg.kind) or 1
+        end
         o.fit = true
     end
     o.level = UnitLevel and UnitLevel("player") or 60
+    if cfg.kind == "combat" then
+        o.skill, o.skills = nil, nil
+        o.skinSkill = FG:GatherRank("skinning")                       -- (skins are taken when you can: what you know, not a filter)
+        o.item = cfg.item
+    end
     -- Find Minerals Optimization: routes of hotspots for mining and herbalism (skinning is always a loop of beasts)
-    if cfg.hotspots and cfg.kind ~= "skinning" then o.hotspots = true end
+    if cfg.hotspots and (cfg.kind == "mining" or cfg.kind == "herbalism") then o.hotspots = true end
     return o
 end
 
@@ -49,6 +91,32 @@ local function Tag(r)
     if r.dungeon then return TAG_COLOR .. "[DUNGEON]|r " end
     if r.elite then return TAG_COLOR .. "[ELITE]|r " end
     return ""
+end
+
+-- the items that make a combat route's value, biggest share first: { { id, share }, ... }
+local function RouteItems(r)
+    local by, total = {}, 0
+    for _, t in ipairs(r.types or {}) do
+        local v = (t.value or 0) * (t.count or 0)
+        total = total + v
+        for _, x in ipairs(t.parts or {}) do by[x.id] = (by[x.id] or 0) + t.count * x.rate * x.unit end
+    end
+    local list = {}
+    for id, v in pairs(by) do if total > 0 then list[#list + 1] = { id, v / total } end end
+    table.sort(list, function(a, b) if a[2] ~= b[2] then return a[2] > b[2] end return a[1] < b[1] end)
+    return list
+end
+
+local function ItemsLine(r, n)
+    if r.item and r.itemPerHour then
+        return ("   |cffd9b04d%.1f %s an hour|r"):format(r.itemPerHour, FG:ItemName(r.item))
+    end
+    local bits = {}
+    for i, e in ipairs(RouteItems(r)) do
+        if i > n or e[2] < 0.05 then break end
+        bits[#bits + 1] = ("%s %d%%"):format(FG:ItemName(e[1]), math.floor(e[2] * 100 + 0.5))
+    end
+    return #bits > 0 and ("   |cff8b93a0" .. table.concat(bits, ", ") .. "|r") or ""
 end
 
 local function Titles(r, max)
@@ -64,8 +132,8 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
     M.Heading(p, "Gather", "The best routes for gold per hour. Pick a profession; the top route is the one to run.")
     P.frame = p
 
-    -- the three professions
-    local pw = 150
+    -- the kinds of route
+    local pw = 112
     P.pills = {}
     for i, k in ipairs(KINDS) do
         local b = CreateFrame("Button", nil, p, BackdropTemplateMixin and "BackdropTemplate" or nil)
@@ -91,7 +159,7 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
 
     -- Find Minerals Optimization: hotspots (groups of spawn points) instead of every single spawn
     P.hotSw = M.Switch(p, function() return Cfg().hotspots and true or false end, function(v) Cfg().hotspots = v; Cfg().sel = nil; P.Refresh() end)
-    P.hotSw:SetPoint("TOPLEFT", p, "TOPLEFT", 28 + 3 * (pw + 8) + 6, -93)
+    P.hotSw:SetPoint("TOPLEFT", p, "TOPLEFT", 28 + #KINDS * (pw + 8) + 6, -93)
     P.hotText = M.Text(p, 11, "text")
     P.hotText:SetPoint("LEFT", P.hotSw, "RIGHT", 8, 0)
     P.hotText:SetText("Find Minerals Optimization")
@@ -111,6 +179,128 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
     P.hotTip = hotTip
     P.hotSw:HookScript("OnEnter", function() hotTip:GetScript("OnEnter")(hotTip) end)
     P.hotSw:HookScript("OnLeave", function() GameTooltip:Hide() end)
+
+    -- the two skills of a hybrid: click for the next skill, right-click for the one before (never both the same)
+    P.pick = {}
+    for i, role in ipairs({ "primary", "secondary" }) do
+        local b = M.Button(p, "", 180, 18)
+        b:SetPoint("TOPLEFT", p, "TOPLEFT", 28 + #KINDS * (pw + 8) + 6, -84 - (i - 1) * 20)
+        b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        b.label:SetFont(M.FONT, 11, "")
+        b:SetScript("OnClick", function(_, btn)
+            local cfg = Cfg()
+            HybridPair()
+            local other = role == "primary" and cfg.secondary or cfg.primary
+            local at = 1
+            for k, v in ipairs(SKILLS) do if v == cfg[role] then at = k end end
+            repeat
+                at = (at + (btn == "RightButton" and -2 or 0)) % #SKILLS + 1
+            until SKILLS[at] ~= other
+            cfg[role] = SKILLS[at]
+            cfg.sel = nil
+            P.Refresh()
+        end)
+        b.tip = role == "primary"
+            and "Primary skill: the route is built round its spawns. Click for the next skill, right-click for the one before."
+            or "Secondary skill: gathered inside the Primary's hotspots, with hotspots of its own only where it pays as well. Click for the next skill, right-click for the one before."
+        b:Hide()
+        P.pick[role] = b
+    end
+
+    -- Combat: the target item (click: the list; right-click: any item again)
+    P.target = M.Button(p, "", 180, 18)
+    P.target:SetPoint("TOPLEFT", p, "TOPLEFT", 28 + #KINDS * (pw + 8) + 6, -84)
+    P.target:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    P.target.label:SetFont(M.FONT, 11, "")
+    P.target.tip = "Target item: only the mobs that drop it, and how many an hour each route gives. Click to pick one, right-click for any item."
+    P.target:SetScript("OnClick", function(_, btn)
+        if btn == "RightButton" then
+            Cfg().item = nil; Cfg().sel = nil
+            P.pickList:Hide()
+            P.Refresh()
+            return
+        end
+        P.pickList:SetShown(not P.pickList:IsShown())
+    end)
+    P.target:Hide()
+    P.skinNote = M.Text(p, 10, "mute")
+    P.skinNote:SetPoint("TOPLEFT", P.target, "BOTTOMLEFT", 2, -5)
+    P.skinNote:SetWidth(180)
+
+    -- the list of target items: search, then click one
+    local pl = M.Panel(p, "panel", "gold")
+    pl:SetSize(330, 318)
+    pl:SetPoint("TOPRIGHT", P.target, "BOTTOMRIGHT", 0, -4)
+    pl:SetFrameStrata("DIALOG")
+    pl:EnableMouse(true)
+    pl:Hide()
+    P.pickList = pl
+    local sbox = M.Panel(pl, "track", "border")
+    sbox:SetSize(306, 26)
+    sbox:SetPoint("TOPLEFT", pl, "TOPLEFT", 12, -10)
+    local eb = CreateFrame("EditBox", nil, sbox)
+    eb:SetPoint("TOPLEFT", 8, -3); eb:SetPoint("BOTTOMRIGHT", -8, 3)
+    eb:SetFont(M.FONT, 12, "")
+    eb:SetTextColor(M.RGB("text"))
+    eb:SetAutoFocus(false)
+    local hint = M.Text(sbox, 12, "dim")
+    hint:SetPoint("LEFT", 10, 0)
+    hint:SetText("Search an item...")
+    eb:SetScript("OnEscapePressed", function(e) e:ClearFocus() end)
+    eb:SetScript("OnEnterPressed", function(e) e:ClearFocus() end)
+    eb:SetScript("OnTextChanged", function(e) hint:SetShown(e:GetText() == ""); P.FillPicker() end)
+    P.pickSearch = eb
+    P.pickItems = M.List(pl, 312, 270, 30, function(list, i)
+        local r = CreateFrame("Button", nil, list)
+        r.hl = r:CreateTexture(nil, "HIGHLIGHT")
+        r.hl:SetAllPoints(); r.hl:SetColorTexture(M.C.gold[1], M.C.gold[2], M.C.gold[3], 0.1)
+        r.sel = r:CreateTexture(nil, "BACKGROUND")
+        r.sel:SetAllPoints(); r.sel:SetColorTexture(M.C.gold[1], M.C.gold[2], M.C.gold[3], 0.16)
+        r.icon = r:CreateTexture(nil, "ARTWORK")
+        r.icon:SetSize(22, 22); r.icon:SetPoint("LEFT", 4, 0)
+        r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        r.name = M.Text(r, 11, "text"); r.name:SetPoint("TOPLEFT", 32, -2); r.name:SetWidth(180)
+        r.sub = M.Text(r, 9, "mute"); r.sub:SetPoint("TOPLEFT", 32, -15); r.sub:SetWidth(260)
+        r.value = M.Text(r, 11, "text", "RIGHT"); r.value:SetPoint("TOPRIGHT", -4, -2); r.value:SetWidth(90)
+        r:SetScript("OnClick", function(s2)
+            Cfg().item = s2.id or nil; Cfg().sel = nil
+            P.pickList:Hide()
+            P.Refresh()
+        end)
+        r:SetScript("OnEnter", function(s2)
+            if not s2.id then return end
+            GameTooltip:SetOwner(s2, "ANCHOR_RIGHT")
+            GameTooltip:SetItemByID(s2.id)
+            GameTooltip:Show()
+        end)
+        r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        return r
+    end, function(r, e)
+        r.id = e.id
+        r.sel:SetShown((Cfg().item or false) == (e.id or false))
+        if not e.id then
+            r.icon:SetTexture("Interface\\Icons\\INV_Misc_Coin_02")
+            r.name:SetText("Any item")
+            r.sub:SetText("the best gold per hour, from everything the mobs drop")
+            r.value:SetText("")
+            return
+        end
+        r.icon:SetTexture(FG:ItemIcon(e.id))
+        r.name:SetText(FG:ItemName(e.id))
+        r.sub:SetText(("best %.1f%% a kill (%s, level %d)  |  %d %s"):format(e.best * 100, e.bestMob, e.level, e.mobs, e.mobs == 1 and "mob" or "mobs"))
+        r.value:SetText(Money(e.unit))
+    end)
+    P.pickItems:SetPoint("TOPLEFT", pl, "TOPLEFT", 10, -42)
+    function P.FillPicker()
+        local q = (P.pickSearch:GetText() or ""):lower()
+        local data = { { id = nil } }
+        for _, e in ipairs(Farm.CombatItems()) do
+            if q == "" or FG:ItemName(e.id):lower():find(q, 1, true) then data[#data + 1] = e end
+        end
+        P.pickItems:SetData(data, false)
+    end
+    pl:SetScript("OnShow", function() P.FillPicker() end)
+    p:HookScript("OnHide", function() pl:Hide() end)
 
     -- filters
     P.skillSw = M.Switch(p, function() return Cfg().onlySkill end, function(v) Cfg().onlySkill = v; Cfg().sel = nil; P.Refresh() end)
@@ -201,7 +391,7 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
         elseif route.elite then
             what = "   " .. TAG_COLOR .. "elite hunt: slow and dangerous|r"
         end
-        r.sub:SetText(route.zoneName .. lv .. what)
+        r.sub:SetText(route.zoneName .. lv .. what .. P.Split(route) .. (route.kind == "combat" and ItemsLine(route, 2) or ""))
         r.nodes:SetText(route.nodes)
         r.lap:SetText(FG.FormatDuration and FG.FormatDuration(route.lap) or (math.floor(route.lap / 60 + 0.5) .. " min"))
         r.gph:SetText(Money(route.gph))
@@ -275,6 +465,141 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
     d.rebuild:SetPoint("TOPRIGHT", d, "TOPRIGHT", -12, -86)
     d.rebuild.tip = "Work the routes out again from the current prices."
     d.rebuild:SetScript("OnClick", function() P.Load(true) end)
+    d.drops = M.Button(d, "Show drops", 190, 24)
+    d.drops:SetPoint("TOPRIGHT", d, "TOPRIGHT", -12, -118)
+    d.drops.tip = "Every item this route gives: its chance per node or kill, how many an hour and the gold an hour it adds."
+    d.drops:SetScript("OnClick", function()
+        if P.drops:IsShown() and P.drops.route == P.selected then P.drops:Hide() return end
+        P.ShowDrops(P.selected)
+    end)
+
+    ---------------------------------------------------------------- the drops of the selected route
+    local DW, DROW = 640, 26
+    local dp = M.Panel(p, "bg", "gold")
+    dp:SetSize(DW, 410)
+    dp:SetPoint("CENTER", p, "CENTER", 0, -10)
+    dp:SetFrameStrata("DIALOG")
+    dp:EnableMouse(true)
+    dp:Hide()
+    P.drops = dp
+    dp.title = M.Text(dp, 14, "gold")
+    dp.title:SetPoint("TOPLEFT", 16, -14); dp.title:SetWidth(DW - 130)
+    dp.sub = M.Text(dp, 10, "mute")
+    dp.sub:SetPoint("TOPLEFT", 16, -34); dp.sub:SetWidth(DW - 130)
+    local close = M.Button(dp, "Close", 80, 24)
+    close:SetPoint("TOPRIGHT", -14, -12)
+    close:SetScript("OnClick", function() dp:Hide() end)
+    local dh = CreateFrame("Frame", nil, dp)
+    dh:SetPoint("TOPLEFT", 12, -56); dh:SetSize(DW - 24, 20)
+    local dhb = dh:CreateTexture(nil, "BACKGROUND")
+    dhb:SetAllPoints(); dhb:SetColorTexture(M.RGB("panel"))
+    local COLS = { { "ITEM", 34, 210, "LEFT" }, { "CHANCE", 250, 92, "RIGHT" }, { "PER HOUR", 346, 70, "RIGHT" }, { "GOLD / HOUR", 420, 92, "RIGHT" },
+                   { "SHARE", 524, 80, "LEFT" } }
+    for _, c in ipairs(COLS) do
+        local fs = M.Text(dh, 10, "mute", c[4])
+        fs:SetPoint("LEFT", c[2], 0); fs:SetWidth(c[3]); fs:SetText(c[1])
+    end
+    dp.list = M.List(dp, DW - 24, 12 * DROW, DROW, function(list, i)
+        local r = CreateFrame("Button", nil, list)
+        r.stripe = r:CreateTexture(nil, "BACKGROUND")
+        r.stripe:SetAllPoints(); r.stripe:SetColorTexture(1, 1, 1, i % 2 == 0 and 0.04 or 0)
+        r.hl = r:CreateTexture(nil, "HIGHLIGHT")
+        r.hl:SetAllPoints(); r.hl:SetColorTexture(M.C.gold[1], M.C.gold[2], M.C.gold[3], 0.08)
+        r.icon = r:CreateTexture(nil, "ARTWORK")
+        r.icon:SetSize(20, 20); r.icon:SetPoint("LEFT", 6, 0)
+        r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        r.cells = {}
+        for k, c in ipairs(COLS) do
+            if k < 5 then
+                local fs = M.Text(r, 11, k == 1 and "text" or (k == 4 and "gold" or "text"), c[4])
+                fs:SetPoint("LEFT", c[2], 0); fs:SetWidth(c[3])
+                r.cells[k] = fs
+            end
+        end
+        r.track = r:CreateTexture(nil, "ARTWORK")
+        r.track:SetPoint("LEFT", COLS[5][2], 0); r.track:SetSize(COLS[5][3], 8)
+        r.track:SetColorTexture(M.RGB("track"))
+        r.bar = r:CreateTexture(nil, "OVERLAY")
+        r.bar:SetPoint("LEFT", r.track, "LEFT", 0, 0); r.bar:SetHeight(8)
+        r.bar:SetColorTexture(M.RGB("gold"))
+        r.pct = M.Text(r, 10, "mute", "RIGHT")
+        r.pct:SetPoint("RIGHT", r, "RIGHT", -2, 0); r.pct:SetWidth(32)
+        r:SetScript("OnEnter", function(s)
+            local e = s.entry
+            if not e then return end
+            GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
+            if e.id then GameTooltip:SetItemByID(e.id) else GameTooltip:AddLine(s.cells[1]:GetText() or "", 1, 0.82, 0) end
+            if e.sources then
+                GameTooltip:AddLine(" ")
+                for k, src in ipairs(e.sources) do
+                    if k > 8 then GameTooltip:AddLine(("+ %d more"):format(#e.sources - 8), 0.6, 0.6, 0.6) break end
+                    GameTooltip:AddDoubleLine(src.name, P.Chance(src.rate, e.per), 1, 1, 1, 1, 0.82, 0)
+                end
+            elseif e.note then
+                GameTooltip:AddLine(e.note, 1, 1, 1, true)
+            end
+            GameTooltip:Show()
+        end)
+        r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        return r
+    end, function(r, e)
+        r.entry = e
+        r.icon:SetTexture(e.id and FG:ItemIcon(e.id) or "Interface\\Icons\\INV_Misc_Bag_10")
+        r.cells[1]:SetText(e.id and FG:ColoredItemName(e.id) or e.label)
+        r.cells[2]:SetText(e.id and P.Chance(e.chance, e.per) or "")
+        r.cells[3]:SetText(e.id and (e.perHour >= 10 and ("%d"):format(math.floor(e.perHour + 0.5)) or ("%.1f"):format(e.perHour)) or "")
+        r.cells[4]:SetText(Money(math.floor(e.gph + 0.5)))
+        local share = P.drops.total > 0 and e.gph / P.drops.total or 0
+        r.bar:SetWidth(math.max(0.001, COLS[5][3] * math.min(1, share)))
+        r.bar:SetShown(share > 0.002)
+        r.pct:SetText(("%d%%"):format(math.floor(share * 100 + 0.5)))
+    end)
+    dp.list:SetPoint("TOPLEFT", dp, "TOPLEFT", 12, -78)
+    dp.note = M.Text(dp, 10, "mute")
+    dp.note:SetPoint("BOTTOMLEFT", 16, 12); dp.note:SetWidth(DW - 32)
+    dp.note:SetWordWrap(true)
+    p:HookScript("OnHide", function() dp:Hide() end)
+
+    -- "4.5% a kill", "0.08% a node", "x2.6 a node" (several of it every time)
+    function P.Chance(rate, per)
+        rate = rate or 0
+        if rate >= 1 then return ("x%.1f a %s"):format(rate, per or "node") end
+        local pct = rate * 100
+        return ((pct < 0.1 and "%.2f%%" or (pct < 10 and "%.1f%%" or "%d%%")) .. " a %s"):format(pct < 10 and pct or math.floor(pct + 0.5), per or "node")
+    end
+
+    function P.ShowDrops(route)
+        local dr = route and Farm.RouteDrops(route)
+        if not dr then dp:Hide() return end
+        dp.route = route
+        dp.total = dr.total
+        local names = {}
+        for i, t in ipairs(route.types) do
+            if i > 3 then names[#names + 1] = ("+%d more"):format(#route.types - 3) break end
+            names[#names + 1] = t.name
+        end
+        dp.title:SetText(("Drops: %s  |cff8b93a0(%s)|r"):format(route.zoneName or "?", table.concat(names, ", ")))
+        local per = route.loop and (route.dungeon and "run" or "lap") or "pass"
+        dp.sub:SetText(("%s an hour in all   |   %d %s a %s   |   chances are per %s, at today's prices"):format(Money(route.gph),
+            route.nodes or 0, route.kind == "combat" and "mobs" or ((route.kind == "skinning") and "beasts" or "spawns"), per,
+            (dr.items[1] and dr.items[1].per) or "node"))
+        local data = {}
+        for _, e in ipairs(dr.items) do if e.gph >= 0.5 or e.perHour >= 0.05 then data[#data + 1] = e end end
+        if dr.other >= 0.5 then
+            data[#data + 1] = { label = "|cff8b93a0Other drops (rare world drops and gear, at vendor price)|r", gph = dr.other,
+                                note = "Drops too rare to list one by one, and random green and better gear (only a few of each sell on the Auction House), counted at what a vendor pays." }
+        end
+        dp.list:SetData(data, false)
+        local bits = {}
+        if (route.eff or 1) < 0.98 then bits[#bits + 1] = ("only ~%d%% of the spawns are back each lap"):format(math.floor((route.eff or 1) * 100 + 0.5)) end
+        if math.abs(dr.factor - 1) > 0.02 then
+            bits[#bits + 1] = ("the gold an hour of each item is scaled x%.2f to the route's total (selling a lot lowers prices%s)"):format(dr.factor,
+                route.cal and ", and your own runs' correction" or "")
+        end
+        bits[#bits + 1] = "hover an item for the chance from each kind of node or mob"
+        dp.note:SetText(table.concat(bits, "   |   "))
+        dp:Show()
+    end
 
     P.autoLoad = {}
     P.loadBtn = M.Button(p, "Load routes", 190, 36, true)
@@ -285,12 +610,31 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
     P.status:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 28, 12)
 
     ---------------------------------------------------------------- behaviour
+    -- a hybrid route: how its value divides between the professions ("Mining 38%  Herbalism 62%")
+    function P.Split(route)
+        if not Farm.HYBRID[route.kind] then return "" end
+        local by, total = {}, 0
+        for _, t in ipairs(route.types or {}) do
+            if t.kind then
+                local v = (t.value or 0) * (t.count or 0)
+                by[t.kind] = (by[t.kind] or 0) + v
+                total = total + v
+            end
+        end
+        if total <= 0 then return "" end
+        local bits = {}
+        for _, part in ipairs(Farm.HYBRID[route.kind]) do
+            bits[#bits + 1] = ("%s %d%%"):format(Farm.KindLabel(part), math.floor((by[part] or 0) / total * 100 + 0.5))
+        end
+        return "   |cff8b93a0" .. table.concat(bits, "  ") .. "|r"
+    end
     function P.Select(route)
         P.selected = route
         if P.PreviewLabel then P.PreviewLabel() end
         P.list:Update()
         local d2 = P.detail
         d2:SetShown(route ~= nil)
+        if P.drops:IsShown() then if route then P.ShowDrops(route) else P.drops:Hide() end end      -- (follows the selection)
         if not route then return end
         -- a loop (skinning) is told in laps and how many beasts are back each lap; a pass in the time it takes and its stops
         local loop = route.loop
@@ -319,7 +663,12 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
                 fs:Show()
             elseif t then
                 local skill = t.req and t.req > 1 and ("  |cff8b93a0skill %d|r"):format(t.req) or ""
-                local extra = (t.chance or 0) > 0 and t.value > 0 and (t.chance / t.value) >= 0.02
+                if route.kind == "combat" then
+                    local top = t.parts and t.parts[1]
+                    skill = ("  |cff8b93a0level %s%s|r"):format(t.level or "?",
+                        top and (", mostly %s (%.1f%% a kill)"):format(FG:ItemName(top.id), top.rate * 100) or "")
+                end
+                local extra = route.kind ~= "combat" and (t.chance or 0) > 0 and t.value > 0 and (t.chance / t.value) >= 0.02
                     and ("  |cff8b93a0%d%% from chance drops|r"):format(math.floor(t.chance / t.value * 100 + 0.5)) or ""
                 fs:SetText(("|cffe8e6dc%s|r  |cff8b93a0x%d|r   %s each%s%s"):format(t.name, t.count, Money(t.value), skill, extra))
                 fs:Show()
@@ -345,7 +694,11 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
         end
         parts = { ("%s: %d stops, %d yards, %s"):format(route.loop and "loop" or (route.hotspots and "hotspots" or "one pass"), route.stops, math.floor(route.yards),
             route.mount and "mounted" or "on foot") }
-        if route.loop then parts[#parts + 1] = ("%d beasts"):format(route.nodes or 0) end
+        if route.loop then parts[#parts + 1] = ("%d %s"):format(route.nodes or 0, route.kind == "combat" and "mobs" or "beasts") end
+        if route.kind == "combat" then parts[#parts + 1] = "coin not counted, random gear at vendor price" end
+        if route.hybrid and Farm.HYBRID[route.kind] then
+            parts[#parts + 1] = ("%d of them for %s alone"):format(route.secondaryHotspots or 0, Farm.KindLabel(Farm.HYBRID[route.kind][2]))
+        end
         parts[#parts + 1] = ("times include %dx downtime"):format(Farm.DOWNTIME or 1)
         if route.loop and (route.eff or 1) < 0.95 then parts[#parts + 1] = ("only ~%d%% of the beasts are back by the next lap"):format(math.floor(route.eff * 100 + 0.5)) end
         if route.sat and route.sat < 0.98 then parts[#parts + 1] = ("selling this much lowers prices (values cut to %d%%)"):format(math.floor(route.sat * 100 + 0.5)) end
@@ -367,13 +720,40 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
         P.skillSw:Refresh(true)
         P.mount.Refresh()
         P.hotSw:Refresh(true)
-        local gatherKind = kind.key ~= "skinning"
+        local gatherKind = kind.key == "mining" or kind.key == "herbalism"
+        if kind.hybrid then
+            local a, b = HybridPair()
+            P.pick.primary:SetLabel("|cff8b93a0Primary:|r  " .. Farm.KindLabel(a))
+            P.pick.secondary:SetLabel("|cff8b93a0Secondary:|r  " .. Farm.KindLabel(b))
+        end
+        P.pick.primary:SetShown(kind.hybrid == true); P.pick.secondary:SetShown(kind.hybrid == true)
+        local combat = kind.combat == true
+        P.target:SetShown(combat); P.skinNote:SetShown(combat)
+        if not combat then P.pickList:Hide() end
+        if combat then
+            local item = cfg.item
+            P.target:SetLabel("|cff8b93a0Target:|r  " .. (item and FG:ItemName(item) or "Any item"))
+            local sr = FG:GatherRank("skinning")
+            P.skinNote:SetText(sr and ("Skinning %d: skins counted where they pay"):format(sr) or "No Skinning: loot only")
+        end
         P.hotSw:SetShown(gatherKind); P.hotText:SetShown(gatherKind)
         P.hotText:SetText(kind.key == "herbalism" and "Find Herbs Optimization" or "Find Minerals Optimization")
-        local rank = FG:GatherRank(kind.key)
         local lvl = UnitLevel and UnitLevel("player") or 0
-        P.skillText:SetText(rank and ("Only my skill and level  |cff8b93a0(%s %d, level %d)|r"):format(kind.label, rank, lvl)
-            or ("Only my skill and level  |cff8b93a0(%s not learned yet, level %d)|r"):format(kind.label, lvl))
+        if combat then
+            P.skillText:SetText(("Only my level  |cff8b93a0(level %d)|r"):format(lvl))
+        elseif kind.hybrid then
+            local bits = {}
+            for _, part in ipairs(Farm.HYBRID[RouteKind()]) do
+                local r2 = FG:GatherRank(part)
+                local label = Farm.KindLabel(part)
+                bits[#bits + 1] = r2 and (label .. " " .. r2) or (label .. " not learned")
+            end
+            P.skillText:SetText(("Only my skill and level  |cff8b93a0(%s, level %d)|r"):format(table.concat(bits, ", "), lvl))
+        else
+            local rank = FG:GatherRank(kind.key)
+            P.skillText:SetText(rank and ("Only my skill and level  |cff8b93a0(%s %d, level %d)|r"):format(kind.label, rank, lvl)
+                or ("Only my skill and level  |cff8b93a0(%s not learned yet, level %d)|r"):format(kind.label, lvl))
+        end
         P.headNodes:SetText(kind.noun:upper())
         P.loadBtn:Hide()
         if not FG:HasLiveData() then
@@ -385,13 +765,15 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
         if force then P.Load(true) return end
         -- routes already worked out for these prices and settings come at once; otherwise nothing is worked out until you ask
         -- (after the first time for a profession, changing a filter works them out again by itself)
-        local routes = Farm.Cached(kind.key, Opts())
+        local routes = Farm.Cached(RouteKind(), Opts())
         if routes then P.Show(routes) return end
-        if P.autoLoad[kind.key] then P.Load(false) return end
+        if P.autoLoad[RouteKind()] then P.Load(false) return end
         token = token + 1
         P.list:SetData({}, false)
         P.detail:Hide()
-        P.empty:SetText(("The %s routes are not worked out yet for the current prices.\nIt takes a little while and the game may stutter."):format(kind.label))
+        local what = kind.hybrid and Farm.KindLabel(RouteKind()) or kind.label
+        if kind.combat and cfg.item then what = "Combat (" .. FG:ItemName(cfg.item) .. ")" end
+        P.empty:SetText(("The %s routes are not worked out yet for the current prices.\nIt takes a little while and the game may stutter."):format(what))
         P.empty:SetWordWrap(true)
         P.empty:SetWidth(420)
         P.empty:ClearAllPoints()
@@ -408,7 +790,11 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
         P.list:SetData(routes, false)
         P.empty:SetShown(#routes == 0)
         P.empty:ClearAllPoints(); P.empty:SetPoint("CENTER", P.list, "CENTER", 0, 0)
-        if #routes == 0 then P.empty:SetText("No routes for this filter. Turn off 'Only my skill and level' to see them all.") end
+        if #routes == 0 then
+            local item = cfg.kind == "combat" and cfg.item
+            P.empty:SetText(item and ("No mob that drops %s makes a route for this filter. Turn off 'Only my level', or pick another item."):format(FG:ItemName(item))
+                or "No routes for this filter. Turn off 'Only my skill and level' to see them all.")
+        end
         local pick
         for _, r in ipairs(routes) do if r.key == cfg.sel then pick = r end end
         P.Select(pick or routes[1])
@@ -416,8 +802,8 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
     end
 
     function P.Load(force)
-        local kind = KindInfo(Cfg().kind)
-        P.autoLoad[kind.key] = true
+        local rk = RouteKind()
+        P.autoLoad[rk] = true
         P.loadBtn:Hide()
         token = token + 1
         local mine = token
@@ -427,16 +813,16 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
         P.empty:SetText("Working out the routes...")
         P.empty:Show()
         P.status:SetText("Prices: " .. FG:SourceDescription())
-        if force then Farm.Invalidate(kind.key) end
+        if force then Farm.Invalidate(rk) end
         local ticker
         ticker = C_Timer.NewTicker(0.4, function()
             local pr = Farm.progress
             if mine ~= token then ticker:Cancel() return end
-            if pr and pr.kind == kind.key then
+            if pr and pr.kind == rk then
                 P.empty:SetText(("Working out the routes...  %d of %d zones"):format(pr.done, pr.total))
             end
         end)
-        Farm.Routes(kind.key, Opts(), function(routes)
+        Farm.Routes(rk, Opts(), function(routes)
             ticker:Cancel()
             if mine ~= token or not p:IsVisible() then return end
             P.Show(routes)

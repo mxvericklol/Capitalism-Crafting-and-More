@@ -231,11 +231,13 @@ local detected = {}
 local function OnSoftInteract()
     if not (state and state.phase == "loop" and not state.paused) then return end
     local kind = state.route.kind
-    if kind ~= "mining" and kind ~= "herbalism" then return end
+    if kind ~= "mining" and kind ~= "herbalism" and not FG.Farm.HYBRID[kind] then return end
     local name = UnitName and FG.Plain(UnitName("softinteract"))
     if type(name) ~= "string" or name == "" then return end
     local known = false
-    for _, t in ipairs(state.route.types or {}) do if t.name == name then known = true break end end
+    for _, t in ipairs(state.route.types or {}) do
+        if t.name == name then known = true; kind = t.kind or kind break end          -- (a hybrid: the profession of that node)
+    end
     if not known then return end
     local now = GetTime()
     if detected[name] and now - detected[name] < 6 then return end
@@ -521,6 +523,15 @@ local function BuildHud()
     f.stopBtn:SetPoint("LEFT", f.reverse, "RIGHT", 6, 0)
     f.stopBtn:SetScript("OnClick", function() Run.Stop() end)
 
+    -- Hybrid routes (two professions): one click turns on the tracking the next stop needs (Find Herbs / Find Minerals), the way the
+    -- minimap's tracking menu does it (C_Minimap.SetTracking).
+    local tb = m.Button(f, "", 244, 22)
+    tb:SetPoint("BOTTOMLEFT", 10, 38)
+    tb.tip = "A route of two professions: click to turn on the tracking the next stop needs (Find Herbs or Find Minerals). The button follows the route: it always offers the one the next stop needs."
+    tb:SetScript("OnClick", function(self2) if self2.kind then Run.SetTracking(self2.kind) end end)
+    tb:Hide()
+    f.track = tb
+
     -- the materials gained, attached under the window: a row per item, new ones fade in, the quantity of one already there just goes up
     local lp = m.Panel(f, "bg", "frame")
     lp:SetWidth(264)
@@ -621,11 +632,83 @@ function Run.RefreshNames()
     end
 end
 
+-- the profession a stop is mostly about (a hybrid route): the kind of its most valuable node
+local function StopKind(route, stop, tracked)
+    if not (route and stop and stop.types) then return nil end
+    local best, bv
+    for name, share in pairs(stop.types) do
+        for _, t in ipairs(route.types or {}) do
+            if t.name == name and t.kind and (not tracked or TRACK[t.kind]) then
+                local v = (t.value or 0) * share
+                if not bv or v > bv then best, bv = t.kind, v end
+            end
+        end
+    end
+    return best
+end
+Run.StopKind = StopKind
+
+-- the tracking spell a hotspot needs: the route's own profession, or (a hybrid) the node kind worth the most there; nil for beasts only
+local function TrackSpell(route, stop)
+    local kind = FG.Farm.HYBRID[route.kind] and StopKind(route, stop, true) or route.kind
+    return TRACK[kind] and TRACK[kind][2] or nil, kind
+end
+
+local function HasSkinning(route)
+    if route.kind == "skinning" or route.kind == "combat" then return true end
+    local parts = FG.Farm.HYBRID[route.kind]
+    return parts and (parts[1] == "skinning" or parts[2] == "skinning") or false
+end
+
+-- turn on the tracking of a profession (true when it is on afterwards)
+function Run.SetTracking(kind)
+    local t = TRACK[kind]
+    if not (t and C_Minimap and C_Minimap.GetNumTrackingTypes and C_Minimap.GetTrackingInfo and C_Minimap.SetTracking) then
+        FG:Print(("Turn on %s from the tracking menu of the minimap."):format(t and t[2] or "the tracking"))
+        return false
+    end
+    local ok, n = pcall(C_Minimap.GetNumTrackingTypes)
+    for i = 1, (ok and n) or 0 do
+        local ok2, info = pcall(C_Minimap.GetTrackingInfo, i)
+        if ok2 and type(info) == "table" and (info.spellID == t[1] or info.name == t[2]) then
+            local done = pcall(C_Minimap.SetTracking, i, true)
+            if not done then FG:Print(("Turn on %s from the tracking menu of the minimap."):format(t[2])) end
+            return done
+        end
+    end
+    FG:Print(("%s is not one of your tracking spells."):format(t[2]))
+    return false
+end
+
+-- the tracking button of a hybrid route: the tracking the next stop needs, and whether it is on
+local function DrawTrack(f, s)
+    local tb = f.track
+    if not tb then return end
+    local hybrid = FG.Farm.HYBRID[s.route.kind] ~= nil
+    tb:SetShown(hybrid)
+    f:SetHeight(hybrid and 278 or 250)
+    if not hybrid then return end
+    local kind = StopKind(s.route, s.stop, true)
+    local t = kind and TRACK[kind]
+    if not t then
+        tb.kind = nil
+        tb:SetLabel("|cff8890a0Next stop: beasts only, no tracking needed|r")
+        return
+    end
+    tb.kind = kind
+    if Run.TrackingOn(kind) then
+        tb:SetLabel("|cff4dd08a" .. t[2] .. " is on|r  |cff8890a0for the next stop|r")
+    else
+        tb:SetLabel("Turn on " .. t[2] .. "  |cff8890a0for the next stop|r")
+    end
+end
+
 local function Draw()
     local s = state
     if not (s and hud and hud:IsShown()) then return end
     local f = hud
     local route = s.route
+    DrawTrack(f, s)
     local first = route.types[1]
     f.title:SetText(first and first.name or "Route")
     f.sub:SetText(route.zoneName .. (s.paused and "   |cffffd100paused|r" or ""))
@@ -637,9 +720,9 @@ local function Draw()
     f.stats[3].value:SetText(rate and Money(rate) or "...")
     if rate then f.stats[3].value:SetTextColor(FG.M.RGB(rate >= route.gph and "green" or "text")) else f.stats[3].value:SetTextColor(FG.M.RGB("mute")) end
     f.stats[4].value:SetText(Money(route.gph))
-    local noun = route.kind == "skinning" and "skinned" or "harvested"
+    local noun = (route.kind == "skinning" or route.kind == "combat") and "skinned" or "harvested"
     local line = ("%d %s"):format(s.harvests, noun)
-    if route.kind == "skinning" then line = line .. ("   %d kills"):format(s.kills) end
+    if HasSkinning(route) then line = line .. ("   %d kills"):format(s.kills) end
     if route.open then
         line = line .. ("   stop %d of %d"):format(s.idx, #s.stops)
     else
@@ -724,8 +807,9 @@ local function Update(_, dt)
                     f.dist:SetText(("%d yards  -  %d spawn points: %s"):format(math.floor(yards + 0.5), count, what))
                     if yards <= 30 then
                         stop.arrived = now
-                        Run.Popup(("Hotspot %d: %d spawn points - check %s on your minimap"):format(s.idx, count,
-                            s.route.kind == "herbalism" and "Find Herbs" or "Find Minerals"))
+                        local spell = TrackSpell(s.route, stop)
+                        Run.Popup(spell and ("Hotspot %d: %d spawn points - check %s on your minimap"):format(s.idx, count, spell)
+                            or ("Hotspot %d: %d spawn points - the beasts round you"):format(s.idx, count))
                     end
                 else
                     local ne, ns
@@ -803,9 +887,10 @@ local function BeginLoop()
     state.stop.got, state.stop.lastGot, state.stop.arrived = nil, nil, nil
     FG:Print("Route started: " .. state.route.zoneName .. ". Follow the arrow.")
     if state.route.hotspots then
-        local on = Run.TrackingOn(state.route.kind)
-        local spell = state.route.kind == "herbalism" and "Find Herbs" or "Find Minerals"
-        if on == false then Run.Popup(spell .. " is off: turn it on to see which spawn points have a node", 1, 0.45, 0.35)
+        local spell, kind = TrackSpell(state.route, state.stop)
+        local on = spell and Run.TrackingOn(kind)
+        if not spell then Run.Popup("Route of hotspots: go to the middle of each and take what is round you")
+        elseif on == false then Run.Popup(spell .. " is off: turn it on to see which spawn points have a node", 1, 0.45, 0.35)
         else Run.Popup(("Route of hotspots: go to the middle of each, %s shows the nodes"):format(spell)) end
     end
 end
@@ -825,7 +910,7 @@ function Run.Start(route)
     state.clock = false
     local t0 = state.startedAt
     state.live = { sid = "route:" .. t0 .. ":" .. math.random(100000, 999999), kind = route.kind, zone = route.zone, startedAt = t0,
-                   label = (route.kind or "route"):gsub("^%l", string.upper) .. ": " .. (route.zoneName or "?"), zoneName = route.zoneName,
+                   label = FG.Farm.KindLabel(route.kind or "route") .. ": " .. (route.zoneName or "?"), zoneName = route.zoneName,
                    estimate = route.rawGph or route.gph, model = FG.Farm.MODEL, active = 0, gold = 0 }
     FG.db.routeLive = state.live
     local h = BuildHud()

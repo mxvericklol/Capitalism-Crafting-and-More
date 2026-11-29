@@ -74,7 +74,7 @@ function M.Ensure()
     f.railButtons = {}
     local y = -34
     -- the pages share the rail above the Classic button: 60 pixels each while they fit, closer together when there are more
-    local step = math.min(60, math.floor((H - 34 - 40) / math.max(1, #M.order)))
+    local step = math.min(60, math.floor((H - 34 - 64) / math.max(1, #M.order)))          -- (below them: Full Scan and Classic)
     for _, key in ipairs(M.order) do
         local pg = M.pages[key]
         local b = CreateFrame("Button", nil, rail)
@@ -126,6 +126,86 @@ function M.Ensure()
     classic:SetPoint("BOTTOM", 0, 10)
     classic.tip = "Open the Classic window (all the detail)."
     classic:SetScript("OnClick", function() M.OpenClassic() end)
+
+    -- Full Scan (Scan.lua): the whole Auction House in one query, once every 15 minutes. The button shows what it can do right now: the
+    -- time left on the cooldown, the progress of a scan, or that the Auction House is closed. When a scan ends, the page is drawn again.
+    local scan = M.Button(rail, "Full Scan", RAIL - 16, 22, true)
+    scan:SetPoint("BOTTOM", classic, "TOP", 0, 4)
+    scan.label:SetFont(M.FONT, 10, "")
+    f.scan = scan
+    local COOLDOWN = 15 * 60
+    local function Left()
+        local last = FG.db and FG.db.lastReplicate
+        if not (FG.modernAH and last) then return 0 end
+        return math.max(0, COOLDOWN - (time() - last))
+    end
+    function M.ScanState()
+        if FG.scan then return "busy" end
+        if not FG.ahOpen then return "closed" end
+        if Left() > 0 then return "cooldown" end
+        return "ready"
+    end
+    local wasBusy = false
+    local function Paint()
+        local st = M.ScanState()
+        local label = "Full Scan"
+        if st == "busy" then
+            local s = FG.scan
+            if s.state == "reading" and (s.n or 0) > 0 then label = ("Scan %d%%"):format(math.floor((s.i or 0) / s.n * 100))
+            else label = "Scanning..." end
+        elseif st == "cooldown" then
+            local l = Left()
+            label = ("%d:%02d"):format(math.floor(l / 60), l % 60)
+        end
+        scan.primary = (st == "ready")
+        scan:SetLabel(label)
+        scan.Paint(scan:IsMouseOver() and "hover" or "normal")
+        if st ~= "ready" and not scan.primary then scan.label:SetTextColor(M.RGB(st == "busy" and "gold" or "mute")) end
+        -- a scan just ended (finished, or the Auction House closed): the page shows the new prices
+        if wasBusy and st ~= "busy" then
+            local pg = M.current and M.pages[M.current]
+            if pg and pg.obj and pg.obj.Refresh then pcall(pg.obj.Refresh, pg.obj, "scan") end
+        end
+        wasBusy = (st == "busy")
+    end
+    M.PaintScan = Paint
+    scan:SetScript("OnClick", function()
+        local st = M.ScanState()
+        if st == "closed" then FG:Print("Open the Auction House first: a Full Scan reads it.") return end
+        if st == "busy" then return end
+        FG:StartFullScan()                      -- (on cooldown it says how long is left)
+        Paint()
+    end)
+    scan:SetScript("OnEnter", function(s)
+        s.Paint("hover")
+        local st = M.ScanState()
+        GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("Full Scan", 1, 0.82, 0)
+        GameTooltip:AddLine("Reads the whole Auction House in one query and stores every price (the server allows it once every 15 minutes).", 1, 1, 1, true)
+        GameTooltip:AddLine(" ")
+        if st == "busy" then GameTooltip:AddLine(FG.status ~= "" and FG.status or "Scanning...", 1, 0.82, 0, true)
+        elseif st == "closed" then GameTooltip:AddLine("Open the Auction House to scan.", 1, 0.45, 0.35, true)
+        elseif st == "cooldown" then
+            local l = Left()
+            GameTooltip:AddLine(("Next Full Scan in %d min %d s."):format(math.floor(l / 60), l % 60), 1, 0.82, 0, true)
+        else GameTooltip:AddLine("Ready: click to scan.", 0.4, 0.9, 0.5) end
+        local last = FG.db and FG.db.scanTime
+        if last then
+            local age = time() - last
+            GameTooltip:AddLine(age < 3600 and ("Last scan: %d min ago"):format(math.floor(age / 60))
+                or ("Last scan: %.1f hours ago"):format(age / 3600), 0.7, 0.7, 0.7)
+        end
+        GameTooltip:Show()
+    end)
+    scan:SetScript("OnLeave", function(s) s.Paint("normal"); GameTooltip:Hide() end)
+    local acc = 0
+    scan:SetScript("OnUpdate", function(_, dt)
+        acc = acc + dt
+        if acc < 0.25 then return end
+        acc = 0
+        Paint()
+    end)
+    Paint()
 
     return f
 end

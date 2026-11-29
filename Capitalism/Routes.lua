@@ -26,9 +26,24 @@ local DOCK_NAMES = { ship = "boat", zeppelin = "zeppelin", ferry = "ferry" }
 local function CharKey() return (UnitGUID and UnitGUID("player")) or "player" end
 
 local function Norm(name)
-    name = (name or ""):lower():gsub(",.*$", ""):gsub(" city$", ""):gsub("^%s+", ""):gsub("%s+$", "")
+    name = (name or ""):lower():gsub(",.*$", ""):gsub(" city$", ""):gsub("^%s+", ""):gsub("%s+$", ""):gsub("^the ", "")
     return name
 end
+
+-- Is the flight point of this place (the data's name) one you have discovered (the flight map's names)? The two often differ a little:
+-- "Feathermoon" for Feathermoon Stronghold, "Refuge Pointe" for Refuge Point, "Grom'gol" for Grom'gol Base Camp, "Crossroads" for The
+-- Crossroads. So a name that is the start of the other counts as the same place.
+local function IsKnown(known, place)
+    local n = Norm(place)
+    if known[n] then return true end
+    for k in pairs(known) do
+        local a, b = Norm(k), n
+        if #a > #b then a, b = b, a end
+        if #a >= 4 and b:sub(1, #a) == a then return true end
+    end
+    return false
+end
+FG.FlightKnownMatch = IsKnown                                  -- (for tests)
 
 local function KnownFlights(create)
     local db = FG.db
@@ -155,7 +170,7 @@ local function BuildNodes()
     local known = KnownFlights(false)
     if known and next(known) then
         for _, f in ipairs(D.flights or {}) do
-            if Allowed(f[6]) and known[Norm(f[2])] then
+            if Allowed(f[6]) and IsKnown(known, f[2]) then
                 Add({ kind = "flight", master = f[1], label = f[2], mapName = f[3], x = f[4], y = f[5] })
             end
         end
