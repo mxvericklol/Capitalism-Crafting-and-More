@@ -14,6 +14,10 @@ local RADIUS = 18                  -- yards: close enough to a step to be on it,
 
 local state                        -- the run in progress, or nil
 local hud
+local SyncTarget                   -- (the Target Enemy button: defined at the end)
+
+-- a route of mobs (Skinning, Combat): its hotspots are left by kills, not by nodes
+local function MobRoute(route) return route and (route.kind == "skinning" or route.kind == "combat") or false end
 
 local function M() return FG.M end
 
@@ -218,6 +222,8 @@ local function OnHarvest()
     if not state or state.paused then return end
     state.harvests = state.harvests + 1
     StartClock()
+    state.lastHarvest = GetTime()
+    if MobRoute(state.route) then return end
     local st = state.stop
     if st then st.got = (st.got or 0) + 1; st.lastGot = GetTime() end
     if st and st.hot and st.arrived then
@@ -245,12 +251,42 @@ local function OnSoftInteract()
     Run.Popup(((kind == "mining") and "Node detected: " or "Herb detected: ") .. name, 0.4, 0.85, 1)
 end
 
+local function OnLoot()
+    local s = state
+    if not s or s.paused or not MobRoute(s.route) then return end
+    local guid
+    if GetLootSourceInfo and GetNumLootItems then
+        local okN, n = pcall(GetNumLootItems)
+        if okN and (FG.Plain(n) or 0) > 0 then
+            local ok, g = pcall(GetLootSourceInfo, 1)
+            if ok then guid = FG.Plain(g) end
+        end
+    end
+    if type(guid) == "string" then
+        if not (guid:find("^Creature") or guid:find("^Vehicle")) then return end        -- (a chest, a node, an item)
+        s.looted = s.looted or {}
+        if s.looted[guid] then return end
+        s.looted[guid] = true
+    elseif GetTime() - (s.lastHarvest or 0) < 3 then
+        return
+    end
+    StartClock()
+    local st = s.stop
+    if st and st.hot and st.arrived then
+        st.got = (st.got or 0) + 1
+        st.lastGot = GetTime()
+        Run.Popup(("Looted %d of about %d here"):format(st.got, st.hot.count or 0), 0.35, 0.9, 0.5)
+    end
+end
+
 local ev = CreateFrame("Frame")
-for _, name in ipairs({ "UNIT_SPELLCAST_SUCCEEDED", "BAG_UPDATE_DELAYED", "CHAT_MSG_MONEY", "CHAT_MSG_COMBAT_XP_GAIN", "PLAYER_SOFT_INTERACT_CHANGED" }) do pcall(ev.RegisterEvent, ev, name) end
+for _, name in ipairs({ "UNIT_SPELLCAST_SUCCEEDED", "BAG_UPDATE_DELAYED", "CHAT_MSG_MONEY", "CHAT_MSG_COMBAT_XP_GAIN", "PLAYER_SOFT_INTERACT_CHANGED",
+                        "LOOT_OPENED" }) do pcall(ev.RegisterEvent, ev, name) end
 ev:SetScript("OnEvent", function(_, event, a, b, c)
     a, b, c = FG.Plain(a, b, c)                          -- (secret values in combat are skipped)
     if not state then return end
     if event == "PLAYER_SOFT_INTERACT_CHANGED" then OnSoftInteract() return end
+    if event == "LOOT_OPENED" then OnLoot() return end
     if event == "UNIT_SPELLCAST_SUCCEEDED" then
         if a == "player" then
             local name = SpellName(c)
@@ -685,8 +721,11 @@ local function DrawTrack(f, s)
     local tb = f.track
     if not tb then return end
     local hybrid = FG.Farm.HYBRID[s.route.kind] ~= nil
+    local targets = MobRoute(s.route) or HasSkinning(s.route)
     tb:SetShown(hybrid)
-    f:SetHeight(hybrid and 278 or 250)
+    f:SetHeight(250 + (hybrid and 28 or 0) + (targets and 28 or 0))
+    f.targetY = targets and (38 + (hybrid and 28 or 0)) or nil              -- (Target Enemy sits here: SyncTarget)
+    if SyncTarget then SyncTarget() end
     if not hybrid then return end
     local kind = StopKind(s.route, s.stop, true)
     local t = kind and TRACK[kind]
@@ -749,7 +788,10 @@ end
 local acc = 0
 local function Update(_, dt)
     local s = state
-    if not s then return end
+    if not s then
+        if SyncTarget then SyncTarget() end                 -- (a Target Enemy button left over from a run that ended in combat)
+        return
+    end
     if hud and hud.ae then FG.ArrowStep(hud.arrow, hud.ae, hud.as, dt) end        -- every frame, so the arrow turns smoothly
     acc = acc + dt
     if acc < 0.1 then return end
@@ -802,32 +844,48 @@ local function Update(_, dt)
                 local R = stop.hot.radius or 100
                 local count = stop.hot.count or 0
                 local nextStop = s.stops[s.idx + 1] or ((not s.route.open) and s.stops[1]) or nil
+                -- A hotspot of mobs: you are there once you are well inside the circle (the mobs come to you before the middle), and it is
+                -- done when you have looted about as many as it has, or when you leave it for the next one (out of the circle, and nearer
+                -- to the next). A route of one hotspot is a place to stay: each time it is cleared counts as a lap.
+                local mob = MobRoute(s.route)
                 if not stop.arrived then
                     f.next:SetText(("Hotspot %d of %d"):format(s.idx, #s.stops))
-                    f.dist:SetText(("%d yards  -  %d spawn points: %s"):format(math.floor(yards + 0.5), count, what))
-                    if yards <= 30 then
+                    f.dist:SetText(mob and ("%d yards  -  about %d mobs: %s"):format(math.floor(yards + 0.5), count, what)
+                        or ("%d yards  -  %d spawn points: %s"):format(math.floor(yards + 0.5), count, what))
+                    if yards <= (mob and math.min(R * 0.6, 60) or 30) then
                         stop.arrived = now
                         local spell = TrackSpell(s.route, stop)
-                        Run.Popup(spell and ("Hotspot %d: %d spawn points - check %s on your minimap"):format(s.idx, count, spell)
+                        Run.Popup(mob and ("Hotspot %d: about %d mobs - kill and loot them"):format(s.idx, count)
+                            or spell and ("Hotspot %d: %d spawn points - check %s on your minimap"):format(s.idx, count, spell)
                             or ("Hotspot %d: %d spawn points - the beasts round you"):format(s.idx, count))
                     end
                 else
                     local ne, ns
-                    if nextStop then ne, ns = Relative(s.route, nextStop) end
+                    if nextStop and nextStop ~= stop then ne, ns = Relative(s.route, nextStop) end
                     local nyards = ne and math.sqrt(ne * ne + ns * ns)
-                    f.next:SetText(("Clearing hotspot %d of %d"):format(s.idx, #s.stops))
-                    f.dist:SetText(nyards and ("Gather what the minimap shows  -  next hotspot %d yards"):format(math.floor(nyards + 0.5))
-                        or "Gather what the minimap shows  -  the last hotspot")
-                    if ne then f.ae, f.as = ne, ns end
-                    if (stop.got or 0) >= count and count > 0 then Advance()
-                    elseif nyards and yards > R * 0.7 and nyards < yards then Advance() end
+                    if mob then
+                        f.next:SetText(#s.stops > 1 and ("Farming hotspot %d of %d"):format(s.idx, #s.stops) or "Farming the hotspot")
+                        f.dist:SetText(("Kill and loot: %d of about %d"):format(stop.got or 0, count)
+                            .. (nyards and ("  -  next hotspot %d yards"):format(math.floor(nyards + 0.5)) or ""))
+                        if yards > R * 0.7 then f.ae, f.as = east, south                  -- (strayed: back to the middle)
+                        elseif ne then f.ae, f.as = ne, ns else f.ae = nil end
+                        if (stop.got or 0) >= count and count > 0 then Advance()
+                        elseif nyards and yards > R and nyards < yards then Advance() end
+                    else
+                        f.next:SetText(("Clearing hotspot %d of %d"):format(s.idx, #s.stops))
+                        f.dist:SetText(nyards and ("Gather what the minimap shows  -  next hotspot %d yards"):format(math.floor(nyards + 0.5))
+                            or "Gather what the minimap shows  -  the last hotspot")
+                        if ne then f.ae, f.as = ne, ns end
+                        if (stop.got or 0) >= count and count > 0 then Advance()
+                        elseif nyards and yards > R * 0.7 and nyards < yards then Advance() end
+                    end
                 end
                 Draw()
                 return
             end
             -- Rejoin further on: off the route (you went for a node, or took another way), a stop a little ahead can be much nearer than the
             -- one the arrow points at. Then the route goes on from there; it never sends you back.
-            if yards > 60 and not stop.flight and now - (s.rejoinAt or 0) > 2 then
+            if yards > 60 and not stop.flight and not s.route.loop and now - (s.rejoinAt or 0) > 2 then
                 s.rejoinAt = now
                 local bestK, bestY
                 for k = 1, 12 do
@@ -889,7 +947,8 @@ local function BeginLoop()
     if state.route.hotspots then
         local spell, kind = TrackSpell(state.route, state.stop)
         local on = spell and Run.TrackingOn(kind)
-        if not spell then Run.Popup("Route of hotspots: go to the middle of each and take what is round you")
+        if MobRoute(state.route) then Run.Popup("Route of hotspots: go to each circle and kill the mobs there (Target Enemy finds them)")
+        elseif not spell then Run.Popup("Route of hotspots: go to the middle of each and take what is round you")
         elseif on == false then Run.Popup(spell .. " is off: turn it on to see which spawn points have a node", 1, 0.45, 0.35)
         else Run.Popup(("Route of hotspots: go to the middle of each, %s shows the nodes"):format(spell)) end
     end
@@ -962,6 +1021,7 @@ function Run.Stop(silent)
     if not s then return end
     state = nil
     if hud then hud:Hide(); if hud.loot then hud.loot:Hide() end end
+    if SyncTarget then SyncTarget() end
     if Run.ClearMap then Run.ClearMap() end
     FG:NavClear()
     Sync(true, s)
@@ -1309,3 +1369,133 @@ function Run.RotateStops(zone, order)
     local ok, out = pcall(Rotate, { zone = zone, zoneName = FG:ZoneName(zone), order = order })
     return (ok and out) or order
 end
+
+---------------------------------------------------------------------------
+-- Target Enemy (mob routes): a button on the run window that targets the nearest of the route's mobs. Targeting is a protected action,
+-- so it is a secure button running a macro the add-on writes: /targetexact for each mob of the route, the ones of the hotspot you are at
+-- first. The game only lets an add-on change a secure button out of combat, so the button is its own frame over the window's row (the
+-- window itself stays free to move and hide in combat), and its macro and place are brought up to date whenever you are out of combat.
+---------------------------------------------------------------------------
+local TARGET_NAME = "CapitalismTargetEnemy"
+local MACRO_MAX = 255
+local tbtn
+
+local function MakeTargetButton()
+    if tbtn then return tbtn end
+    if InCombatLockdown and InCombatLockdown() then return nil end
+    local m = M()
+    if not m then return nil end
+    local tmpl = "SecureActionButtonTemplate" .. (BackdropTemplateMixin and ",BackdropTemplate" or "")
+    local b = CreateFrame("Button", TARGET_NAME, UIParent, tmpl)
+    b:SetAttribute("type", "macro")
+    b:SetAttribute("useOnKeyDown", false)
+    b:RegisterForClicks("AnyUp", "AnyDown")
+    b:SetFrameStrata("DIALOG")
+    b:SetClampedToScreen(true)
+    if b.SetBackdrop then
+        b:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+        b:SetBackdropColor(m.RGB("panel2"))
+        b:SetBackdropBorderColor(m.RGB("gold"))
+    end
+    b.label = m.Text(b, 11, "text", "CENTER")
+    b.label:SetPoint("LEFT", 6, 0); b.label:SetPoint("RIGHT", -6, 0)
+    b.label:SetText("Target Enemy")
+    b:HookScript("OnEnter", function(self2)
+        if self2.SetBackdropColor then self2:SetBackdropColor(0.18, 0.2, 0.28, 1) end
+        GameTooltip:SetOwner(self2, "ANCHOR_RIGHT")
+        GameTooltip:AddLine("Target Enemy", 1, 0.82, 0)
+        GameTooltip:AddLine("Targets the nearest living mob of this route, the ones of the hotspot you are at first.", 1, 1, 1, true)
+        for i, n in ipairs(self2.names or {}) do GameTooltip:AddLine(("%d. %s"):format(i, n), 0.8, 0.8, 0.8) end
+        GameTooltip:AddLine(" ")
+        GameTooltip:AddLine("For a key: a macro with /click " .. TARGET_NAME .. ". The list follows the route only out of combat.", 0.6, 0.6, 0.6, true)
+        GameTooltip:Show()
+    end)
+    b:HookScript("OnLeave", function(self2)
+        if self2.SetBackdropColor then self2:SetBackdropColor(m.RGB("panel2")) end
+        GameTooltip:Hide()
+    end)
+    b:Hide()
+    tbtn = b
+    return b
+end
+Run.MakeTargetButton = MakeTargetButton
+
+-- the mobs to target, nearest first as far as the route knows: the hotspot you are at (its most common first), the next one, then the rest
+-- of the route
+local function TargetNames(s)
+    local mobKind = {}
+    for _, t in ipairs(s.route.types or {}) do
+        local k = t.kind or s.route.kind
+        if k == "skinning" or k == "combat" then mobKind[t.name] = t.count or 1 end
+    end
+    local out, seen = {}, {}
+    local function From(types)
+        local list = {}
+        for name, c in pairs(types or {}) do if mobKind[name] and not seen[name] then list[#list + 1] = { name, c } end end
+        table.sort(list, function(a, b) if a[2] ~= b[2] then return a[2] > b[2] end return a[1] < b[1] end)
+        for _, e in ipairs(list) do seen[e[1]] = true; out[#out + 1] = e[1] end
+    end
+    From(s.stop and s.stop.types)
+    From(s.stops and s.stops[s.idx + 1] and s.stops[s.idx + 1].types)
+    From(mobKind)
+    return out
+end
+Run.TargetNames = TargetNames
+
+-- the macro: the first name that has a living mob near you wins (/targetexact takes the nearest of a name; a corpse is let go)
+local function TargetMacro(names)
+    local lines, used = { "/cleartarget" }, {}
+    local len = #lines[1]
+    for i, n in ipairs(names) do
+        local add = i == 1 and { "/targetexact " .. n } or { "/cleartarget [dead]", "/targetexact [noexists] " .. n }
+        local more = 0
+        for _, l in ipairs(add) do more = more + #l + 1 end
+        if len + more + 20 > MACRO_MAX then break end
+        for _, l in ipairs(add) do lines[#lines + 1] = l end
+        len = len + more
+        used[#used + 1] = n
+    end
+    lines[#lines + 1] = "/cleartarget [dead]"
+    return table.concat(lines, "\n"), used
+end
+Run.TargetMacro = TargetMacro
+
+SyncTarget = function()
+    local b = tbtn or MakeTargetButton()
+    if not b then return end
+    if InCombatLockdown and InCombatLockdown() then return end          -- (a secure button: changed only out of combat)
+    local s = state
+    local want = s and hud and hud:IsShown() and hud.targetY and true or false
+    if not want then
+        if b:IsShown() then b:Hide() end
+        return
+    end
+    -- over the window's row: the same place on the screen, in UIParent's units
+    local l, bt = hud:GetLeft(), hud:GetBottom()
+    if l and bt then
+        local sc = hud:GetEffectiveScale() / UIParent:GetEffectiveScale()
+        local key = math.floor(l * 10) .. ":" .. math.floor(bt * 10) .. ":" .. hud.targetY .. ":" .. math.floor(sc * 100)
+        if b.placed ~= key then
+            b.placed = key
+            b:SetSize(244 * sc, 22 * sc)
+            b:ClearAllPoints()
+            b:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", (l + 10) * sc, (bt + hud.targetY) * sc)
+        end
+    end
+    local names = TargetNames(s)
+    local text, used = TargetMacro(names)
+    if text ~= b.macro then
+        b.macro = text
+        b:SetAttribute("macrotext", text)
+        b.names = used
+        b.label:SetText(used[1] and ("Target Enemy  |cff8b93a0(%s)|r"):format(used[1]) or "Target Enemy  |cff8b93a0(no mobs)|r")
+    end
+    if not b:IsShown() then b:Show() end
+end
+Run.SyncTarget = function() SyncTarget() end
+
+-- made at load (out of combat), and brought up to date when a fight ends
+local targetEv = CreateFrame("Frame")
+pcall(targetEv.RegisterEvent, targetEv, "PLAYER_REGEN_ENABLED")
+pcall(targetEv.RegisterEvent, targetEv, "PLAYER_LOGIN")
+targetEv:SetScript("OnEvent", function() MakeTargetButton(); SyncTarget() end)

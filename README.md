@@ -1,95 +1,145 @@
 # Capitalism! Crafting & More
 
-A gold-making guide for **WoW Forever**: gathering, crafting profits, recipes worth farming, Waylaid Crates,
-trainers and a shopping-list calculator. It appears beside the Auction House (or anywhere with `/cap`).
+**The gold-making addon for WoW Forever.** Capitalism! reads the Auction House, works out where your time is worth the most,
+and walks you there: farming routes built from live prices, crafts that make a profit, and the cheapest way to level every
+profession.
+
+Open it with `/cap`, the minimap button, or automatically beside the Auction House.
+
+---
+
+## 💰 Farming routes, built from the market
+
+Most farming guides are a list someone wrote years ago. **Capitalism! builds its own routes** from your current Auction House prices
+and ranks them by **gold per hour**. Prices change, and the ranking changes with them.
+
+Each route is built from these ingredients:
+
+| Ingredient | Where it comes from |
+|---|---|
+| **Spawn points** | Thousands of node and mob spawn locations from Wowhead's WoW Forever data, grouped into hotspots where they are densest |
+| **Drop rates** | Every item a node or mob can drop, with its real chance and stack size |
+| **Item value** | Your latest Auction House scan, at the lowest listing after the AH cut, or the vendor price when a vendor pays more |
+| **Time** | Walking or riding between stops, the time to gather, fight, loot and skin, and respawn timers on loops |
+| **Your skill** | Only nodes and mobs you can actually gather or skin, with optional level filters |
+
+The result is a route you can trust: **gold per hour, items per hour, and the full loot breakdown**, recalculated after every scan.
+
+### Five kinds of route
+- **Mining and Herbalism:** one efficient pass through a zone that only stops at the veins and herbs worth the walk.
+- **Skinning:** a loop around a dense pack of beasts, farmed while they respawn.
+- **Hybrid:** two professions on one path. The route follows your primary skill and picks up the secondary's nodes or beasts along the way, adding stops of its own only where they pay just as well.
+- **Combat:** mobs farmed for their **entire loot table**: cloth, trade goods, recipes, coin and gray items, plus the skin when your Skinning makes it worth the time.
+- **Elite hunts and dungeon runs:** high-value targets, clearly marked as slower and more dangerous, with fights and rest included in the time.
+
+### Show Drops: see where every copper comes from
+Every route has a **Show Drops** button that opens its full breakdown:
+- each item's **drop chance** per node or per kill;
+- **how many you'll get per hour**;
+- **how much gold per hour** it adds, and its **share of the total**.
+
+Hover an item to see which nodes or mobs drop it, and how often.
+
+### Target farming
+Need a specific item, such as Essence of Water, a rare pattern or Thick Leather? **Pick a target item**, and the Combat routes rebuild around only the mobs that drop it, showing how many you can expect each hour.
+
+### Honest numbers
+- **Price warnings ⚠** flag routes whose value rests on prices that may not hold: only a few listings, a price far above vendor value, or more supply than the market sells in a session. Good routes are never hidden; they're marked, and the tooltip explains why.
+- **Your real runs correct the estimates.** Capitalism! compares what you actually earned with what it predicted and adjusts future routes.
+
+---
+
+## 🧭 The route runner
+
+Press **Start**, and the route guides you from stop to stop.
+
+- A **GPS arrow** and a compact HUD show the next stop, the distance, and what to gather or kill there.
+- **Hotspot loops for mobs:** each spawn area is marked with a circle. The runner counts the creatures you've looted ("Looted 4 of about 6 here") and moves on only once the hotspot is cleared, never because you wandered near another stop.
+- **Target Enemy button:** one click targets the closest living mob on your route, using a macro rebuilt automatically for each hotspot.
+- **Tracking toggle** on hybrid routes switches between Find Minerals and Find Herbs for the next stop.
+- **Travel planning:** getting to the route uses your known flight paths, boats and zeppelins, and takes the quickest way across continents.
+- **Terrain that learns:** Capitalism! remembers where you can actually walk, ride and swim, so routes steer around cliffs and walls.
+- **Live gold per hour** counts every item you loot at its market value while you play.
+
+---
+
+## ⚒️ Crafting for profit
+
+- **Every recipe, priced:** material cost, sale price after the AH cut, profit, margin and **how many sell per day**.
+- **Vendor flips:** recipes whose materials a vendor sells. Buy, craft and sell on the AH, with no farming needed.
+- **Recipes worth farming:** what each pattern, plan or recipe sells for, how fast it sells, and exactly where it drops or is sold.
+- **Craft Queue:** queue as many crafts as you like and get **one combined shopping list** of what you need, what's in your bags and what's still missing, with the total cost and profit.
+- **One-click Purchase:** opens each missing material on the Auction House with the quantity already set; you press Buy.
+
+## 📦 Waylaid Crates and Craftsman's Writs
+- **Crates in your bags:** what each still needs, how close it is to done, and the cheapest bundle to finish it, with a button to buy the missing items.
+- **Every crate ranked** by cost per **Merchant's Favor**, filterable by tier.
+- **Writs:** the cost of each hand-in (crafted or bought, whichever is cheaper), the average coin reward, the **net coins**, and where to turn it in.
+
+## 📈 Profit tracking
+- **Automatic ledger:** every item you craft is recorded with what it cost, and every "Auction successful" mail is matched back to it, so you see real profit, not guesses.
+- **Home dashboard:** profit today, this week and lifetime, the value of your unsold and listed stock, a 14-day chart, your best earners, and gold across all your characters.
+- **Manual tracker** for anything else, such as questing or your own routes. It survives /reload, logouts and disconnects.
+
+---
+
+## 🛠️ Quality of life
+
+### Profession leveling planner
+- The **cheapest path to 300** for every crafting profession, from your current skill.
+- Each skill point uses the recipe with the lowest *expected* cost: the materials, minus what the result sells for, divided by the real chance that the craft gives a skill-up.
+- Orange recipes are preferred; yellow and green ones are used where they're clearly cheaper.
+- An **on-screen banner** walks you through it: get the tool, visit the trainer, learn the recipe, buy the materials, craft. A GPS arrow points to each stop.
+- Send a step, or the whole path, to the Craft Queue to shop for it all at once.
+
+### Trainers and vendors
+- The right trainer for **every rank** (Apprentice to Artisan), with the skill, level and cost needed.
+- **Faction filters**, with your faction listed first.
+- **Navigate** to any trainer, vendor or auctioneer with one click.
+
+### Recipe locations
+- Right-click any recipe to see **who drops it** (level and drop chance), **who sells it**, which quest rewards it, or who teaches it.
+- A **map pin** marks the place.
+
+### And more
+- **Item browser:** every scanned item, with its price, listings, sales per day and vendor value.
+- **Tooltips:** the Capitalism! price on every item.
+- **Full Scan button:** shows its live cooldown and progress.
+- **Modern and Classic windows:** pick your style the first time you open the addon, and switch anytime.
+
+---
+
+## 📊 Your prices, never stale data
+
+No market prices ship with the addon, so nothing is out of date. Everything is priced from **your server, right now**.
+
+- **Full Scan** reads the whole Auction House in one request, at most once every 15 minutes.
+- **Auctionator** prices are used automatically if you have it installed.
+- **Sales per day** are worked out from the listings that disappear between your scans, averaged over two weeks.
+
+The game data (spawns, drop rates, recipes, trainers and NPCs) comes from Wowhead's WoW Forever pages, as of November 2026.
+
+---
 
 ## Install
 
-1. Copy the **`Capitalism`** folder (the one that directly contains `Capitalism.toc`) into
-   `World of Warcraft\_forever_\Interface\AddOns\`, next to Auctionator. Do **not** copy the whole
-   `WoWGoldAddon` project folder: the game only looks one folder deep. The result must be
-   `AddOns\Capitalism\Capitalism.toc`.
-2. Remove the old `AddOns\ForeverGold` folder if you have it (the addon was renamed). Your saved settings and
-   prices are carried over automatically.
-3. Start the game. The TOC targets Interface 16001, the number WoW Forever's own addons use.
-4. Open the Auction House. The **Capitalism!** window opens beside it (the **Capitalism!** button on the AH
-   toggles it, `/cap` opens it anywhere). Drag the window by its frame; `/cap reset` puts it back.
+1. Copy the **`Capitalism`** folder into `World of Warcraft\_forever_\Interface\AddOns\`. The game expects `AddOns\Capitalism\Capitalism.toc`.
+2. Start the game and open the Auction House, or type `/cap`.
+3. Run a **Full Scan** once to fill in every price.
 
-## What it shows
+Commands:
+- `/cap` opens the window.
+- `/cap reset` moves the window back to the center.
+- `/cap setup` lets you choose the window style again.
 
-| Tab | Sub tabs | Contents |
-|---|---|---|
-| **Gathering** | Skinning, Herbalism, Mining | Skinning: mobs ranked by gold per skin (incl. the *Scarce* Pristine drops), level, zone, skill needed. Herbalism / Mining: price, skill needed, how many are listed, where the nodes are and the drop chance per node (new Forever herbs/ores included). |
-| **Crafting** | Leatherworking, Engineering, Alchemy, Blacksmithing, Tailoring, Cooking | Buy the materials on the AH, sell the craft on the AH: cost, sale price after the AH cut, profit, margin and estimated sales per day (from your own scans). |
-| **Vendor Flips** | All, plus one per profession | The same recipes, but the result is sold to a vendor: instant profit, no waiting on the AH. |
-
-| **Recipes** | All, plus one per profession | Pattern / plan / recipe items worth farming and selling on the AH: price, skill, best source, estimated sold per day (from your own scans) and how many are listed. Sort by price or by /day. Right-click for the recipe location dialog, the map and the Calculator. Prices come from your scan or Auctionator. |
-| **Favor** | Waylaid, Writs | Waylaid Crates for the Azeroth Commerce Authority (tier check boxes Apprentice / Journeyman / Expert / Artisan work independently; none ticked shows every tier): crate price, the cheapest of the bundles that fills it (only one bundle is needed), total cost, Merchant's Favor it gives on hand-in and the cost per Favor, cheapest first. Hover for every bundle. Expert/Artisan Favor values are estimates (marked `*`). The **Writs** sub tab (with its own Journeyman / Expert / Artisan check boxes) lists every Craftsman's Writ with its price, the cost of the item to hand in (crafted or bought, whichever is cheaper), the average coin pouch reward and the net coins, plus the hand-in NPC and zone (right-click for the map). Data: `tools/build_crates.py`, `tools/build_writs.py`. |
-| **Training** | One per profession | Which trainer to visit for each rank (Apprentice, Journeyman, Expert, Artisan): skill and character level needed, training cost, the main trainers with their zone and faction, right-click to open the map. *Alliance trainers only*, *Horde trainers only* and *Show every trainer* filters. Cooking, First Aid and Fishing: the Expert book is sold by vendors and the Artisan rank is a quest (listed with its giver and what to bring). Data: `tools/build_training.py`. |
-| **Calculator** | All, plus one per profession | Pick any recipe (search box and profession buttons), enter how many to craft (the **Queue** sub tab keeps several crafts and builds one combined shopping list), and get a shopping list: needed / owned / cost of what is still missing, plus totals for selling on the AH or to a vendor. **Purchase** next to a material opens it in the Auction House with the quantity set (it never buys; you press Buy). Right-click any recipe in Crafting or Vendor Flips and choose **Go to Calculator** to jump here with it selected. |
-| **Settings** | General | Open automatically with the Auction House (on by default), show the Gold Guide button, the no-data scan popup, lock the window position, window size, price source, reset position. |
-
-**Items (side tab):** the tab on the right edge of the window lists every item with a saved Auction House price (from your own scans). Pick one to see its description, price, how many are listed and, where known, sales per day, plus vendor prices. Sub tabs: All, Crafted, Recipes. Auctionator-only users can still see prices everywhere else; this list is built from your own Full Scans. Sales per day is estimated from your own Full Scans.
-
-**Profit (side tab):** the second tab on the right edge. *Farming*: press Start and it counts the items you loot and the coin you pick up, valued at their Auction House price after the AH cut (or the vendor price if higher), with gold per hour, a latest-loot list, lifetime stats, a 14-day chart and your best earners. *Crafting*: every item you create is recorded with the cost of its materials; when you collect an "Auction successful" mail, the money is matched to the crafted item and the profit is added to the lifetime stats and charts. Sales are matched by item name and the number sold is estimated from the money received, so treat per-item profit as an estimate.
-
-**Item tooltips:** items show a `Capitalism! - <price>` line (turn it off in Settings).
-
-**Professions (side tab):** a leveling planner for Alchemy, Blacksmithing, Cooking, Enchanting, Engineering, First Aid, Leatherworking, Mining (smelting) and Tailoring. It starts at your current skill and plans up to 300; *All levels* shows the best path for 1-300. For every skill point it takes the recipe with the lowest *expected* cost: the materials (minus what a vendor pays for the product) divided by the chance that the craft raises your skill. Orange recipes (100%) are preferred; yellow and green recipes are used where they are clearly cheaper or where no orange recipe exists, which is what happens at the awkward levels. The odds use the usual community model (100% orange, falling linearly from yellow to gray, about 75% while yellow and 25% while green); Blizzard does not publish the real numbers. By default only trainer recipes are used; tick *Vendor recipes* or *Drop recipes* to include patterns you have bought or already know. Each step lists the materials with Need / Have / Still to buy and Purchase buttons, there is a whole-path shopping list, and **Add step / whole path to queue** sends the plan to Calculator > Queue so you level and shop in one place. Data: `tools/build_leveling.py`.
-
-**Right-click menus:** in Gathering, right-click a row to open the map at one of its zones. In Crafting and
-Vendor Flips, right-click a craft for *Go to Calculator* or *Show Recipe Location* (who drops or sells the
-pattern, level, drop chance, other sources, Auction House price, and a *Show Location* map button).
-Recipe sources come from Wowhead (`tools/build_sources.py`): drops (with level and chance), vendors, quests and
-trainers ("Taught by"). The addon asks the game which faction you are and lists your faction's vendors, trainers and quests first; the other faction's sources stay visible and are tagged `[Alliance]` / `[Horde]`. About 70 recipes have no entry.
-
-Hover a row for the full breakdown (drops, reagents with prices, nodes and zones).
-Click a column header to sort. Shift-click a row to link the item in chat.
-Filters: search, *only my skill level*, *hide unprofitable*, *hide elites / dungeons*.
-
-## Where prices come from
-
-The window shows live profits from **your own Auction House scan**:
-
-* **Full Scan** - one `C_AuctionHouse.ReplicateItems` request that reads the whole AH (the server allows
-  it once every 15 minutes, and Auctionator's full scan uses the same allowance).
-* **Scan Tab** - looks up only the items used by the list you are viewing, one at a time (throttled, but
-  no 15-minute cooldown).
-* **Auctionator (optional)** - if installed, its stored prices are used automatically; scanning with
-  Auctionator updates this window too. Capitalism! works fine without it.
-* **No built-in prices.** Nothing market-related ships with the addon, so nothing can be out of date: until you
-  run a Full Scan (or have Auctionator) the price columns stay empty and say so.
-
-The **Prices:** button at the bottom switches between Auto / Own scan / Auctionator.
-When you open the AH with no auction data, you get a notice with a **Scan Now** button; the first Full Scan fills in every tab.
-
-## Notes and limits
-
-* Profit subtracts the Auction House cut; AH deposits are not included.
-* Vendor prices are built in. Drop rates, node data, recipes, trainers and quests come from Wowhead (Forever)
-  as of November 2026 and do not update by themselves. No Auction House prices or sales numbers are shipped.
-* A few Forever zones have no public name yet and show as `Forever zone #id`.
-* Skinning skill needed is computed with the classic rule (level x 5, with the usual low-level steps).
-
-## Rebuilding the data
-
-`tools/build_data.py` (and the other `tools/build_*.py` scripts) turn the JSON files in `tools/data/` into the
-`Data_*.lua` files. They only contain static game data, no market prices.
-
-## Sales per day
-
-Capitalism! estimates sales per day from **your own Full Scans**; nothing is downloaded and no sales numbers ship with
-the addon. Each Full Scan stores how many of every item were listed and how long they had left. Comparing two scans
-(at least 30 minutes apart) gives the units that disappeared, minus the ones that simply ran out of time, divided by
-the days between the scans. The figure is averaged over about two weeks of scans and shows `-` until you have done
-two Full Scans a few hours apart. It is a lower bound: auctions posted after the first scan can hide some sales.
+---
 
 ## License
 
-Copyright (c) 2026 mxvericklol. **All rights reserved.** Capitalism! is not open source: you may download it and use it to
-play, and you are welcome to open issues and pull requests, but copying, re-uploading, modifying and sharing, or reusing its
-code or data in other projects needs written permission. See [LICENSE](LICENSE) for the full terms.
+Copyright (c) 2026 mxvericklol. **All rights reserved.** You may download Capitalism! and use it to play, and issues and
+pull requests are welcome. Redistribution, modification, or reuse of its code or data requires written permission. See
+[LICENSE](LICENSE).
 
-Some of the data was compiled from Wowhead and QuestieDB and stays under their owners' terms: see
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). World of Warcraft is a trademark of Blizzard Entertainment, Inc.; this addon
-is not made or endorsed by Blizzard.
+Some data was compiled from Wowhead and QuestieDB and remains under their owners' terms; see
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). World of Warcraft is a trademark of Blizzard Entertainment, Inc. This
+addon is not made or endorsed by Blizzard.

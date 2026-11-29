@@ -187,10 +187,12 @@ Farm.ZoneYards = ZoneYards
 -- What things are worth
 ---------------------------------------------------------------------------
 -- copper one unit sells for: the Auction House price after the cut, or the vendor price when the price is not a market price
+-- Routes are valued at the lowest price an item is listed for (your Full Scan keeps the cheapest unit price; Auctionator gives its lowest
+-- buyout), after the cut. A price that may not hold (few listed, a spike, or more than the market takes: Farm.ItemRisk) is not cut: the route
+-- keeps its value and is marked, so a good route is never hidden for want of sales data.
 local function SellValue(id)
     local p = FG:GetPrice(id)
     if not p then return 0 end
-    if FG:PriceTrust(id, nil) then return (FG:VendorSellPrice(id, nil) or 0) end
     return p * (1 - FG.AH_CUT)
 end
 Farm.SellValue = SellValue
@@ -203,7 +205,7 @@ local cache = {}
 -- The routes depend on the prices (a new scan or another price source), your measured kill speed and mount speed, and the model itself
 -- (Farm.MODEL: raised whenever the way routes are worked out changes). Not on your bags, and not on your finished runs: what the runs teach is
 -- applied to the routes as they are handed out (Farm.Calibrate), without working them out again.
-Farm.MODEL = 36
+Farm.MODEL = 38
 local function Stamp()
     local fs = FG.db.farm or {}
     local db = FG.db
@@ -1589,42 +1591,62 @@ local function HybridRoute(kind, zone, ts, mount, Yield)
     return r, chosen
 end
 
--- Selling pressure: the gold per hour assumes every item sells at today's price. A loop that brings in far more of an item than the
--- market takes in a day would push the price down. The market takes about a third of what sells in a day (the sales history of the Full
--- Scans; without it, about half of what is listed) in a two hour session; above that the price of those items falls in proportion.
+-- Prices that may not hold. The gold per hour assumes every item sells at its lowest listing; for some items that is not safe:
+--   "thin"   only a few are listed (Core.lua FG:PriceTrust): one seller sets the price
+--   "spike"  the price on the few listed is far above what a vendor pays: it may be parked or manipulated
+--   "flood"  the route brings in more in a session than the market takes: about a third of what sells in a day (the sales history of the
+--            Full Scans, once 12 hours of scans stand behind it), or without that half of what is listed
+-- Farm.ItemRisk(id, perHour) -> reason ("thin" | "spike" | "flood") and the figures behind it, or nil. Nothing is cut: the route is marked.
 Farm.SESSION_HOURS = 2
+Farm.SAT_MIN_DAYS = 0.5
+Farm.VOLATILE_SHARE = 0.2                  -- a route is marked when at least this part of its value comes from prices that may not hold
+function Farm.ItemRisk(id, perHour)
+    if not FG:GetPrice(id) then return nil end                         -- (vendor items: no market to move)
+    local trust, listed = FG:PriceTrust(id, nil)
+    if trust then return trust, listed end
+    local perDay, days = FG:SoldPerDay(id)
+    if perDay and (days or 0) < Farm.SAT_MIN_DAYS then perDay = nil end
+    local cap
+    if perDay then cap = math.max(perDay * 0.35, 3)
+    else
+        listed = listed or FG:ListedQuantity(id)
+        if listed then cap = math.max(listed * 0.5, 5) end
+    end
+    local sold = (perHour or 0) * Farm.SESSION_HOURS
+    if cap and sold > cap then return "flood", math.floor(cap + 0.5), math.floor(sold + 0.5), perDay ~= nil, listed end
+    return nil
+end
+
+-- the route's prices that may not hold: route.volatile (the part of its value they make), route.risky ({ { id, reason, a, b }, ... },
+-- the biggest first, at most 5)
 local function Saturation(route)
+    route.sat, route.volatile, route.risky = 1, 0, nil
     if route.lap <= 0 then return end
     local scale = route.eff * 3600 / route.lap
-    local items = {}
+    local items, list = {}, {}
     for _, t in ipairs(route.types) do
         for _, p in ipairs(t.parts or {}) do
             local e = items[p.id]
-            if not e then e = { id = p.id, units = 0, unit = p.unit }; items[p.id] = e end
+            if not e then e = { id = p.id, units = 0, unit = p.unit }; items[p.id] = e; list[#list + 1] = e end
             e.units = e.units + t.count * p.rate * scale
         end
     end
-    local before, after = 0, 0
-    for id, e in pairs(items) do
-        local f = 1
-        if FG:GetPrice(id) then                                     -- vendor items (gray) have no market to flood
-            local perDay = FG:SoldPerDay(id)
-            local cap
-            if perDay then cap = math.max(perDay * 0.35, 3)
-            else
-                local listed = FG:ListedQuantity(id)
-                if listed then cap = math.max(listed * 0.5, 5) end
-            end
-            local sold = e.units * Farm.SESSION_HOURS
-            if cap and sold > cap then f = math.max(0.25, cap / sold) end
+    local total, risky = 0, 0
+    local flagged = {}
+    for _, e in ipairs(list) do
+        local v = e.units * e.unit
+        total = total + v
+        local why, a, b, sales, listed = Farm.ItemRisk(e.id, e.units)
+        if why then
+            risky = risky + v
+            flagged[#flagged + 1] = { id = e.id, why = why, a = a, b = b, sales = sales, listed = listed, v = v }
         end
-        e.factor = f
-        before = before + e.units * e.unit
-        after = after + e.units * e.unit * f
     end
-    route.sat = before > 0 and after / before or 1
-    route.satItems = items
-    route.gph = route.gph * route.sat
+    table.sort(flagged, function(x, y) return x.v > y.v end)
+    while #flagged > 5 do flagged[#flagged] = nil end
+    for _, f in ipairs(flagged) do f.v = nil end
+    route.volatile = total > 0 and risky / total or 0
+    route.risky = #flagged > 0 and flagged or nil
 end
 
 ---------------------------------------------------------------------------
@@ -1652,6 +1674,22 @@ local function QuickLoop(stops)
         cur = best
     end
     return order
+end
+
+-- A mob area as a loop of hotspots (the tree-style circles of the Optimization routes): the area's spawn points gathered into circles of
+-- Farm.HotspotYards() round their richest groups, walked as a loop. A hotspot's count is the mobs in it (the run window moves on once you
+-- have looted about that many, or when you head for the next); the loop keeps only the hotspots that pay for the walk, so where mobs come
+-- back slowly it settles on a few rich ones (or one: a single circle to stay in and farm as they respawn).
+local function AreaLoop(kind, z, ts, members, mount, minMobs, Yield)
+    local zy = ZoneYards(z)
+    if zy and #members >= 4 then
+        local hs = Hotspots(members, Farm.HotspotYards(), Yield, zy)
+        if #hs >= 1 then
+            for _, h in ipairs(hs) do h.hot.count = math.max(1, math.floor(h.n + 0.5)) end
+            return RouteFor(kind, z, ts, hs, mount, nil, nil, true, { minMobs = minMobs, hotspots = true })
+        end
+    end
+    return RouteFor(kind, z, ts, members, mount, nil, nil, true, { minMobs = minMobs })
 end
 
 local function SkinArea(kind, z, ts, mount, Yield)
@@ -1705,7 +1743,7 @@ local function SkinArea(kind, z, ts, mount, Yield)
     local best
     for i = 1, math.min(Farm.AREA_REFINE, #pool) do
         local c = pool[i]
-        local r = RouteFor(kind, z, ts, c.members, mount, nil, nil, true, { minMobs = minMobs })
+        local r = AreaLoop(kind, z, ts, c.members, mount, minMobs, Yield)
         r.area = { px = c.seed.px, py = c.seed.py, radius = c.R }
         r.small = (#big == 0) or nil
         if not best or r.gph > best.gph then best = r end
@@ -2031,6 +2069,7 @@ function Farm.RouteDrops(route)
     for _, e in ipairs(list) do
         e.gph = e.gph * f
         e.chance = e.takes > 0 and e.units / e.takes or 0
+        e.risk, e.riskA, e.riskB, e.riskSales, e.riskListed = Farm.ItemRisk(e.id, e.perHour)                -- (a price that may not hold)
         table.sort(e.sources, function(a, b) return a.rate > b.rate end)
     end
     table.sort(list, function(a, b) if a.gph ~= b.gph then return a.gph > b.gph end return a.id < b.id end)
@@ -2077,6 +2116,7 @@ local function Slot(kind, opts)
     else
         sk = SkillKey(kind, opts.skill)
     end
+    if Farm.LOOP_KINDS[kind] then sk = sk .. ",hs1" end
     return kind .. "|" .. sk .. "|" .. tostring(opts.fit) .. "|" .. tostring(opts.mount)
         .. (opts.hotspots and ("|hot" .. math.floor(Farm.HotspotYards() + 0.5)) or "")
         .. (opts.item and ("|i" .. opts.item) or "")
@@ -2093,7 +2133,7 @@ local function Slim(routes)
     for _, r in ipairs(routes) do
         local c = {}
         for k2, v in pairs(r) do
-            if k2 ~= "order" and k2 ~= "satItems" then c[k2] = v end
+            if k2 ~= "order" then c[k2] = v end
         end
         if r.order then
             c.order = {}
@@ -2399,8 +2439,7 @@ function Farm.Materialize(r)
             if (o.x - cx) ^ 2 + (o.y - cy) ^ 2 <= r.area.radius ^ 2 then members[#members + 1] = o end
         end
         if #members >= 3 then
-            made = RouteFor(r.kind, spec.zone, chosen, members, mount, nil, nil, true,
-                { minMobs = r.small and Farm.MIN_MOBS_FALLBACK or Farm.MIN_MOBS })
+            made = AreaLoop(r.kind, spec.zone, chosen, members, mount, r.small and Farm.MIN_MOBS_FALLBACK or Farm.MIN_MOBS, nil)
         end
     else
         made = RouteFor(r.kind, spec.zone, chosen, stops, mount, nil, nil, false)
