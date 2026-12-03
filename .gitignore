@@ -1,3 +1,7 @@
 __pycache__/
 *.pyc
 *.bak
+
+# development only: data builders, tests, translation tools, artwork sources (kept locally, not published)
+tools/
+marketing/
