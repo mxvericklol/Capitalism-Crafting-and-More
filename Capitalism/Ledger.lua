@@ -11,8 +11,19 @@
 -- Lifetime profit = crafting profit + routes + tracker + quest gold. Items sold that were not crafted are kept apart (they were counted when
 -- they were gathered, so counting them again would count them twice).
 local ADDON, FG = ...
+local LT = FG.L
 local D = FG.Data
 local floor = math.floor
+
+-- copper value of ONE item: the Auction House price after the cut, or the vendor price if that is higher
+function FG:ProfitUnitValue(id)
+    local net = 0
+    local ah = self:GetPrice(id)
+    if ah then net = ah * (1 - self.AH_CUT) end
+    local GetItemInfo = FG.GetItemInfo or (C_Item and C_Item.GetItemInfo) or _G.GetItemInfo
+    local sell = GetItemInfo and select(11, GetItemInfo(id))
+    return math.max(net, sell or 0)
+end
 
 local DAYS_KEPT = 90
 local RECENT_KEPT = 40
@@ -206,18 +217,54 @@ end
 
 local function NetOf(a) return floor(a.unit * a.qty * (1 - FG.AH_CUT)) end
 
--- "A buyer has been found for your auction of X": the listing is sold at its price after the cut
+-- Part of a stacked listing sold (a commodity is bought a few at a time): the n pieces sold become an auction of their own, with their
+-- share of the cost and of the lots; the rest stays listed.
+local function SplitOff(L, a, n)
+    local b = { id = a.id, name = a.name, qty = n, unit = a.unit, t = a.t, expires = a.expires, state = "active", picks = {}, crafted = 0 }
+    local left = n
+    local share = n / a.qty
+    b.basis = (a.basis or 0) * share
+    a.basis = (a.basis or 0) - b.basis
+    for _, p in ipairs(a.picks or {}) do
+        if left <= 0 then break end
+        local t = math.min(left, p[2])
+        if t > 0 then
+            b.picks[#b.picks + 1] = { p[1], t }
+            p[2], left = p[2] - t, left - t
+            b.crafted = b.crafted + t
+        end
+    end
+    a.crafted = math.max(0, (a.crafted or 0) - b.crafted)
+    a.qty = a.qty - n
+    L.auctions[#L.auctions + 1] = b
+    return b
+end
+
+-- how many pieces of a listing a sale mail paid for
+local function PiecesPaid(a, money)
+    local each = a.unit * (1 - FG.AH_CUT)
+    if each <= 0 then return a.qty end
+    return math.max(1, math.min(a.qty, floor(money / each + 0.5)))
+end
+
+-- "A buyer has been found for your auction of X": a single piece is sold at its price after the cut. A stack (a commodity) can be
+-- bought a few at a time and the message does not say how many: that listing is booked when its mail pays, from the money.
 local function OnBuyerFound(name)
     local L = FG:Ledger()
     local a = ActiveByName(L, name)
     if not a then return end
+    if (a.qty or 1) > 1 then
+        a.buyerSeen = true
+        FG:Print((LT["A buyer took some of your %s: booked when the mail arrives."]):format(a.name or name))
+        return
+    end
     a.state, a.net, a.soldAt, a.paid = "sold", NetOf(a), time(), false
     local profit = BookSale(L, a, a.net, "sold")
-    FG:Print(("Sold %dx %s: %s."):format(a.qty, a.name, FG.FormatMoney(floor(profit), true)))
+    FG:Print((LT["Sold %dx %s: %s."]):format(a.qty, a.name, FG.FormatMoney(floor(profit), true)))
 end
 
 -- the money of a sale mail was collected
-local function OnMoneyCollected(name, money)
+local function OnMoneyCollected(name, money, count)
     local L = FG:Ledger()
     local a = ActiveByName(L, name, "sold")
     if a then
@@ -233,11 +280,13 @@ local function OnMoneyCollected(name, money)
         end
         return
     end
-    a = ActiveByName(L, name)                                    -- sold while you were offline: the mail is the first we hear of it
+    a = ActiveByName(L, name)                                    -- sold while you were offline, or a stack: the mail is the first we hear of it
     if a then
+        local n = (count and count >= 1) and math.min(count, a.qty) or PiecesPaid(a, money)
+        if n < a.qty then a = SplitOff(L, a, n) end
         a.state, a.net, a.soldAt, a.paid = "sold", money, time(), true
         local profit = BookSale(L, a, money, "sold")
-        FG:Print(("Sold %dx %s: %s."):format(a.qty, a.name, FG.FormatMoney(floor(profit), true)))
+        FG:Print((LT["Sold %dx %s: %s."]):format(a.qty, a.name, FG.FormatMoney(floor(profit), true)))
         return
     end
     local id
@@ -301,17 +350,7 @@ end
 -- Vendors: pieces that leave the bags while a merchant is open
 ---------------------------------------------------------------------------
 local merchantOpen, bagSnap
-local function BagCounts()
-    local out = {}
-    for bag = 0, (NUM_BAG_SLOTS or 4) + 1 do
-        local slots = (C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerNumSlots(bag)) or 0
-        for slot = 1, slots do
-            local info = C_Container and C_Container.GetContainerItemInfo and C_Container.GetContainerItemInfo(bag, slot)
-            if info and info.itemID then out[info.itemID] = (out[info.itemID] or 0) + (info.stackCount or 1) end
-        end
-    end
-    return out
-end
+local function BagCounts() return FG.BagCounts() end
 
 -- A piece only counts as sold when the vendor paid for it: the gold you got since the last look at the bags is shared out over what
 -- left them, at each item's vendor price. What left without gold coming in was used up some other way - by a craft (the materials of
@@ -341,7 +380,7 @@ local function OnVendorBags()
                     local revenue = unitPrice * taken
                     local profit = revenue - cost
                     FG:LedgerBook("craft", id, ItemName(id), floor(profit), id)
-                    FG:Print(("Sold %dx %s to a vendor: %s."):format(taken, ItemName(id), FG.FormatMoney(floor(profit), true)))
+                    FG:Print((LT["Sold %dx %s to a vendor: %s."]):format(taken, ItemName(id), FG.FormatMoney(floor(profit), true)))
                 end
             end
         end
@@ -373,10 +412,13 @@ local function Patterns()
     return pats
 end
 
+-- the item name of a link or a plain name; a mail subject can end in the count, "Linen Cloth (5)": that comes back as the second value
 local function NameOfLinkOrText(s)
     if not s then return nil end
-    local n = s:match("%[(.-)%]")
-    return n or s
+    local n = s:match("%[(.-)%]") or s
+    local base, count = n:match("^(.-)%s*%((%d+)%)$")
+    if base and base ~= "" then return base, tonumber(count) end
+    return n
 end
 
 local function ParseCreated(msg)
@@ -443,7 +485,10 @@ local function OnMailChanged()
                     remaining[k] = remaining[k] - 1
                 else
                     local name = P.sold and m.subject:match(P.sold)
-                    if name then OnMoneyCollected(NameOfLinkOrText(name), m.money) end
+                    if name then
+                        local item, count = NameOfLinkOrText(name)
+                        OnMoneyCollected(item, m.money, count)
+                    end
                 end
             end
         end
@@ -598,7 +643,7 @@ end
 function FG:LedgerClear()
     self.db.ledger = nil
     self:Ledger()
-    self:Print("The profit ledger was cleared.")
+    self:Print(LT["The profit ledger was cleared."])
     if self.LedgerChanged then self:LedgerChanged() end
 end
 
@@ -696,7 +741,7 @@ end
 function FG:LedgerTrackerSync(s, final)
     if not s then return end
     s.sid = s.sid or s.t0
-    SyncSession(self, s, { kind = "tracker", key = "tracker", label = "Manual profit tracker", row = "Manual tracker", t0 = s.t0,
+    SyncSession(self, s, { kind = "tracker", key = "tracker", label = LT["Manual profit tracker"], row = "Manual tracker", t0 = s.t0,
                            secs = s.active, made = (s.itemsGold or 0) + (s.coin or 0), quest = s.quest }, final)
 end
 
@@ -720,5 +765,5 @@ function FG:LedgerSelfTest()
     local a = RecordListing(id, 3, 40, 12)
     OnBuyerFound(a.name)
     OnMoneyCollected(a.name, NetOf(a) - 2)
-    self:Print(("Ledger test: listed 3 of 5 %s at %s each, sold, mail paid 2c less than expected. Lifetime: %s."):format(a.name, FG.FormatMoney(40, true), FG.FormatMoney(self:LedgerTotals().lifetime, true)))
+    self:Print((LT["Ledger test: listed 3 of 5 %s at %s each, sold, mail paid 2c less than expected. Lifetime: %s."]):format(a.name, FG.FormatMoney(40, true), FG.FormatMoney(self:LedgerTotals().lifetime, true)))
 end

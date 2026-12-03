@@ -1,24 +1,38 @@
 ## Interface: 16001
 ## Title: |cffffd100Capitalism!|r |cffffffffCrafting & More|r
 ## Notes: Gold making, crafting profits, recipe farming, Waylaid Crates, trainers and a shopping-list calculator for WoW Forever, priced from your own Auction House scan or Auctionator.
+## Notes-deDE: Gold verdienen, Handwerksgewinne, Sammel- und Kampfrouten, Waylaid Crates und Aufträge für WoW Forever, bepreist aus deinem eigenen Auktionshaus-Scan.
+## Notes-frFR: Faire de l'or, bénéfices d'artisanat, itinéraires de récolte et de combat, Waylaid Crates et commandes pour WoW Forever, d'après votre propre scan de l'hôtel des ventes.
+## Notes-esES: Ganar oro, beneficios de profesión, rutas de recolección y combate, Waylaid Crates y encargos para WoW Forever, con precios de tu propio escaneo de la casa de subastas.
+## Notes-esMX: Ganar oro, beneficios de profesión, rutas de recolección y combate, Waylaid Crates y encargos para WoW Forever, con precios de tu propio escaneo de la casa de subastas.
+## Notes-ruRU: Заработок золота, прибыль от ремёсел, маршруты сбора и боя, Waylaid Crates и заказы для WoW Forever по ценам вашего собственного сканирования аукциона.
 ## Author: mxvericklol
 ## X-License: All Rights Reserved
 ## X-Copyright: Copyright (c) 2026 mxvericklol
-## Version: 2.2.0
+## Version: 2.3.0
 ## SavedVariables: CapitalismDB, ForeverGoldDB
 ## OptionalDeps: Auctionator, QuestieDB
 ## IconTexture: Interface\Icons\INV_Misc_Coin_01
 
+Locale.lua
+Locales\deDE.lua
+Locales\frFR.lua
+Locales\esES.lua
+Locales\ruRU.lua
 Data_Core.lua
 Data_Recipes.lua
 Data_Skinning.lua
 Data_Gathering.lua
-Data_Spawns.lua
-Data_Farm.lua
+Data_VendorSellers.lua
+Data_Lockpicking.lua
 Data_Elites.lua
-Data_Combat.lua
+Data_CombatNames.lua
+Data_Pickpocket.lua
+Data_Fishing.lua
+Data_FishingSpots.lua
 Data_TerrainPrior.lua
 Data_Terrain.lua
+RouteData.lua
 FarmRun.lua
 Terrain.lua
 Data_Sources.lua
@@ -28,28 +42,37 @@ Data_Writs.lua
 Data_Leveling.lua
 Data_Training.lua
 Data_Vendors.lua
+Data_MobIds.lua
+Data_PatternVendors.lua
+Data_VendorPrices.lua
 Data_Tools.lua
 Data_NPCs.lua
 Data_Quests.lua
 Data_Transport.lua
 Core.lua
+Vendor.lua
 Debug.lua
 Sales.lua
+PriceHistory.lua
 Scan.lua
-Calc.lua
 Queue.lua
 BestCrafts.lua
+Disenchant.lua
+Cooldowns.lua
+Inventory.lua
+Alts.lua
+Selling.lua
+Flips.lua
+Fishing.lua
+SelfLog.lua
 Favor.lua
 Tooltip.lua
-Settings.lua
-Items.lua
-Profit.lua
-ProfitUI.lua
 Ledger.lua
 Tracker.lua
 Directory.lua
 Leveling.lua
-LevelingUI.lua
+Lockpicking.lua
+FishingGuide.lua
 Map.lua
 Waypoints.lua
 Navigation.lua
@@ -57,9 +80,12 @@ Farm.lua
 Routes.lua
 Banner.lua
 Source.lua
-UI.lua
+Actions.lua
+Views.lua
+NextHour.lua
 Modern\Theme.lua
 Modern\Window.lua
+Modern\AHBags.lua
 Modern\Professions.lua
 Modern\Economy.lua
 Modern\CraftQueue.lua
@@ -67,7 +93,12 @@ Modern\Gather.lua
 Modern\Profit.lua
 Modern\Directory.lua
 Modern\Favor.lua
+Modern\Alts.lua
 Modern\Home.lua
+Modern\NextHour.lua
 TerrainUI.lua
 Modern\Setup.lua
 MinimapButton.lua
+Broker.lua
+Controller.lua
+Extras.lua

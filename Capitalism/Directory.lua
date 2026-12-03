@@ -7,6 +7,7 @@
 -- Both are put in categories by what they do (cooking supplies, the cooking trainer, ...), and an item name can be searched: the item's
 -- sellers, and for a craft the trainers who teach it, are listed, and the nearest one can be navigated to.
 local ADDON, FG = ...
+local L = FG.L
 local D = FG.Data
 
 local Dir = { byId = {}, cats = {}, catByKey = {}, soldBy = {}, sells = {}, itemNames = {}, itemSeen = {}, progress = 0, auctioneers = {}, ahItems = {} }
@@ -314,7 +315,61 @@ local function IndexRecipes()
             Dir.itemSeen[r[4]] = true
             Dir.itemNames[#Dir.itemNames + 1] = { id = r[4], name = nm, low = nm:lower() }
         end
+        -- the vendors and trainers of the recipe (Wowhead): known by name for the NPC search, also without QuestieDB
+        for j, s in ipairs(src and src[3] or {}) do
+            if (s[1] == "v" or s[1] == "t") and s[2] and s[3] then
+                local e = Entry(s[2], s[3])
+                e.zone = e.zone or (s[6] and s[6][1])
+                if not e.fac then
+                    local f = src[4] and src[4][j]
+                    e.fac = (f == 1 and "A") or (f == 2 and "H") or nil
+                end
+                if s[1] == "v" then e.recipeVendor = true else e.recipeTrainer = true end
+            end
+        end
     end
+end
+
+-- the NPCs whose name (or title) contains the text: the names that start with it first, then the rest, by name
+function Dir.SearchNPCs(text, limit)
+    text = (text or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+    if #text < 2 then return {} end
+    IndexRecipes()
+    local starts, has, title = {}, {}, {}
+    for _, e in pairs(Dir.byId) do
+        if e.name and not e.name:find("^NPC %d") then
+            if not e.low or e.lowOf ~= e.name then e.low, e.lowOf = e.name:lower(), e.name end
+            local p = e.low:find(text, 1, true)
+            if p == 1 then starts[#starts + 1] = e
+            elseif p then has[#has + 1] = e
+            elseif e.sub and e.sub:lower():find(text, 1, true) then title[#title + 1] = e end
+        end
+    end
+    local function ByName(a, b)
+        if a.low ~= b.low then return a.low < b.low end
+        local ua, ub = Dir.Usable(a), Dir.Usable(b)
+        if ua ~= ub then return ua end
+        return a.id < b.id
+    end
+    local out = {}
+    for _, t in ipairs({ starts, has, title }) do
+        table.sort(t, ByName)
+        for _, e in ipairs(t) do
+            if #out >= (limit or 30) then return out end
+            out[#out + 1] = e
+        end
+    end
+    return out
+end
+
+-- what an NPC is, in a word or two: "Alchemy trainer", "recipe vendor", its title...
+function Dir.Role(e)
+    if e.auctioneer then return "Auctioneer" end
+    if e.sub and e.sub ~= "" then return e.sub end
+    if e.trainer or e.recipeTrainer then return e.prof and (e.prof .. " trainer") or "Trainer" end
+    if e.recipeVendor then return "Recipe vendor" end
+    if e.vendor then return "Vendor" end
+    return ""
 end
 
 -- the tier of a profession trainer and the skill levels it takes you through: { tier text, skill text, level text } or nil
@@ -504,9 +559,9 @@ function Dir.Providers(itemId, withOther)
         end
     end
     if Dir.ahItems[itemId] then
-        for _, e in ipairs(Dir.NearestAuctioneers(8)) do out[#out + 1] = { e = e, note = "Auction House", kind = "auctioneer" } end
+        for _, e in ipairs(Dir.NearestAuctioneers(8)) do out[#out + 1] = { e = e, note = L["Auction House"], kind = "auctioneer" } end
         if withOther then                                    -- the other faction's houses too (the page's switch is on)
-            for _, e in ipairs(Dir.NearestAuctioneers(6, true)) do out[#out + 1] = { e = e, note = "Auction House", kind = "auctioneer" } end
+            for _, e in ipairs(Dir.NearestAuctioneers(6, true)) do out[#out + 1] = { e = e, note = L["Auction House"], kind = "auctioneer" } end
         end
     end
     table.sort(out, function(a, b)
@@ -559,7 +614,7 @@ end
 local function Go(e, s)
     FG:SetWaypoint(s.mapID, s.x, s.y, e.name)
     if FG.NavSet then FG:NavSet({ map = s.mapID, x = s.x, y = s.y, name = e.name, zone = s.zone }) end
-    FG:Print(("Navigating to %s in %s (%.1f, %.1f)."):format(e.name, s.zone or "?", s.x, s.y))
+    FG:Print((L["Navigating to %s in %s (%.1f, %.1f)."]):format(e.name, s.zone or "?", s.x, s.y))
 end
 
 -- navigate to this NPC (its nearest spot); false when no coordinates are known
@@ -567,7 +622,7 @@ function Dir.NavigateTo(e)
     local pc, px, py = PlayerPoint()
     local s = BestSpot(e, pc, px, py)
     if not s then
-        FG:Print(("No coordinates are known for %s."):format(e.name))
+        FG:Print((L["No coordinates are known for %s."]):format(e.name))
         return false
     end
     Go(e, s)
@@ -633,7 +688,7 @@ end
 function Dir.NavigateClosest(rows)
     local e, s = Dir.Closest(rows)
     if not e then
-        FG:Print("None of them has known coordinates that you can use.")
+        FG:Print(L["None of them has known coordinates that you can use."])
         return false
     end
     Go(e, s)

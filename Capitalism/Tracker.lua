@@ -7,6 +7,7 @@
 -- Items that come into the bags from a mailbox, a vendor, the bank, the Auction House or a trade are not counted (they were not made on your
 -- way): the bags are measured again when those windows close.
 local ADDON, FG = ...
+local L = FG.L
 
 local T = {}
 FG.Tracker = T
@@ -31,11 +32,14 @@ local function Money(c) return FG.FormatMoney(c or 0) end
 ---------------------------------------------------------------------------
 local function BagCounts()
     local out = {}
-    for bag = 0, (NUM_BAG_SLOTS or 4) + 1 do
-        local slots = (C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerNumSlots(bag)) or 0
-        for slot = 1, slots do
-            local info = C_Container and C_Container.GetContainerItemInfo and C_Container.GetContainerItemInfo(bag, slot)
-            if info and info.itemID then out[info.itemID] = (out[info.itemID] or 0) + (info.stackCount or 1) end
+    for id, n in pairs(FG.BagCounts()) do out[id] = n end              -- (a copy: the shared read is never changed)
+    -- what you wear counts too (0 ammo, 1-19 gear, 20-23 bags): changing gear or an equipment set moves items between you and your
+    -- bags, and that is not a gain
+    if GetInventoryItemID then
+        for slot = 0, 23 do
+            local ok, id = pcall(GetInventoryItemID, "player", slot)
+            id = ok and FG.Plain(id) or nil
+            if id then out[id] = (out[id] or 0) + 1 end
         end
     end
     return out
@@ -86,7 +90,7 @@ local FREE = { MERCHANT_CLOSED = "merchant", AUCTION_HOUSE_CLOSED = "ah", MAIL_C
 local function Wake()
     if not (state and state.paused) then return end
     state.paused = false
-    FG:Print("Profit tracker resumed: you gained something.")
+    FG:Print(L["Profit tracker resumed: you gained something."])
     if FG.TrackerChanged then FG:TrackerChanged() end
 end
 
@@ -110,7 +114,7 @@ local function OnBags()
 end
 
 local ev = CreateFrame("Frame")
-local names = { "BAG_UPDATE_DELAYED", "CHAT_MSG_MONEY", "QUEST_TURNED_IN" }
+local names = { "BAG_UPDATE_DELAYED", "CHAT_MSG_MONEY", "QUEST_TURNED_IN", "EQUIPMENT_SWAP_PENDING", "EQUIPMENT_SWAP_FINISHED" }
 for k in pairs(BUSY) do names[#names + 1] = k end
 for k in pairs(FREE) do names[#names + 1] = k end
 for _, name in ipairs(names) do pcall(ev.RegisterEvent, ev, name) end
@@ -131,7 +135,15 @@ ev:SetScript("OnEvent", function(_, event, a, b, c)
         C_Timer.After(0.5, function() if state and not next(state.busy) then state.bag = BagCounts() end end)
         return
     end
-    if event == "BAG_UPDATE_DELAYED" then
+    if event == "EQUIPMENT_SWAP_PENDING" then
+        state.busy.equip = true                              -- an equipment set is being put on: the bags shuffle
+    elseif event == "EQUIPMENT_SWAP_FINISHED" then
+        C_Timer.After(0.5, function()
+            if not state then return end
+            state.busy.equip = nil
+            if not next(state.busy) then state.bag = BagCounts() end
+        end)
+    elseif event == "BAG_UPDATE_DELAYED" then
         OnBags()
     elseif event == "CHAT_MSG_MONEY" then
         local coin = CoinFromMessage(a or "")
@@ -187,13 +199,13 @@ local function BuildHud()
     f.title = m.Text(f, 13, "text")
     f.title:SetPoint("TOPLEFT", f.icon, "TOPRIGHT", 8, -1)
     f.title:SetWidth(180)
-    f.title:SetText("Tracking Profit")
+    f.title:SetText(L["Tracking Profit"])
     f.sub = m.Text(f, 10, "mute")
     f.sub:SetPoint("TOPLEFT", f.title, "BOTTOMLEFT", 0, -3)
     f.sub:SetWidth(180)
     f.close = m.Button(f, "x", 20, 20)
     f.close:SetPoint("TOPRIGHT", -6, -6)
-    f.close.tip = "Stop the tracker"
+    f.close.tip = L["Stop the tracker"]
     f.close:SetScript("OnClick", function() T.Stop() end)
 
     -- the big number: what has been made
@@ -204,7 +216,7 @@ local function BuildHud()
     bg:SetAllPoints(); bg:SetColorTexture(m.RGB("panel"))
     f.bigLabel = m.Text(big, 9, "mute")
     f.bigLabel:SetPoint("TOPLEFT", 10, -7)
-    f.bigLabel:SetText("PROFIT SO FAR")
+    f.bigLabel:SetText(L["PROFIT SO FAR"])
     f.big = m.Text(big, 17, "gold")
     f.big:SetPoint("BOTTOMLEFT", 10, 7)
 
@@ -223,15 +235,15 @@ local function BuildHud()
     f.counts:SetPoint("TOPLEFT", 12, -192)
     f.counts:SetWidth(240)
 
-    f.pause = m.Button(f, "Pause", 74, 22)
+    f.pause = m.Button(f, L["Pause"], 74, 22)
     f.pause:SetPoint("BOTTOMLEFT", 10, 10)
-    f.pause.tip = "Stop the clock until you gain something (an item, coin or quest gold): the tracker then resumes by itself"
+    f.pause.tip = L["Stop the clock until you gain something (an item, coin or quest gold): the tracker then resumes by itself"]
     f.pause:SetScript("OnClick", function() T.Pause() end)
-    f.reset = m.Button(f, "Reset", 74, 22)
+    f.reset = m.Button(f, L["Reset"], 74, 22)
     f.reset:SetPoint("LEFT", f.pause, "RIGHT", 6, 0)
-    f.reset.tip = "Close this session (what it counted is already booked) and start a new count from nothing"
+    f.reset.tip = L["Close this session (what it counted is already booked) and start a new count from nothing"]
     f.reset:SetScript("OnClick", function() T.Reset() end)
-    f.stopBtn = m.Button(f, "Stop", 74, 22, true)
+    f.stopBtn = m.Button(f, L["Stop"], 74, 22, true)
     f.stopBtn:SetPoint("LEFT", f.reset, "RIGHT", 6, 0)
     f.stopBtn:SetScript("OnClick", function() T.Stop() end)
 
@@ -241,7 +253,7 @@ local function BuildHud()
     lp:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 0, -3)
     lp.title = m.Text(lp, 9, "mute")
     lp.title:SetPoint("TOPLEFT", 10, -8)
-    lp.title:SetText("ITEMS GAINED")
+    lp.title:SetText(L["ITEMS GAINED"])
     lp.sum = m.Text(lp, 9, "mute", "RIGHT")
     lp.sum:SetPoint("TOPRIGHT", -10, -8)
     lp.rows = {}
@@ -317,7 +329,7 @@ ShowGain = function(e, isNew)
         lp.more:SetPoint("BOTTOMLEFT", 10, 8)
     end
     if rest > 0 then
-        lp.more:SetText(("+ %d more items  -  %s"):format(rest, Money(restGold)))
+        lp.more:SetText((L["+ %d more items  -  %s"]):format(rest, Money(restGold)))
         lp.more:Show()
     else
         lp.more:Hide()
@@ -339,7 +351,7 @@ Draw = function()
     if not (hud and state) then return end
     local f = hud
     local s = state
-    f.sub:SetText(s.paused and "|cffffd100paused|r" or ("started " .. date("%H:%M", s.t0)))
+    f.sub:SetText(s.paused and L["|cffffd100paused|r"] or (L["started "] .. date("%H:%M", s.t0)))
     local total = T.Total()
     f.big:SetText(Money(total))
     f.stats[1].value:SetText(Clock(s.active))
@@ -347,14 +359,16 @@ Draw = function()
     f.stats[2].value:SetText(rate and Money(rate) or "...")
     f.stats[3].value:SetText(tostring(#s.itemList > 0 and (function() local n = 0 for _, it in ipairs(s.itemList) do n = n + it.n end return n end)() or 0))
     f.stats[4].value:SetText(Money(s.quest))
-    f.counts:SetText(("%d quests   %s coin looted"):format(s.quests, Money(s.coin)))
-    f.pause:SetLabel(s.paused and "Resume" or "Pause")
+    f.counts:SetText((L["%d quests   %s coin looted"]):format(s.quests, Money(s.coin)))
+    f.pause:SetLabel(s.paused and L["Resume"] or L["Pause"])
 end
 
+-- runs only while a session runs: Keep and Restore show it, and it hides itself once the session is over
 local acc = 0
 local driver = CreateFrame("Frame")
-driver:SetScript("OnUpdate", function(_, dt)
-    if not state then return end
+driver:Hide()
+driver:SetScript("OnUpdate", function(self, dt)
+    if not state then self:Hide() return end
     acc = acc + dt
     if acc < 0.25 then return end
     local step = acc
@@ -382,6 +396,7 @@ end
 local function Keep(s)
     state = s
     if FG.db then FG.db.trackerLive = s end
+    if s then driver:Show() end
 end
 
 local function ClearList()
@@ -397,7 +412,7 @@ function T.Start()
     Keep(Fresh())
     ClearList():Show()
     Draw()
-    FG:Print("Tracking profit: what comes into your bags, the coin you loot and the gold quests give you are being counted.")
+    FG:Print(L["Tracking profit: what comes into your bags, the coin you loot and the gold quests give you are being counted."])
     if FG.TrackerChanged then FG:TrackerChanged() end
 end
 
@@ -417,7 +432,7 @@ function T.Reset()
     Keep(Fresh())
     ClearList()
     Draw()
-    FG:Print(("Profit tracker: %s in %s booked, counting again from nothing."):format(FG.FormatMoney(total, true), Clock(s.active)))
+    FG:Print((L["Profit tracker: %s in %s booked, counting again from nothing."]):format(FG.FormatMoney(total, true), Clock(s.active)))
     if FG.TrackerChanged then FG:TrackerChanged() end
 end
 
@@ -428,7 +443,7 @@ function T.Stop()
     if hud then hud:Hide(); hud.loot:Hide() end
     local total = (s.itemsGold or 0) + s.coin + s.quest
     FG:LedgerTrackerSync(s, true)
-    FG:Print(("Profit tracker stopped: %s in %s."):format(FG.FormatMoney(total, true), Clock(s.active)))
+    FG:Print((L["Profit tracker stopped: %s in %s."]):format(FG.FormatMoney(total, true), Clock(s.active)))
     if FG.TrackerChanged then FG:TrackerChanged() end
 end
 
@@ -442,7 +457,7 @@ local function Restore()
     if s.char and s.char ~= CharKey() then
         FG.db.trackerLive = nil
         FG:LedgerTrackerSync(s, true)
-        FG:Print(("Profit tracker: the session left running on %s was closed (%s, already booked)."):format(s.char,
+        FG:Print((L["Profit tracker: the session left running on %s was closed (%s, already booked)."]):format(s.char,
             FG.FormatMoney((s.itemsGold or 0) + (s.coin or 0) + (s.quest or 0), true)))
         return
     end
@@ -454,6 +469,7 @@ local function Restore()
     s.active, s.coin, s.quest, s.quests = s.active or 0, s.coin or 0, s.quest or 0, s.quests or 0
     s.char = s.char or CharKey()
     state = s
+    driver:Show()
     local h = ClearList()
     h:Show()
     if #s.itemList > 0 then ShowGain(nil, false) end
@@ -462,7 +478,7 @@ local function Restore()
         if state ~= s then return end
         s.bag, s.loading = BagCounts(), nil
     end)
-    FG:Print("Profit tracker: carrying on with the session started " .. date("%H:%M", s.t0) .. ".")
+    FG:Print(L["Profit tracker: carrying on with the session started "] .. date("%H:%M", s.t0) .. ".")
     if FG.TrackerChanged then FG:TrackerChanged() end
 end
 

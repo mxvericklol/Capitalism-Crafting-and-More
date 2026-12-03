@@ -1,0 +1,20 @@
+## Interface: 16001
+## Title: |cffffd100Capitalism!|r |cffffffffRoute data|r
+## Notes: Spawn points of ore, herbs and beasts, and the combat mobs and their drops, for Capitalism!'s routes. Capitalism! loads it when a route needs it: keep it enabled.
+## Notes-deDE: Fundorte von Erzen, Kräutern und Tieren sowie die Kampfgegner und ihre Beute für die Routen von Capitalism!. Capitalism! lädt es, wenn eine Route es braucht: aktiviert lassen.
+## Notes-frFR: Points d'apparition des minerais, plantes et bêtes, et les monstres et leur butin, pour les itinéraires de Capitalism!. Capitalism! le charge quand un itinéraire en a besoin : laissez-le activé.
+## Notes-esES: Puntos de aparición de minerales, hierbas y bestias, y los enemigos y su botín, para las rutas de Capitalism!. Capitalism! lo carga cuando una ruta lo necesita: déjalo activado.
+## Notes-esMX: Puntos de aparición de minerales, hierbas y bestias, y los enemigos y su botín, para las rutas de Capitalism!. Capitalism! lo carga cuando una ruta lo necesita: déjalo activado.
+## Notes-ruRU: Места появления руды, трав и зверей, а также противники и их добыча для маршрутов Capitalism!. Capitalism! загружает их, когда маршруту они нужны: не отключайте.
+## Author: mxvericklol
+## X-License: All Rights Reserved
+## X-Copyright: Copyright (c) 2026 mxvericklol
+## Version: 2.3.0
+## Dependencies: Capitalism
+## LoadOnDemand: 1
+## IconTexture: Interface\Icons\INV_Misc_Map_01
+
+Host.lua
+Data_Spawns.lua
+Data_Farm.lua
+Data_Combat.lua

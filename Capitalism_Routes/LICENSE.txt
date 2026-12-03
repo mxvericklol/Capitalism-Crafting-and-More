@@ -1,0 +1,61 @@
+Capitalism! (World of Warcraft addon)
+Copyright (c) 2026 mxvericklol. All rights reserved.
+
+This repository and everything in it that is the copyright holder's own work - the addon's source code, the
+tools that build its data, its interface, artwork, text and documentation (together, "the Software") - is
+proprietary. It is NOT open source. Publishing it on GitHub does not grant any license beyond what is written
+here.
+
+
+1. WHAT YOU MAY DO
+
+   You may download the addon from an official source (this repository's releases, or a page the copyright
+   holder publishes it on) and use it, unmodified, to play World of Warcraft on your own computer(s).
+
+   You may read the source code here, and open issues and pull requests for this repository.
+
+
+2. WHAT YOU MAY NOT DO WITHOUT WRITTEN PERMISSION FROM THE COPYRIGHT HOLDER
+
+   a. Copy, re-upload or redistribute the Software, in whole or in part, anywhere else (including other addon
+      sites such as CurseForge or Wago, other repositories, file hosts, compilations or addon packs).
+   b. Modify the Software and share the modified version, or make other works based on it (including other
+      addons that reuse its code, algorithms as written here, data files or interface).
+   c. Sell, rent, license or otherwise make money from the Software, or bundle it with anything that is sold.
+   d. Remove or change this notice, or the author and copyright information in the Software.
+
+   Forking this repository on GitHub, which GitHub's Terms of Service allow, is permitted only for the purpose of
+   proposing changes back to this repository; it does not give permission to use or distribute the fork in any
+   other way.
+
+
+3. CONTRIBUTIONS
+
+   By submitting a pull request, patch or other contribution, you agree that the copyright holder may use,
+   modify and distribute it as part of the Software under these terms or any other terms, and you confirm that
+   you have the right to give that permission.
+
+
+4. THIRD-PARTY MATERIAL (NOT COVERED BY THIS LICENSE)
+
+   Parts of the addon's data were compiled from outside sources. This license does not claim ownership of, and
+   grants no rights to, that material; it remains subject to its owners' own terms. See THIRD_PARTY_NOTICES.md.
+
+   World of Warcraft, Warcraft and Blizzard Entertainment are trademarks or registered trademarks of Blizzard
+   Entertainment, Inc. This addon is not made, endorsed or supported by Blizzard Entertainment.
+
+
+5. NO WARRANTY
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO
+   THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM, OUT OF OR IN CONNECTION WITH
+   THE SOFTWARE OR ITS USE. Gold-per-hour figures, prices and routes are estimates and may be wrong.
+
+
+6. ENDING
+
+   The permission in section 1 ends automatically if you break any of these terms.
+
+
+For permission to do anything not allowed above, open an issue in this repository.

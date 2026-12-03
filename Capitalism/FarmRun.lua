@@ -5,6 +5,7 @@
 -- the route (another zone, a boat, a flight) is done by the route assistant's navigation. Every finished run is kept, and the estimates
 -- of that profession are corrected by what your runs really made (Farm.Calibration).
 local ADDON, FG = ...
+local L = FG.L
 local D = FG.Data
 
 local Run = {}
@@ -54,7 +55,7 @@ end
 ---------------------------------------------------------------------------
 -- Counting
 ---------------------------------------------------------------------------
--- the name of a spell: C_Spell on retail-style clients (the global GetSpellInfo can be missing there), the old global otherwise
+-- the name of a spell (C_Spell: the global GetSpellInfo is gone from this client)
 local function SpellName(id)
     if not id then return nil end
     if C_Spell and C_Spell.GetSpellName then
@@ -64,10 +65,6 @@ local function SpellName(id)
     if C_Spell and C_Spell.GetSpellInfo then
         local ok, info = pcall(C_Spell.GetSpellInfo, id)
         if ok and type(info) == "table" and info.name then return info.name end
-    end
-    if GetSpellInfo then
-        local ok, name = pcall(GetSpellInfo, id)
-        if ok and name then return name end
     end
     return nil
 end
@@ -93,26 +90,7 @@ end
 
 -- The bags are the truth: what is in them when the route starts is the baseline, and anything that comes into them after that is what the
 -- route made. Each item counts at what it sells for (the Auction House after its cut, or the vendor price when that is more).
-local function BagCounts()
-    local out = {}
-    local bags = (NUM_BAG_SLOTS or 4) + 1
-    for bag = 0, bags do
-        local slots = (C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerNumSlots(bag))
-            or (GetContainerNumSlots and GetContainerNumSlots(bag)) or 0
-        for slot = 1, slots do
-            local id, count
-            if C_Container and C_Container.GetContainerItemInfo then
-                local info = C_Container.GetContainerItemInfo(bag, slot)
-                if info then id, count = info.itemID, info.stackCount end
-            elseif GetContainerItemInfo then
-                local _, c, _, _, _, _, _, _, _, i = GetContainerItemInfo(bag, slot)
-                id, count = i, c
-            end
-            if id then out[id] = (out[id] or 0) + (count or 1) end
-        end
-    end
-    return out
-end
+local function BagCounts() return FG.BagCounts() end
 
 local function UnitValue(id)
     local ah = FG.Farm.SellValue(id)
@@ -189,7 +167,7 @@ function Run.Popup(text, r, g, b)
         popup:SetPoint("CENTER", UIParent, "CENTER", 0, 170)
         popup:SetFrameStrata("HIGH")
         popup.text = popup:CreateFontString(nil, "OVERLAY")
-        popup.text:SetFont(STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 22, "OUTLINE")
+        popup.text:SetFont((FG.M and FG.M.FONT) or STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF", 22, "OUTLINE")
         popup.text:SetPoint("CENTER")
         popup:SetScript("OnUpdate", function(f, dt)
             f.t = (f.t or 0) + dt
@@ -507,7 +485,7 @@ local function BuildHud()
     f.sub:SetWidth(180)
     f.close = m.Button(f, "x", 20, 20)
     f.close:SetPoint("TOPRIGHT", -6, -6)
-    f.close.tip = "Stop the route"
+    f.close.tip = L["Stop the route"]
     f.close:SetScript("OnClick", function() Run.Stop() end)
 
     -- the arrow and the distance
@@ -544,18 +522,18 @@ local function BuildHud()
     f.counts:SetPoint("TOPLEFT", 12, -194)
     f.counts:SetWidth(240)
 
-    f.pause = m.Button(f, "Pause", 56, 22)
+    f.pause = m.Button(f, L["Pause"], 56, 22)
     f.pause:SetPoint("BOTTOMLEFT", 10, 10)
     f.pause:SetScript("OnClick", function() Run.Pause() end)
-    f.skip = m.Button(f, "Skip", 56, 22)
+    f.skip = m.Button(f, L["Skip"], 56, 22)
     f.skip:SetPoint("LEFT", f.pause, "RIGHT", 6, 0)
-    f.skip.tip = "Go on to the next stop"
+    f.skip.tip = L["Go on to the next stop"]
     f.skip:SetScript("OnClick", function() if state and state.phase == "loop" then Advance() end end)
-    f.reverse = m.Button(f, "Reverse", 56, 22)
+    f.reverse = m.Button(f, L["Reverse"], 56, 22)
     f.reverse:SetPoint("LEFT", f.skip, "RIGHT", 6, 0)
-    f.reverse.tip = "Walk the route the other way from here"
+    f.reverse.tip = L["Walk the route the other way from here"]
     f.reverse:SetScript("OnClick", function() Run.Reverse() end)
-    f.stopBtn = m.Button(f, "Stop", 56, 22, true)
+    f.stopBtn = m.Button(f, L["Stop"], 56, 22, true)
     f.stopBtn:SetPoint("LEFT", f.reverse, "RIGHT", 6, 0)
     f.stopBtn:SetScript("OnClick", function() Run.Stop() end)
 
@@ -563,7 +541,7 @@ local function BuildHud()
     -- minimap's tracking menu does it (C_Minimap.SetTracking).
     local tb = m.Button(f, "", 244, 22)
     tb:SetPoint("BOTTOMLEFT", 10, 38)
-    tb.tip = "A route of two professions: click to turn on the tracking the next stop needs (Find Herbs or Find Minerals). The button follows the route: it always offers the one the next stop needs."
+    tb.tip = L["A route of two professions: click to turn on the tracking the next stop needs (Find Herbs or Find Minerals). The button follows the route: it always offers the one the next stop needs."]
     tb:SetScript("OnClick", function(self2) if self2.kind then Run.SetTracking(self2.kind) end end)
     tb:Hide()
     f.track = tb
@@ -574,7 +552,7 @@ local function BuildHud()
     lp:SetPoint("TOPLEFT", f, "BOTTOMLEFT", 0, -3)
     lp.title = m.Text(lp, 9, "mute")
     lp.title:SetPoint("TOPLEFT", 10, -8)
-    lp.title:SetText("MATERIALS GAINED")
+    lp.title:SetText(L["MATERIALS GAINED"])
     lp.sum = m.Text(lp, 9, "mute", "RIGHT")
     lp.sum:SetPoint("TOPRIGHT", -10, -8)
     lp.rows = {}
@@ -650,7 +628,7 @@ ShowGain = function(e, isNew)
         lp.more:SetPoint("BOTTOMLEFT", 10, 8)
     end
     if rest > 0 then
-        lp.more:SetText(("+ %d more items  -  %s"):format(rest, Money(restGold)))
+        lp.more:SetText((L["+ %d more items  -  %s"]):format(rest, Money(restGold)))
         lp.more:Show()
     else
         lp.more:Hide()
@@ -700,7 +678,7 @@ end
 function Run.SetTracking(kind)
     local t = TRACK[kind]
     if not (t and C_Minimap and C_Minimap.GetNumTrackingTypes and C_Minimap.GetTrackingInfo and C_Minimap.SetTracking) then
-        FG:Print(("Turn on %s from the tracking menu of the minimap."):format(t and t[2] or "the tracking"))
+        FG:Print((L["Turn on %s from the tracking menu of the minimap."]):format(t and t[2] or "the tracking"))
         return false
     end
     local ok, n = pcall(C_Minimap.GetNumTrackingTypes)
@@ -708,11 +686,11 @@ function Run.SetTracking(kind)
         local ok2, info = pcall(C_Minimap.GetTrackingInfo, i)
         if ok2 and type(info) == "table" and (info.spellID == t[1] or info.name == t[2]) then
             local done = pcall(C_Minimap.SetTracking, i, true)
-            if not done then FG:Print(("Turn on %s from the tracking menu of the minimap."):format(t[2])) end
+            if not done then FG:Print((L["Turn on %s from the tracking menu of the minimap."]):format(t[2])) end
             return done
         end
     end
-    FG:Print(("%s is not one of your tracking spells."):format(t[2]))
+    FG:Print((L["%s is not one of your tracking spells."]):format(t[2]))
     return false
 end
 
@@ -731,14 +709,14 @@ local function DrawTrack(f, s)
     local t = kind and TRACK[kind]
     if not t then
         tb.kind = nil
-        tb:SetLabel("|cff8890a0Next stop: beasts only, no tracking needed|r")
+        tb:SetLabel(L["|cff8890a0Next stop: beasts only, no tracking needed|r"])
         return
     end
     tb.kind = kind
     if Run.TrackingOn(kind) then
-        tb:SetLabel("|cff4dd08a" .. t[2] .. " is on|r  |cff8890a0for the next stop|r")
+        tb:SetLabel("|cff4dd08a" .. t[2] .. L[" is on|r  |cff8890a0for the next stop|r"])
     else
-        tb:SetLabel("Turn on " .. t[2] .. "  |cff8890a0for the next stop|r")
+        tb:SetLabel(L["Turn on "] .. t[2] .. L["  |cff8890a0for the next stop|r"])
     end
 end
 
@@ -749,10 +727,10 @@ local function Draw()
     local route = s.route
     DrawTrack(f, s)
     local first = route.types[1]
-    f.title:SetText(first and first.name or "Route")
-    f.sub:SetText(route.zoneName .. (s.paused and "   |cffffd100paused|r" or ""))
+    f.title:SetText(first and first.name or L["Route"])
+    f.sub:SetText(route.zoneName .. (s.paused and L["   |cffffd100paused|r"] or ""))
     if first and first.icon then f.icon:SetIcon(FG:ItemIcon(first.icon)) end
-    f.stats[1].value:SetText(s.clock and Clock(s.active) or "starts at 1st gather")
+    f.stats[1].value:SetText(s.clock and Clock(s.active) or L["starts at 1st gather"])
     f.stats[1].value:SetFont(FG.M.FONT, s.clock and 13 or 10, "")
     f.stats[2].value:SetText(Money(s.gold))
     local rate = s.active > 60 and s.gold * 3600 / s.active or nil
@@ -773,10 +751,10 @@ local function Draw()
         line = line .. ("  (avg %s)"):format(Clock(sum / #s.lapTimes))
     end
     f.counts:SetText(line)
-    f.pause:SetLabel(s.paused and "Resume" or "Pause")
+    f.pause:SetLabel(s.paused and L["Resume"] or L["Pause"])
     if s.phase == "travel" then
-        f.next:SetText("Heading to the route")
-        f.dist:SetText("Follow the arrow panel at the top")
+        f.next:SetText(L["Heading to the route"])
+        f.dist:SetText(L["Follow the arrow panel at the top"])
         f.ae = nil
         f.arrow:SetVertexColor(0.6, 0.6, 0.6)
     end
@@ -786,10 +764,11 @@ end
 -- The loop
 ---------------------------------------------------------------------------
 local acc = 0
-local function Update(_, dt)
+local function Update(frame, dt)
     local s = state
     if not s then
         if SyncTarget then SyncTarget() end                 -- (a Target Enemy button left over from a run that ended in combat)
+        if frame and frame.Hide then frame:Hide() end       -- (nothing to do until the next route starts: Start shows it again)
         return
     end
     if hud and hud.ae then FG.ArrowStep(hud.arrow, hud.ae, hud.as, dt) end        -- every frame, so the arrow turns smoothly
@@ -808,15 +787,15 @@ local function Update(_, dt)
         local f = hud
         -- a dungeon run: the arrow leads to the entrance; inside there is no map position, the HUD says what to do
         if s.route.dungeon then
-            f.next:SetText(("[DUNGEON] %s"):format(s.route.dungeonName or "Dungeon"))
+            f.next:SetText((L["[DUNGEON] %s"]):format(s.route.dungeonName or "Dungeon"))
             if yards and yards > 40 then
                 f.ae, f.as = east, south
                 f.arrow:SetVertexColor(FG.ARROW_COLOR[1], FG.ARROW_COLOR[2], FG.ARROW_COLOR[3])
-                f.dist:SetText(("%d yards to the entrance"):format(math.floor(yards + 0.5)))
+                f.dist:SetText((L["%d yards to the entrance"]):format(math.floor(yards + 0.5)))
             else
                 f.ae = nil
                 f.arrow:SetVertexColor(0.6, 0.6, 0.6)
-                f.dist:SetText("Clear and skin the beasts inside, then leave and reset the instance (5 an hour)")
+                f.dist:SetText(L["Clear and skin the beasts inside, then leave and reset the instance (5 an hour)"])
             end
             Draw()
             return
@@ -827,15 +806,15 @@ local function Update(_, dt)
         if yards then
             f.ae, f.as = ae, as
             f.arrow:SetVertexColor(FG.ARROW_COLOR[1], FG.ARROW_COLOR[2], FG.ARROW_COLOR[3])
-            f.next:SetText(("Stop %d of %d"):format(s.idx, #s.stops))
+            f.next:SetText((L["Stop %d of %d"]):format(s.idx, #s.stops))
             local what = ""
             if stop.flight then
-                f.next:SetText(stop.role == "start" and (s.laps > 0 and ("Fly back to " .. stop.label) or ("Start at " .. stop.label)) or ("Finish at " .. stop.label))
+                f.next:SetText(stop.role == "start" and (s.laps > 0 and (L["Fly back to "] .. stop.label) or (L["Start at "] .. stop.label)) or (L["Finish at "] .. stop.label))
                 what = stop.role == "start" and "flight master" or "flight master: take the flight back"
             end
             for name, c in pairs(stop.types) do what = what .. (what ~= "" and ", " or "") .. name .. (c > 1 and (" x" .. c) or "") end
             if stop.covers then what = what .. ("  |cff8b93a0+%d nearby on the minimap|r"):format(#stop.covers) end
-            f.dist:SetText(("%d yards  -  %s"):format(math.floor(yards + 0.5), what))
+            f.dist:SetText((L["%d yards  -  %s"]):format(math.floor(yards + 0.5), what))
             local now = GetTime()
             -- A hotspot: lead to its middle; there the minimap (Find Minerals / Find Herbs) shows which of its spawn points have a node. While
             -- you gather, the arrow already points at the next hotspot; the route moves on when you leave this one towards the next (or when
@@ -849,9 +828,9 @@ local function Update(_, dt)
                 -- to the next). A route of one hotspot is a place to stay: each time it is cleared counts as a lap.
                 local mob = MobRoute(s.route)
                 if not stop.arrived then
-                    f.next:SetText(("Hotspot %d of %d"):format(s.idx, #s.stops))
-                    f.dist:SetText(mob and ("%d yards  -  about %d mobs: %s"):format(math.floor(yards + 0.5), count, what)
-                        or ("%d yards  -  %d spawn points: %s"):format(math.floor(yards + 0.5), count, what))
+                    f.next:SetText((L["Hotspot %d of %d"]):format(s.idx, #s.stops))
+                    f.dist:SetText(mob and (L["%d yards  -  about %d mobs: %s"]):format(math.floor(yards + 0.5), count, what)
+                        or (L["%d yards  -  %d spawn points: %s"]):format(math.floor(yards + 0.5), count, what))
                     if yards <= (mob and math.min(R * 0.6, 60) or 30) then
                         stop.arrived = now
                         local spell = TrackSpell(s.route, stop)
@@ -864,17 +843,17 @@ local function Update(_, dt)
                     if nextStop and nextStop ~= stop then ne, ns = Relative(s.route, nextStop) end
                     local nyards = ne and math.sqrt(ne * ne + ns * ns)
                     if mob then
-                        f.next:SetText(#s.stops > 1 and ("Farming hotspot %d of %d"):format(s.idx, #s.stops) or "Farming the hotspot")
-                        f.dist:SetText(("Kill and loot: %d of about %d"):format(stop.got or 0, count)
-                            .. (nyards and ("  -  next hotspot %d yards"):format(math.floor(nyards + 0.5)) or ""))
+                        f.next:SetText(#s.stops > 1 and (L["Farming hotspot %d of %d"]):format(s.idx, #s.stops) or L["Farming the hotspot"])
+                        f.dist:SetText((L["Kill and loot: %d of about %d"]):format(stop.got or 0, count)
+                            .. (nyards and (L["  -  next hotspot %d yards"]):format(math.floor(nyards + 0.5)) or ""))
                         if yards > R * 0.7 then f.ae, f.as = east, south                  -- (strayed: back to the middle)
                         elseif ne then f.ae, f.as = ne, ns else f.ae = nil end
                         if (stop.got or 0) >= count and count > 0 then Advance()
                         elseif nyards and yards > R and nyards < yards then Advance() end
                     else
-                        f.next:SetText(("Clearing hotspot %d of %d"):format(s.idx, #s.stops))
-                        f.dist:SetText(nyards and ("Gather what the minimap shows  -  next hotspot %d yards"):format(math.floor(nyards + 0.5))
-                            or "Gather what the minimap shows  -  the last hotspot")
+                        f.next:SetText((L["Clearing hotspot %d of %d"]):format(s.idx, #s.stops))
+                        f.dist:SetText(nyards and (L["Gather what the minimap shows  -  next hotspot %d yards"]):format(math.floor(nyards + 0.5))
+                            or L["Gather what the minimap shows  -  the last hotspot"])
                         if ne then f.ae, f.as = ne, ns end
                         if (stop.got or 0) >= count and count > 0 then Advance()
                         elseif nyards and yards > R * 0.7 and nyards < yards then Advance() end
@@ -920,8 +899,8 @@ local function Update(_, dt)
                 end
             end
         else
-            f.next:SetText("Stop " .. s.idx .. " of " .. #s.stops)
-            f.dist:SetText("No position (are you in the zone of the route?)")
+            f.next:SetText(L["Stop "] .. s.idx .. L[" of "] .. #s.stops)
+            f.dist:SetText(L["No position (are you in the zone of the route?)"])
             f.ae = nil
         f.arrow:SetVertexColor(0.6, 0.6, 0.6)
         end
@@ -929,8 +908,10 @@ local function Update(_, dt)
     Draw()
 end
 
+-- runs only while a route runs: shown by the start of a route, hidden by Update once it is over
 local driver = CreateFrame("Frame")
 driver:SetScript("OnUpdate", Update)
+driver:Hide()
 
 ---------------------------------------------------------------------------
 -- Start, pause, stop
@@ -943,7 +924,7 @@ local function BeginLoop()
     state.stop = state.stops[state.idx]
     PlanPath()
     state.stop.got, state.stop.lastGot, state.stop.arrived = nil, nil, nil
-    FG:Print("Route started: " .. state.route.zoneName .. ". Follow the arrow.")
+    FG:Print(L["Route started: "] .. state.route.zoneName .. L[". Follow the arrow."])
     if state.route.hotspots then
         local spell, kind = TrackSpell(state.route, state.stop)
         local on = spell and Run.TrackingOn(kind)
@@ -958,11 +939,12 @@ function Run.Active() return state ~= nil end
 
 function Run.Start(route)
     route = route and FG.Farm.Materialize(route)           -- a route kept between sessions has no stops yet
-    if not (route and route.order and #route.order > 0) then FG:Print("This route could not be made again: use Recalculate on the Gather page.") return end
+    if not (route and route.order and #route.order > 0) then FG:Print(L["This route could not be made again: use Recalculate on the Gather page."]) return end
     if state then Run.Stop(true) end
     local m = M()
     if m and m.frame then m.frame:Hide() end
     local stops, near = Rotate(route)
+    driver:Show()
     state = { route = route, stops = stops, idx = 1, phase = "travel", active = 0, lapStart = 0, laps = 0, lapTimes = {},
               items = {}, itemList = {}, gold = 0, coin = 0, harvests = 0, kills = 0, startedAt = time(), paused = false }
     state.stop = stops[1]
@@ -989,7 +971,7 @@ function Run.Start(route)
         dest.loopNext = BeginLoop
         FG:SetWaypoint(dest.map, dest.x, dest.y, dest.name)
         FG:NavSet(dest)
-        FG:Print("Heading to the start of the route in " .. route.zoneName .. ".")
+        FG:Print(L["Heading to the start of the route in "] .. route.zoneName .. ".")
     end
     Draw()
 end
@@ -1007,7 +989,7 @@ function Run.Reverse()
     s.stop.arrived = nil
     PlanPath()
     if Run.MapRefresh then C_Timer.After(0, Run.MapRefresh) end
-    FG:Print("Route reversed.")
+    FG:Print(L["Route reversed."])
 end
 
 function Run.Pause()
@@ -1029,7 +1011,7 @@ function Run.Stop(silent)
     FG.db.routeLive = nil
     if not silent then
         local rate = s.active > 0 and s.gold * 3600 / s.active or 0
-        FG:Print(("Route finished: %s in %s, %s made (%s an hour), %d %s."):format(s.route.zoneName, Clock(s.active), Money(s.gold), Money(rate),
+        FG:Print((L["Route finished: %s in %s, %s made (%s an hour), %d %s."]):format(s.route.zoneName, Clock(s.active), Money(s.gold), Money(rate),
             s.harvests, s.route.kind == "skinning" and "skinned" or "harvested"))
     end
 end
@@ -1050,7 +1032,7 @@ liveEv:SetScript("OnEvent", function(_, event)
     pcall(FG.LedgerRouteSync, FG, v, true)
     Finish(v)
     if (v.gold or 0) > 0 or (v.active or 0) >= 60 then
-        FG:Print(("The route run in %s ended with the reload: %s in %s, booked to the Profit page."):format(v.zoneName or "?", Money(v.gold or 0),
+        FG:Print((L["The route run in %s ended with the reload: %s in %s, booked to the Profit page."]):format(v.zoneName or "?", Money(v.gold or 0),
             Clock(v.active or 0)))
     end
 end)
@@ -1399,15 +1381,15 @@ local function MakeTargetButton()
     end
     b.label = m.Text(b, 11, "text", "CENTER")
     b.label:SetPoint("LEFT", 6, 0); b.label:SetPoint("RIGHT", -6, 0)
-    b.label:SetText("Target Enemy")
+    b.label:SetText(L["Target Enemy"])
     b:HookScript("OnEnter", function(self2)
         if self2.SetBackdropColor then self2:SetBackdropColor(0.18, 0.2, 0.28, 1) end
         GameTooltip:SetOwner(self2, "ANCHOR_RIGHT")
-        GameTooltip:AddLine("Target Enemy", 1, 0.82, 0)
-        GameTooltip:AddLine("Targets the nearest living mob of this route, the ones of the hotspot you are at first.", 1, 1, 1, true)
+        GameTooltip:AddLine(L["Target Enemy"], 1, 0.82, 0)
+        GameTooltip:AddLine(L["Targets the nearest living mob of this route, the ones of the hotspot you are at first."], 1, 1, 1, true)
         for i, n in ipairs(self2.names or {}) do GameTooltip:AddLine(("%d. %s"):format(i, n), 0.8, 0.8, 0.8) end
         GameTooltip:AddLine(" ")
-        GameTooltip:AddLine("For a key: a macro with /click " .. TARGET_NAME .. ". The list follows the route only out of combat.", 0.6, 0.6, 0.6, true)
+        GameTooltip:AddLine(L["For a key: a macro with /click "] .. TARGET_NAME .. L[". The list follows the route only out of combat."], 0.6, 0.6, 0.6, true)
         GameTooltip:Show()
     end)
     b:HookScript("OnLeave", function(self2)
@@ -1447,6 +1429,7 @@ local function TargetMacro(names)
     local lines, used = { "/cleartarget" }, {}
     local len = #lines[1]
     for i, n in ipairs(names) do
+        n = FG.MobName and FG.MobName(n) or n                        -- (the mob's name in the client's language, once seen)
         local add = i == 1 and { "/targetexact " .. n } or { "/cleartarget [dead]", "/targetexact [noexists] " .. n }
         local more = 0
         for _, l in ipairs(add) do more = more + #l + 1 end
@@ -1488,7 +1471,7 @@ SyncTarget = function()
         b.macro = text
         b:SetAttribute("macrotext", text)
         b.names = used
-        b.label:SetText(used[1] and ("Target Enemy  |cff8b93a0(%s)|r"):format(used[1]) or "Target Enemy  |cff8b93a0(no mobs)|r")
+        b.label:SetText(used[1] and (L["Target Enemy  |cff8b93a0(%s)|r"]):format(used[1]) or L["Target Enemy  |cff8b93a0(no mobs)|r"])
     end
     if not b:IsShown() then b:Show() end
 end

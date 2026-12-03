@@ -12,6 +12,7 @@
 -- Prices of what is missing are walked up the listings of your last scan (FG:LadderAverage), so buying 40 of something is priced as 40,
 -- not as 40 times the cheapest one.
 local ADDON, FG = ...
+local L = FG.L
 local D = FG.Data
 
 local F = {}
@@ -26,10 +27,6 @@ function F.Owned(id)
     local n
     if C_Item and C_Item.GetItemCount then
         local ok, c = pcall(C_Item.GetItemCount, id, true)
-        if ok and type(c) == "number" then n = c end
-    end
-    if not n and GetItemCount then
-        local ok, c = pcall(GetItemCount, id, true)
         if ok and type(c) == "number" then n = c end
     end
     return n or 0
@@ -62,7 +59,7 @@ function F.UnitCost(id, qty)
         if e and e.cost then
             out.craft = e.cost / math.max(1, r[5] or 1)
             out.recipe = r
-            out.known = FG.IsRecipeKnown and FG:IsRecipeKnown(r[1]) or false
+            out.known = FG.IsCraftKnown and FG:IsCraftKnown(r) or false
         end
     end
     -- crafting only wins when it is clearly cheaper (it costs time); a recipe you do not know only when nothing else prices the item
@@ -98,6 +95,8 @@ function F.Crates(filter)
     local out = {}
     for _, c in ipairs(D.crates or {}) do
         local id, name, tier, quality, lvl, favor, sure, bundles = c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8]
+        local seen = FG.SelfLog and FG.SelfLog.Favor(id)            -- measured at your own hand-ins (SelfLog.lua)
+        if seen then favor, sure = math.floor(seen + 0.5), true end
         local owned = F.Owned(id)
         if (not filter.tier or filter.tier == tier) and not (filter.usable and lvl > myLevel and owned == 0) then
             local e = { id = id, name = name, tier = tier, quality = quality, lvl = lvl, favor = favor, sure = sure, owned = owned,
@@ -168,6 +167,8 @@ function F.Writs(filter)
     local out = {}
     for _, w in ipairs(D.writs or {}) do
         local id, name, prof, tier, craftId, npc, zone, pouch, rep = w[1], w[2], w[3], w[4], w[5], w[6], w[7], w[8], w[9]
+        local paid, paidN = FG.SelfLog and FG.SelfLog.Pouch(id)     -- measured from your own pouches (SelfLog.lua)
+        if paid then pouch = math.floor(paid + 0.5) end
         local owned = F.Owned(id)
         local mine = F.HasProfession(prof)
         if (not filter.tier or filter.tier == tier) and not (filter.mine and not mine and owned == 0) then
@@ -237,10 +238,10 @@ function F.Get(id, qty, how, recipe)
                 if r.kind == "vendor" and r.note == "sells it" then vendors[#vendors + 1] = r end
             end
             if #vendors > 0 then
-                FG:Print(("%dx %s: a vendor sells it, navigating to the nearest one."):format(qty, name))
+                FG:Print((L["%dx %s: a vendor sells it, navigating to the nearest one."]):format(qty, name))
                 Dir.NavigateClosest(vendors)
             else
-                FG:Print(("%dx %s: sold by vendors, but none with known coordinates."):format(qty, name))
+                FG:Print((L["%dx %s: sold by vendors, but none with known coordinates."]):format(qty, name))
             end
         end
         if Dir.Ready and Dir.Ready() then Go() elseif Dir.Load then Dir.Load(Go) end
@@ -248,7 +249,7 @@ function F.Get(id, qty, how, recipe)
     end
     if not FG.ahOpen then
         -- away from the Auction House: the way to the nearest one
-        FG:Print(("%dx %s is bought at the Auction House: open it and press Buy again."):format(qty, name))
+        FG:Print((L["%dx %s is bought at the Auction House: open it and press Buy again."]):format(qty, name))
         if Dir and Dir.NavigateClosestAuctioneer then
             local function Go() Dir.NavigateClosestAuctioneer() end
             if Dir.Ready and Dir.Ready() then Go() elseif Dir.Load then Dir.Load(Go) end
@@ -261,27 +262,42 @@ end
 
 -- what a Buy button does, in a few words (its label and its tooltip)
 function F.GetLabel(how)
-    if how == "craft" then return "Queue", "Add the craft to the Craft Queue." end
-    if how == "vendor" then return "Vendor", "A vendor sells it: navigate to the nearest one." end
-    if not FG.ahOpen then return "Go to AH", "Navigate to the nearest Auction House. Once it is open, this button searches the item for you." end
-    return "Buy", "Search the Auction House for it with the amount filled in. You make the last click."
+    if how == "craft" then return L["Queue"], L["Add the craft to the Craft Queue."] end
+    if how == "vendor" then return L["Vendor"], L["A vendor sells it: navigate to the nearest one."] end
+    if not FG.ahOpen then return L["Go to AH"], L["Navigate to the nearest Auction House. Once it is open, this button searches the item for you."] end
+    return L["Buy"], L["Search the Auction House for it with the amount filled in. You make the last click."]
 end
 
--- a short summary for the Home dashboard
+-- a short summary for the Home dashboard. One pass over the crates and one over the writs (it used to be two of each), kept until the
+-- bags (FG.bagStamp, Leveling.lua), the prices or the known recipes (FG:PriceGen) change, or 30 s pass (the bank, a level up).
+local sumCache, sumGen, sumBags, sumSlot
 function F.Summary()
+    local gen, bags, slot = FG:PriceGen(), FG.bagStamp, math.floor(GetTime() / 30)
+    if sumCache and gen == sumGen and bags == sumBags and slot == sumSlot then return sumCache end
     local s = { crates = 0, writs = 0, toComplete = 0, net = 0, unknown = false }
-    for _, e in ipairs(F.OwnedCrates()) do
-        s.crates = s.crates + e.owned
-        if e.toComplete then s.toComplete = s.toComplete + e.toComplete else s.unknown = true end
+    local myLevel = UnitLevel and UnitLevel("player") or 60
+    local best
+    for _, e in ipairs(F.Crates()) do
+        if e.owned > 0 then
+            s.crates = s.crates + e.owned
+            if e.toComplete then s.toComplete = s.toComplete + e.toComplete else s.unknown = true end
+        end
+        -- the cheapest Merchant's Favor among the crates you could use (F.CheapestCrates({ usable = true })[1])
+        if e.per and not (e.lvl > myLevel and e.owned == 0)
+            and (not best or e.per < best.per or (e.per == best.per and e.name < best.name)) then best = e end
     end
-    for _, e in ipairs(F.OwnedWrits()) do
-        s.writs = s.writs + e.owned
-        if e.toComplete then s.toComplete = s.toComplete + e.toComplete else s.unknown = true end
-        if e.netOwned then s.net = s.net + e.netOwned end
+    s.bestCrate = best
+    local bw
+    for _, e in ipairs(F.Writs()) do
+        if e.owned > 0 then
+            s.writs = s.writs + e.owned
+            if e.toComplete then s.toComplete = s.toComplete + e.toComplete else s.unknown = true end
+            if e.netOwned then s.net = s.net + e.netOwned end
+        end
+        -- the best writ of your professions (F.BestWrits({ mine = true })[1])
+        if e.net and (e.mine or e.owned > 0) and (not bw or e.net > bw.net or (e.net == bw.net and e.name < bw.name)) then bw = e end
     end
-    local best = F.CheapestCrates({ usable = true })[1]
-    if best and best.per then s.bestCrate = best end
-    local bw = F.BestWrits({ mine = true })[1]
-    if bw and bw.net then s.bestWrit = bw end
+    s.bestWrit = bw
+    sumCache, sumGen, sumBags, sumSlot = s, gen, bags, slot
     return s
 end

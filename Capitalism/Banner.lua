@@ -5,6 +5,7 @@
 -- It is built from the same plan the Professions tab shows, made again from your current skill whenever your skill, bags or recipes
 -- change, so it never goes stale. Navigation maths is in Navigation.lua; map waypoints in Waypoints.lua.
 local ADDON, FG = ...
+local L = FG.L
 local D = FG.Data
 
 local assistant
@@ -161,7 +162,7 @@ function FG:TrainTask(tr)
     end
     if lvl and tr.minLevel and lvl < tr.minLevel then detail = ("Needs level %d  -  "):format(tr.minLevel) .. detail end
     local text = tr.learn and ("Learn " .. tr.prof) or ("Train " .. tr.rankName .. " " .. tr.prof)
-    return { key = "train:" .. tr.prof .. ":" .. tr.rank, kind = "learn", title = tr.learn and "Learn the profession" or "Train",
+    return { key = "train:" .. tr.prof .. ":" .. tr.rank, kind = "learn", title = tr.learn and L["Learn the profession"] or L["Train"],
              text = text, detail = detail, dest = t and t.dest or nil,
              go = (t and not t.dest) and function() FG:NavToTrainer(tr.prof, tr.rank) end or nil, goLabel = "Map" }
 end
@@ -170,7 +171,7 @@ end
 function FG:NavToTrainer(profName, rankIndex)
     local t = self:NearestTrainer(profName, rankIndex)
     if not t then
-        self:Print(("No %s trainer with a known position for your faction."):format(profName))
+        self:Print((L["No %s trainer with a known position for your faction."]):format(profName))
         return false
     end
     local rankName = FG.RANK_NAMES and FG.RANK_NAMES[rankIndex] or ""
@@ -179,10 +180,10 @@ function FG:NavToTrainer(profName, rankIndex)
     -- no coordinates: the zone on the map at least
     if t.zones and #t.zones > 0 and self.ShowZonesOnMap then
         self:ShowZonesOnMap(t.zones, t.name)
-        self:Print(("%s is in %s (no exact position known)."):format(t.name, t.zone or "?"))
+        self:Print((L["%s is in %s (no exact position known)."]):format(t.name, t.zone or "?"))
         return true
     end
-    self:Print(("No position known for %s."):format(t.name))
+    self:Print((L["No position known for %s."]):format(t.name))
     return false
 end
 
@@ -199,6 +200,8 @@ local GATHER_TOOLS = { mining = 2901, skinning = 7005 }          -- Mining Pick,
 
 function FG:GatherRouteTasks(r)
     local k = FG.GatherKinds[r.prof]
+    if k.lock and self.LockRouteTasks then return self:LockRouteTasks(r) end      -- Lockpicking (Lockpicking.lua)
+    if k.fish and self.FishRouteTasks then return self:FishRouteTasks(r) end      -- Fishing (FishingGuide.lua)
     local rank = self:GatherRank(r.prof)
     local tasks = {}
     local function Add(t) t.stepKey = r.prof; tasks[#tasks + 1] = t end
@@ -217,10 +220,10 @@ function FG:GatherRouteTasks(r)
     local toolId = GATHER_TOOLS[r.prof]
     if toolId and ItemCount(toolId) == 0 then
         local name = self:ItemName(toolId)
-        Add({ key = "tool:" .. toolId, kind = "tool", title = "Get a tool", text = "Get a " .. name, icon = self:ItemIcon(toolId),
+        Add({ key = "tool:" .. toolId, kind = "tool", title = L["Get a tool"], text = L["Get a "] .. name, icon = self:ItemIcon(toolId),
               detail = "From a vendor or the Auction House",
               go = function()
-                  if FG.ahOpen then FG:PurchaseItem(toolId, 1) else FG:Print("Open the Auction House to buy a " .. name .. ", or buy one from a trade vendor.") end
+                  if FG.ahOpen then FG:PurchaseItem(toolId, 1) else FG:Print(L["Open the Auction House to buy a "] .. name .. L[", or buy one from a trade vendor."]) end
               end, goLabel = "Buy" })
     end
     if first and first.train then
@@ -282,16 +285,16 @@ function FG:GatherRouteTasks(r)
                 FG:BannerRender(true)
             end
             local lvl = n.levels and ("  (level " .. n.levels .. ")") or ""
-            Add({ key = "gather:" .. n.name .. ":" .. first.s0, kind = "gather", title = "Gather",
-                  text = ("%s %s until skill %d"):format(r.prof == "skinning" and "Skin" or "Gather", n.name .. lvl, first.s1),
+            Add({ key = "gather:" .. n.name .. ":" .. first.s0, kind = "gather", title = L["Gather"],
+                  text = (L["%s %s until skill %d"]):format(r.prof == "skinning" and "Skin" or "Gather", n.name .. lvl, first.s1),
                   icon = self:ItemIcon(n.item), dest = dest,
                   detail = ("%s, spot %d of %d  -  about %d more %ss"):format(zname, idx, spots, first.count, k.noun) })
             return tasks, r, rank or 0, plan, first
         end
         local zones = n.generic and "any zone near you" or self:ZoneList(first.zones or n.zones, 3)
         local lvl = n.levels and ("  (level " .. n.levels .. ")") or ""
-        Add({ key = "gather:" .. n.name .. ":" .. first.s0, kind = "gather", title = "Gather",
-              text = ("%s %s until skill %d"):format(r.prof == "skinning" and "Skin" or "Gather", n.name .. lvl, first.s1),
+        Add({ key = "gather:" .. n.name .. ":" .. first.s0, kind = "gather", title = L["Gather"],
+              text = (L["%s %s until skill %d"]):format(r.prof == "skinning" and "Skin" or "Gather", n.name .. lvl, first.s1),
               icon = self:ItemIcon(n.item),
               detail = ("About %d more %ss  -  %s"):format(first.count, k.noun, zones),
               go = (not n.generic) and function() FG:ShowZonesOnMap(first.zones or n.zones, n.name) end or nil, goLabel = "Map" })
@@ -338,10 +341,10 @@ function FG:RouteTasks()
     end
     for _, t in ipairs(step.tools or {}) do
         local name = (t.id and self:ItemName(t.id)) or t.name or "a tool"
-        Add({ key = "tool:" .. (t.id or name), kind = "tool", title = "Get a tool", text = "Get " .. name, icon = t.id and self:ItemIcon(t.id) or nil,
+        Add({ key = "tool:" .. (t.id or name), kind = "tool", title = L["Get a tool"], text = L["Get "] .. name, icon = t.id and self:ItemIcon(t.id) or nil,
             detail = t.crafted and ("Make it yourself: about " .. self.FormatMoney(t.price or 0)) or (t.price and ("About " .. self.FormatMoney(t.price) .. " on the Auction House") or "Needed for this recipe"),
             go = t.id and function()
-                if FG.ahOpen then FG:PurchaseItem(t.id, 1) else FG:Print("Open the Auction House to buy " .. name .. ".") end
+                if FG.ahOpen then FG:PurchaseItem(t.id, 1) else FG:Print(L["Open the Auction House to buy "] .. name .. ".") end
             end or nil, goLabel = "Buy" })
     end
     -- a recipe you do not know: learned before you craft it, whatever teaches it (a trainer, a vendor's pattern, a pattern that drops)
@@ -350,11 +353,11 @@ function FG:RouteTasks()
         local trainer = rec.src == 1 and self:TrainerFor(prof, rec.L) or nil
         if trainer then
             local dest = NPCDest(trainer.id, trainer.name)
-            Add({ key = "learn:" .. rec.sid, kind = "learn", title = "Learn a recipe", text = "Learn " .. rec.name,
+            Add({ key = "learn:" .. rec.sid, kind = "learn", title = L["Learn a recipe"], text = L["Learn "] .. rec.name,
                 detail = ("From %s%s - %s"):format(trainer.name, dest and dest.zone and (" in " .. dest.zone) or "", self.FormatMoney(step.fee)),
                 dest = dest })
         elseif rec.src == 1 then
-            Add({ key = "learn:" .. rec.sid, kind = "learn", title = "Learn a recipe", text = "Learn " .. rec.name,
+            Add({ key = "learn:" .. rec.sid, kind = "learn", title = L["Learn a recipe"], text = L["Learn "] .. rec.name,
                 detail = "Learn it from your profession trainer" })
         else
             -- a pattern: where it can be had (the Auction House only when it does not bind on pickup), and a Buy button for that
@@ -373,15 +376,15 @@ function FG:RouteTasks()
                 local sp = self:QuestSpots(nextQ)[1]
                 local who = nextQ.starter and nextQ.starter[3]
                 local first = nextQ.id ~= quest.id and "First: " or ""
-                Add({ key = "learn:" .. rec.sid, kind = "learn", title = "Learn a recipe", text = "Learn " .. rec.name,
+                Add({ key = "learn:" .. rec.sid, kind = "learn", title = L["Learn a recipe"], text = L["Learn "] .. rec.name,
                     detail = ("%sQuest %s (level %d)%s%s"):format(first, nextQ.name, nextQ.level or 0,
                         who and (" - " .. who) or "", sp and sp.zone and (" in " .. sp.zone) or ""),
                     dest = sp and { map = sp.mapID, x = sp.x, y = sp.y, name = who or nextQ.name, zone = sp.zone } or nil })
             else
-                Add({ key = "learn:" .. rec.sid, kind = "learn", title = "Learn a recipe", text = "Learn " .. rec.name,
+                Add({ key = "learn:" .. rec.sid, kind = "learn", title = L["Learn a recipe"], text = L["Learn "] .. rec.name,
                     detail = #ways > 0 and ("Available from " .. table.concat(ways, ", ")) or "Where to get it is not known",
                     go = (av.auction and pat and pat.item) and function()
-                        if FG.ahOpen then FG:PurchaseItem(pat.item, 1) else FG:Print(("Open the Auction House to buy %s."):format(pname)) end
+                        if FG.ahOpen then FG:PurchaseItem(pat.item, 1) else FG:Print((L["Open the Auction House to buy %s."]):format(pname)) end
                     end or nil, goLabel = (av.auction and pat and pat.item) and "Buy" or nil })
             end
         end
@@ -398,15 +401,15 @@ function FG:RouteTasks()
     table.sort(short, function(a, b) return a.total > b.total end)
     for i, m in ipairs(short) do
         local name = self:ItemName(m.id) or "?"
-        Add({ key = "buy:" .. m.id, kind = "buy", title = ("Buy materials  %d of %d"):format(i, #short),
-            text = ("Buy %d %s"):format(m.buy, name), icon = self:ItemIcon(m.id),
+        Add({ key = "buy:" .. m.id, kind = "buy", title = (L["Buy materials  %d of %d"]):format(i, #short),
+            text = (L["Buy %d %s"]):format(m.buy, name), icon = self:ItemIcon(m.id),
             detail = m.price and ("About " .. self.FormatMoney(m.total) .. "  (" .. self.FormatMoney(m.price) .. " each)") or "At the Auction House or a vendor",
             go = function()
-                if FG.ahOpen then FG:PurchaseItem(m.id, m.buy) else FG:Print("Open the Auction House to buy " .. name .. ".") end
+                if FG.ahOpen then FG:PurchaseItem(m.id, m.buy) else FG:Print(L["Open the Auction House to buy "] .. name .. ".") end
             end, goLabel = "Buy" })
     end
-    Add({ key = "craft", kind = "craft", title = "Craft",
-        text = ("Craft %d %s"):format(step.crafts, rec.name), icon = (rec.product and rec.product > 0) and self:ItemIcon(rec.product) or nil,
+    Add({ key = "craft", kind = "craft", title = L["Craft"],
+        text = (L["Craft %d %s"]):format(step.crafts, rec.name), icon = (rec.product and rec.product > 0) and self:ItemIcon(rec.product) or nil,
         detail = ("Skill %d to %d%s"):format(step.s0, step.s1, step.seconds and ("  -  about " .. FG.FormatDuration(step.seconds)) or "") })
     return tasks, r, rank, plan, step
 end
@@ -528,7 +531,7 @@ local function Build()
     f.close:SetScript("OnClick", function() FG:RouteStop() end)
     f.close:SetScript("OnEnter", function(s)
         GameTooltip:SetOwner(s, "ANCHOR_BOTTOM")
-        GameTooltip:AddLine("Stop following this route", 1, 0.82, 0)
+        GameTooltip:AddLine(L["Stop following this route"], 1, 0.82, 0)
         GameTooltip:Show()
     end)
     f.close:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -536,7 +539,7 @@ local function Build()
     -- action buttons (bottom right)
     f.skip = Flat(f, "Skip", 48, 20)
     f.skip:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -10, 9)
-    f.skip.tip = "Skip this task for now. It comes back when you reach the next step of the route."
+    f.skip.tip = L["Skip this task for now. It comes back when you reach the next step of the route."]
     f.skip:SetScript("OnClick", function()
         local t = current.tasks[view.index]
         local r = FG.db and FG.db.route
@@ -548,7 +551,7 @@ local function Build()
     end)
     f.window = Flat(f, "Planner", 54, 20)
     f.window:SetPoint("RIGHT", f.skip, "LEFT", -6, 0)
-    f.window.tip = "Open this route in the Professions tab."
+    f.window.tip = L["Open this route in the Professions tab."]
     f.window:SetScript("OnClick", function()
         local r = FG.db and FG.db.route
         if r and FG.OpenProfessionPlanner then FG:OpenProfessionPlanner(r.prof) end
@@ -564,7 +567,7 @@ local function Build()
     f.fold:SetScript("OnClick", function() SetOpt("collapsed", not Opt("collapsed")); FG:BannerRender(true) end)
     f.fold:SetScript("OnEnter", function(s)
         GameTooltip:SetOwner(s, "ANCHOR_BOTTOM")
-        GameTooltip:AddLine("Click to fold or unfold the banner", 1, 1, 1)
+        GameTooltip:AddLine(L["Click to fold or unfold the banner"], 1, 1, 1)
         GameTooltip:Show()
     end)
     f.fold:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -580,20 +583,20 @@ local function Build()
         if current.plan then
             local shown = 0
             GameTooltip:AddLine(" ")
-            GameTooltip:AddLine("Coming up", 0.7, 0.7, 0.7)
+            GameTooltip:AddLine(L["Coming up"], 0.7, 0.7, 0.7)
             for i = 2, #current.plan.steps do
                 local st = current.plan.steps[i]
                 if not st.gap and shown < 4 then
                     shown = shown + 1
                     if st.train then                               -- gathering routes: a trainer step or a node, not a recipe
-                        GameTooltip:AddLine(("   %d  Train %s"):format(st.at or st.s0, st.rankName or ""), 0.8, 0.8, 0.8)
+                        GameTooltip:AddLine((L["   %d  Train %s"]):format(st.at or st.s0, st.rankName or ""), 0.8, 0.8, 0.8)
                     elseif st.node then
-                        GameTooltip:AddLine(("   %d-%d  %s  ~%d"):format(st.s0, st.s1, st.node.name, st.count or 0), 0.8, 0.8, 0.8)
+                        GameTooltip:AddLine(("   %d-%d  %s  %d"):format(st.s0, st.s1, st.node.name, st.count or 0), 0.8, 0.8, 0.8)
                     elseif st.rec then
                         -- crafting routes: a rank to train on the way comes in where its cap falls
                         for _, tr in ipairs(current.plan.trains or {}) do
                             if not tr.learn and tr.at > st.s0 - 1 and tr.at < st.s1 and shown < 4 then
-                                GameTooltip:AddLine(("   %d  Train %s"):format(tr.at, tr.rankName), 0.75, 0.6, 1)
+                                GameTooltip:AddLine((L["   %d  Train %s"]):format(tr.at, tr.rankName), 0.75, 0.6, 1)
                                 shown = shown + 1
                             end
                         end
@@ -603,7 +606,7 @@ local function Build()
             end
         end
         GameTooltip:AddLine(" ")
-        GameTooltip:AddLine("Drag to move. Right-click for options.", 0.5, 0.5, 0.5)
+        GameTooltip:AddLine(L["Drag to move. Right-click for options."], 0.5, 0.5, 0.5)
         GameTooltip:Show()
     end)
     f:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -731,7 +734,7 @@ function FG:BannerRender(keepIndex)
     f.accent:SetColorTexture(col[1], col[2], col[3], 1)
     f.ring:SetVertexColor(col[1], col[2], col[3])
     f.icon:SetTexture(t.icon or ICON[t.kind] or ICON.craft)
-    f.title:SetText(("%s  %d to %d   |cff8a8a8a%s|r"):format(prof, rank or 0, r.to, folded and "(folded)" or t.title))
+    f.title:SetText((L["%s  %d to %d   |cff8a8a8a%s|r"]):format(prof, rank or 0, r.to, folded and "(folded)" or t.title))
     f.text:SetText(t.text)
     f.detail:SetText(t.detail or "")
     f.count:SetText(("%d/%d"):format(view.index, #tasks))
@@ -773,7 +776,7 @@ function FG:AssistantGo()
             if self.db.route and self.db.route.navStopped == t.key then self.db.route.navStopped = nil end
             self:SetWaypoint(t.dest.map, t.dest.x, t.dest.y, t.dest.name)
             self:NavSet(t.dest)
-            self:Print(("Heading for %s%s."):format(t.dest.name, t.dest.zone and (" in " .. t.dest.zone) or ""))
+            self:Print((L["Heading for %s%s."]):format(t.dest.name, t.dest.zone and (" in " .. t.dest.zone) or ""))
         end
         self:BannerRender(true)
     elseif t.go then
@@ -846,8 +849,8 @@ function FG:NavUpdate()
         nav.ae = nil
         n.arrow:SetVertexColor(1, 1, 1)
         n.name:SetText("|cff66ccff" .. verb .. nav.flying.to .. "|r")
-        n.info:SetText("Sit back: the route goes on when you arrive.")
-        n.then_:SetText(nav.flying.next and ("|cff8a8a8aThen: " .. nav.flying.next.text .. "|r") or ("|cff8a8a8aThen: " .. dest.name .. "|r"))
+        n.info:SetText(L["Sit back: the route goes on when you arrive."])
+        n.then_:SetText(nav.flying.next and (L["|cff8a8a8aThen: "] .. nav.flying.next.text .. "|r") or (L["|cff8a8a8aThen: "] .. dest.name .. "|r"))
         return
     elseif nav.flying then
         nav.flying, takenNode, nav.rideUntil = nil, nil, nil
@@ -871,15 +874,15 @@ function FG:NavUpdate()
             n.name:SetText(dest.name .. zone)
             if south == "continent" then
                 local cont, route = self:NavTravelHint(dest.map)
-                n.info:SetText("|cffffd100Travel to " .. (cont or "that continent") .. " first.|r " .. (route or ""))
+                n.info:SetText(L["|cffffd100Travel to "] .. (cont or L["that continent"]) .. L[" first.|r "] .. (route or ""))
             elseif south == "here" then
-                n.info:SetText("No position here (an instance?)")
+                n.info:SetText(L["No position here (an instance?)"])
             else
-                n.info:SetText("The map position is not available.")
+                n.info:SetText(L["The map position is not available."])
             end
             return
         end
-        leg = { kind = "walk", target = { kind = "dest", label = dest.name }, text = "Walk to " .. dest.name, direct = { east, south } }
+        leg = { kind = "walk", target = { kind = "dest", label = dest.name }, text = L["Walk to "] .. dest.name, direct = { east, south } }
     end
     -- where the current leg starts, relative to you
     local east, south
@@ -918,7 +921,7 @@ function FG:NavUpdate()
         if leg.target.kind == "dest" and yards and yards < 10 then
             nav.ae = nil
             n.arrow:SetVertexColor(1, 1, 1)
-            n.info:SetText("|cff40e040You have arrived.|r")
+            n.info:SetText(L["|cff40e040You have arrived.|r"])
             n.then_:SetText("")
             -- the route ends by itself a moment after you arrive (so the message can be read)
             nav.arrivedAt = nav.arrivedAt or now
@@ -929,14 +932,14 @@ function FG:NavUpdate()
             return
         end
         nav.arrivedAt = nil
-        n.info:SetText(yards and ("%d yards  -  about %s%s"):format(math.floor(yards + 0.5), self.NavDuration(self.NavSeconds(yards)), total) or "")
+        n.info:SetText(yards and (L["%d yards  -  about %s%s"]):format(math.floor(yards + 0.5), self.NavDuration(self.NavSeconds(yards)), total) or "")
     elseif yards and yards < 40 then
-        n.info:SetText(("|cff40e040You are at %s.|r  About %s%s"):format(where, self.NavDuration(leg.secs), total))
+        n.info:SetText((L["|cff40e040You are at %s.|r  About %s%s"]):format(where, self.NavDuration(leg.secs), total))
     else
-        n.info:SetText(("To %s%s%s"):format(where, yards and (("  -  %d yards"):format(math.floor(yards + 0.5))) or "", total))
+        n.info:SetText((L["To %s%s%s"]):format(where, yards and (("  -  %d yards"):format(math.floor(yards + 0.5))) or "", total))
     end
     local nextLeg = nav.legs and nav.legs[2]
-    n.then_:SetText(nextLeg and ("|cff8a8a8aThen: " .. nextLeg.text .. "|r") or "")
+    n.then_:SetText(nextLeg and (L["|cff8a8a8aThen: "] .. nextLeg.text .. "|r") or "")
     -- the arrow, and the game's waypoint on the start of this leg
     local facing = GetPlayerFacing and FG.Plain(GetPlayerFacing())
     local ae, as = east, south
@@ -1006,7 +1009,7 @@ function FG:RouteStart(prof, to, opts, silent)
         f:SetPoint("TOP", UIParent, "TOP", 0, -110)
     end
     self:BannerRender(false)
-    if not silent then self:Print("Following the route: the banner at the top of the screen shows what to do next.") end
+    if not silent then self:Print(L["Following the route: the banner at the top of the screen shows what to do next."]) end
 end
 
 function FG:RouteStop()
@@ -1020,19 +1023,7 @@ function FG:RouteActive(prof)
     return r and (prof == nil or r.prof == prof) and true or false
 end
 
--- opens the main window on the Professions tab, on the profession of the route
-function FG:OpenProfessionPlanner(prof)
-    if not (self.frame and self.frame:IsShown()) and self.ToggleUI then self:ToggleUI(true) end
-    for i, tab in ipairs(FG.Tabs or {}) do
-        if tab.name == "Professions" then
-            self:SelectTab(i)
-            for n, sub in ipairs(tab.subs or {}) do
-                if sub.view and sub.view.prof == prof then self:SelectSub(n) end
-            end
-            break
-        end
-    end
-end
+-- (FG:OpenProfessionPlanner, which opens the planner on the profession of the route, is in Modern/Professions.lua)
 
 local ev = CreateFrame("Frame")
 for _, name in ipairs({ "PLAYER_ENTERING_WORLD", "SKILL_LINES_CHANGED", "CHAT_MSG_SKILL", "BAG_UPDATE_DELAYED", "AUCTION_HOUSE_SHOW",

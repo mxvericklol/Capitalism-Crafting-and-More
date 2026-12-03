@@ -1,6 +1,7 @@
 -- Capitalism!: error log. Lua errors that come from this addon are kept (the last 30) in the saved variables (CapitalismDB.errors),
 -- so a problem can be diagnosed from the file even when the error pop-up is switched off. Nothing is sent anywhere.
 local ADDON, FG = ...
+local L = FG.L
 
 local pending = {}
 local function Record(msg)
@@ -110,7 +111,7 @@ function FG:SelfTest()
             watch.Stop()
             Note("frames while building", watch.Text())
             out.finished = date("%Y-%m-%d %H:%M:%S")
-            FG:Print(("Self test done. Building: %s. /reload to write CapitalismDB.selfTest to disk."):format(watch.Text()))
+            FG:Print((L["Self test done. Building: %s. /reload to write CapitalismDB.selfTest to disk."]):format(watch.Text()))
             return
         end
         local t0 = GetTime()
@@ -125,16 +126,16 @@ function FG:SelfTest()
             end
             Note(kind .. " routes", ("%d in %.1f s"):format(#routes, GetTime() - t0))
             out[kind] = lines
-            FG:Print(("Self test: %s - %d routes in %.1f s."):format(kind, #routes, GetTime() - t0))
+            FG:Print((L["Self test: %s - %d routes in %.1f s."]):format(kind, #routes, GetTime() - t0))
             C_Timer.After(0.1, Next)
         end)
     end
-    FG:Print("Self test: measuring the frames for 20 seconds with nothing running, then building the gathering routes...")
+    FG:Print(L["Self test: measuring the frames for 20 seconds with nothing running, then building the gathering routes..."])
     local base = Watcher()
     C_Timer.After(20, function()
         base.Stop()
         Note("frames, baseline (nothing of ours running)", base.Text())
-        FG:Print("Self test baseline: " .. base.Text())
+        FG:Print(L["Self test baseline: "] .. base.Text())
         watch = Watcher()
         Next()
     end)

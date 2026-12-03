@@ -1,20 +1,108 @@
--- Capitalism!: the Modern GUI - theme and widgets.
--- The Modern GUI is a second, separate interface (this folder). It reads the same planner, price and route code as the Classic GUI and
--- never changes it. Everything here is flat panels with 1 pixel borders, the game's own icons, and small animations.
+-- Capitalism!: the theme and the widgets every page is made of.
+-- Two looks, one set of pages: Modern (flat panels with 1 pixel borders, soft colours) and Classic (Blizzard's own frames: the dialog
+-- border, gold-edged tooltip borders, red buttons, check boxes and the stock scroll knob). The look is chosen in Settings; every widget
+-- reads it when it is made, so a change of look takes a reload.
 local ADDON, FG = ...
+local L = FG.L
 local M = FG.M or {}
 FG.M = M
 
-M.C = {
-    bg = { 0.078, 0.086, 0.118 }, rail = { 0.055, 0.063, 0.086 }, panel = { 0.102, 0.114, 0.161 }, panel2 = { 0.14, 0.155, 0.215 },
-    track = { 0.047, 0.055, 0.078 }, border = { 0.165, 0.18, 0.247 }, frame = { 0.33, 0.27, 0.11 },
-    gold = { 0.949, 0.757, 0.306 }, goldDark = { 0.14, 0.11, 0.02 }, goldBg = { 0.14, 0.12, 0.07 },
-    text = { 0.91, 0.9, 0.86 }, mute = { 0.55, 0.565, 0.627 }, dim = { 0.4, 0.41, 0.47 },
-    green = { 0.298, 0.816, 0.541 }, red = { 0.93, 0.36, 0.33 }, blue = { 0.35, 0.66, 1 },
+local PALETTE = {
+    -- Modern: a dark window you can see the world through, panels and cards a step lighter with clear edges, buttons edged brighter still
+    modern = {
+        window = { 0.035, 0.04, 0.055 }, bg = { 0.035, 0.04, 0.055 }, rail = { 0.025, 0.028, 0.04 }, panel = { 0.105, 0.115, 0.158 }, panel2 = { 0.155, 0.17, 0.228 },
+        track = { 0.03, 0.035, 0.05 }, border = { 0.27, 0.29, 0.37 }, frame = { 0.62, 0.5, 0.21 }, btnLine = { 0.42, 0.45, 0.56 },
+        gold = { 0.949, 0.757, 0.306 }, goldDark = { 0.14, 0.11, 0.02 }, goldBg = { 0.14, 0.12, 0.07 },
+        text = { 0.91, 0.9, 0.86 }, mute = { 0.55, 0.565, 0.627 }, dim = { 0.4, 0.41, 0.47 },
+        green = { 0.298, 0.816, 0.541 }, red = { 0.93, 0.36, 0.33 }, blue = { 0.35, 0.66, 1 }, purple = { 0.71, 0.55, 1 },
+        btn = { 0.949, 0.757, 0.306 }, btnEdge = { 0.949, 0.757, 0.306 }, btnText = { 0.14, 0.11, 0.02 },
+    },
+    -- Classic: the colours of Blizzard's own windows - near black brown, gold-brown edges, the yellow of GameFontNormal, red buttons
+    classic = {
+        window = { 0.07, 0.055, 0.04 }, bg = { 0.07, 0.055, 0.04 }, rail = { 0.05, 0.04, 0.03 }, panel = { 0.11, 0.085, 0.06 }, panel2 = { 0.16, 0.12, 0.08 },
+        track = { 0.04, 0.03, 0.02 }, border = { 0.5, 0.4, 0.2 }, frame = { 0.75, 0.6, 0.25 }, btnLine = { 0.5, 0.4, 0.2 },
+        gold = { 1, 0.82, 0 }, goldDark = { 0.2, 0.12, 0 }, goldBg = { 0.24, 0.17, 0.04 },
+        text = { 0.97, 0.95, 0.9 }, mute = { 0.76, 0.69, 0.53 }, dim = { 0.52, 0.46, 0.35 },
+        green = { 0.25, 1, 0.25 }, red = { 1, 0.25, 0.2 }, blue = { 0.45, 0.75, 1 }, purple = { 0.75, 0.55, 1 },
+        btn = { 0.56, 0.08, 0.05 }, btnEdge = { 1, 0.82, 0 }, btnText = { 1, 0.86, 0.1 },
+    },
 }
+M.C = {}
+for k, v in pairs(PALETTE.modern) do M.C[k] = { v[1], v[2], v[3] } end
 
+-- the colours of a look, copied into M.C in place (code that kept a colour table keeps seeing the current look)
+function M.UsePalette(name)
+    local pal = PALETTE[name] or PALETTE.modern
+    for k, v in pairs(pal) do
+        local c = M.C[k] or {}
+        c[1], c[2], c[3] = v[1], v[2], v[3]
+        M.C[k] = c
+    end
+    M.look = PALETTE[name] and name or "modern"
+    M.classic = (M.look == "classic")
+end
+
+-- the look chosen in Settings ("modern" until one is chosen)
+function M.Style() return (FG.db and FG.db.uiStyle == "classic") and "classic" or "modern" end
+
+-- every widget asks for the look when it is made; the first one (after the saved settings are loaded) sets it
+local function Themed()
+    if not M.themed and FG.db then
+        M.themed = true
+        M.UsePalette(M.Style())
+    end
+end
+M.Themed = Themed
+
+-- build something in a given look (the setup screen draws a small Modern and a small Classic window side by side)
+function M.WithStyle(name, fn, ...)
+    Themed()
+    local was = M.look or "modern"
+    M.UsePalette(name)
+    local ok, res = pcall(fn, ...)
+    M.UsePalette(was)
+    if not ok then geterrorhandler()(res) end
+    return res
+end
+
+-- a change of look: drawn at once when no window is built yet, otherwise after a reload (asked for)
+function M.SetStyle(name)
+    if name ~= "classic" and name ~= "modern" then return end
+    local was = M.Style()
+    FG.db.uiStyle = name
+    if was == name then return end
+    if not M.frame then M.UsePalette(name) return end
+    if StaticPopupDialogs and StaticPopup_Show then
+        StaticPopupDialogs["CAPITALISM_RELOAD_LOOK"] = StaticPopupDialogs["CAPITALISM_RELOAD_LOOK"] or {
+            text = L["Capitalism! changes its look after the interface reloads. Reload now?"],
+            button1 = ACCEPT or "Reload", button2 = CANCEL or "Later",
+            OnAccept = function() ReloadUI() end,
+            timeout = 0, whileDead = true, hideOnEscape = true,
+        }
+        StaticPopup_Show("CAPITALISM_RELOAD_LOOK")
+    else
+        FG:Print(L["The new look shows after /reload."])
+    end
+end
+
+-- How see-through the window is (Settings: Window background): the window ("window") and the rail take it; panels, cards and buttons
+-- on them stay nearly solid, so they stand out against what shows through, and so does anything drawn in the window's dark colour
+-- ("bg": the popups over a page - a route's drops, a mob's card - and the tiles), so nothing behind them reads through. Modern only: Classic draws Blizzard's own background textures (already
+-- see-through), and its colours stay solid. The fills come back with their alpha, a fourth value.
+local FILL_ALPHA = { bg = 0.98, panel = 0.94, panel2 = 0.97, track = 0.9, goldBg = 0.97 }
+function M.BgAlpha()
+    local a = FG.db and FG.db.bgAlpha
+    if type(a) == "number" then return math.max(0.4, math.min(1, a)) end
+    return M.classic and 1 or 0.8
+end
 function M.RGB(key)
     local c = type(key) == "table" and key or M.C[key] or M.C.text
+    if not M.classic and type(key) == "string" then
+        if key == "window" then return c[1], c[2], c[3], M.BgAlpha() end
+        if key == "rail" then return c[1], c[2], c[3], math.min(1, M.BgAlpha() + 0.06) end
+        local a = FILL_ALPHA[key]
+        if a then return c[1], c[2], c[3], a end
+    end
     return c[1], c[2], c[3]
 end
 
@@ -22,8 +110,11 @@ M.FONT = STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
 
 -- a font string: size in pixels, colour name or { r, g, b }
 function M.Text(parent, size, color, justify, layer)
+    Themed()
     local fs = parent:CreateFontString(nil, layer or "OVERLAY")
     fs:SetFont(M.FONT, size, "")
+    if M.classic then fs:SetShadowOffset(1, -1); fs:SetShadowColor(0, 0, 0, 1)
+    else fs:SetShadowOffset(1, -1); fs:SetShadowColor(0, 0, 0, 0.8) end
     fs:SetTextColor(M.RGB(color or "text"))
     fs:SetJustifyH(justify or "LEFT")
     fs:SetWordWrap(false)
@@ -34,10 +125,96 @@ local FLAT = {
     bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1,
 }
 
--- a flat panel with a 1 pixel border
+-- Classic backdrops: the window (the dialog border on its dark background), the rail (dark background, tooltip border) and every other
+-- panel (the gold-edged tooltip border; a flat 1 pixel edge on anything too small for it)
+local DIALOG = {
+    bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark", edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
+    tile = true, tileSize = 32, edgeSize = 32, insets = { left = 11, right = 12, top = 12, bottom = 11 },
+}
+local RAILBD = {
+    bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background-Dark", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+    tile = true, tileSize = 32, edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 },
+}
+local TIP = {
+    bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
+    edgeSize = 12, insets = { left = 3, right = 3, top = 3, bottom = 3 },
+}
+M.TIP_MIN = 18                                   -- the tooltip border needs this many pixels each way
+
+-- a Classic panel keeps the colours it was given, so its backdrop can be changed (SetBackdrop resets them)
+local function Remember(f)
+    local sc, sbc = f.SetBackdropColor, f.SetBackdropBorderColor
+    f.rawFill, f.rawEdge = sc, sbc
+    f.SetBackdropColor = function(s, r, g, b, a) s.fillC = { r, g, b, a or 1 }; sc(s, r, g, b, a or 1) end
+    f.SetBackdropBorderColor = function(s, r, g, b, a) s.edgeC = { r, g, b, a or 1 }; sbc(s, r, g, b, a or 1) end
+end
+local function UseBackdrop(f, bd)
+    if f.bd == bd then return end
+    f.bd = bd
+    -- SetBackdrop paints the new backdrop white through SetBackdropColor (Blizzard's BackdropTemplateMixin), which would be kept as the
+    -- panel's colour: keep the colours from before and put them back
+    local fill, edge = f.fillC, f.edgeC
+    f:SetBackdrop(bd)
+    f.fillC, f.edgeC = fill, edge
+    if fill then f.rawFill(f, unpack(fill)) end
+    if edge then f.rawEdge(f, unpack(edge)) end
+end
+local function FitBackdrop(f)
+    local w, h = f:GetWidth() or 0, f:GetHeight() or 0
+    UseBackdrop(f, (w >= M.TIP_MIN and h >= M.TIP_MIN) and TIP or FLAT)
+end
+
+-- the backdrop of a frame a page made itself (a card, a pill, a row): flat (Modern) or the tooltip border when there is room (Classic)
+function M.Skin(f)
+    Themed()
+    if M.classic then
+        Remember(f)
+        UseBackdrop(f, FLAT)
+        FitBackdrop(f)
+        f:HookScript("OnSizeChanged", FitBackdrop)
+    else
+        f:SetBackdrop(FLAT)
+        M.Bevel(f)
+    end
+end
+
+-- Modern: a faint light line just inside the top edge and a dark one inside the bottom, so a panel, card or button reads as raised
+-- off the window (Classic's tooltip borders do this themselves)
+local function Bevel(f)
+    if M.classic or f.bevel then return end
+    local hi = f:CreateTexture(nil, "BORDER")
+    hi:SetColorTexture(1, 1, 1, 0.07)
+    hi:SetPoint("TOPLEFT", 1, -1); hi:SetPoint("TOPRIGHT", -1, -1); hi:SetHeight(1)
+    local lo = f:CreateTexture(nil, "BORDER")
+    lo:SetColorTexture(0, 0, 0, 0.35)
+    lo:SetPoint("BOTTOMLEFT", 1, 1); lo:SetPoint("BOTTOMRIGHT", -1, 1); lo:SetHeight(1)
+    f.bevel = { hi, lo }
+end
+M.Bevel = Bevel
+
+-- a panel: Modern - flat with a 1 pixel border; Classic - see above
 function M.Panel(parent, fill, border)
+    Themed()
     local f = CreateFrame("Frame", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    f:SetBackdrop(FLAT)
+    if M.classic then
+        Remember(f)
+        if border == "frame" then
+            UseBackdrop(f, DIALOG)
+            f:SetBackdropColor(1, 1, 1, 1)
+            f:SetBackdropBorderColor(1, 1, 1, 1)
+            return f
+        elseif border == "rail" then
+            UseBackdrop(f, RAILBD)
+            f:SetBackdropColor(0.8, 0.8, 0.8, 1)
+            f:SetBackdropBorderColor(M.RGB("border"))
+            return f
+        end
+        UseBackdrop(f, FLAT)
+        f:HookScript("OnSizeChanged", FitBackdrop)
+    else
+        f:SetBackdrop(FLAT)
+        if border ~= "frame" and border ~= "rail" then Bevel(f) end
+    end
     f:SetBackdropColor(M.RGB(fill or "panel"))
     f:SetBackdropBorderColor(M.RGB(border or "border"))
     return f
@@ -46,6 +223,17 @@ end
 function M.Paint(f, fill, border)
     if fill then f:SetBackdropColor(M.RGB(fill)) end
     if border then f:SetBackdropBorderColor(M.RGB(border)) end
+end
+
+-- a font string whose text must stay on one line: the font goes down a point at a time (to `min`) until the text fits its width
+function M.FitText(fs, size, min)
+    local font, _, flags = fs:GetFont()
+    local w = fs:GetWidth()
+    for s = size, min or size - 3, -1 do
+        fs:SetFont(font or M.FONT, s, flags or "")
+        if not (w and w > 0) or fs:GetStringWidth() <= w then return s end
+    end
+    return min
 end
 
 ---------------------------------------------------------------------------
@@ -73,6 +261,7 @@ local function Clamp(v) if v < 0 then return 0 elseif v > 1 then return 1 end re
 function M.Bar(parent, w, h, color)
     local b = M.Panel(parent, "track", "border")
     b:SetSize(w, h)
+    if b.bevel then for _, t in ipairs(b.bevel) do t:Hide() end end
     b.inner = w - 2
     b.cur, b.target = 0, 0
     b.clip = CreateFrame("Frame", nil, b)
@@ -82,17 +271,33 @@ function M.Bar(parent, w, h, color)
     if b.clip.SetClipsChildren then b.clip:SetClipsChildren(true) end
     b.fill = b.clip:CreateTexture(nil, "ARTWORK")
     b.fill:SetAllPoints(b.clip)
-    b.fill:SetColorTexture(M.RGB(color or "gold"))
-    b.shine = b.clip:CreateTexture(nil, "OVERLAY")
-    b.shine:SetSize(26, h)
-    b.shine:SetColorTexture(1, 1, 1, 0.13)
-    b.phase = math.random()
+    local function Fill(c)                              -- Classic: the stock status bar texture, tinted
+        if M.classic then
+            b.fill:SetTexture("Interface\\TargetingFrame\\UI-StatusBar")
+            b.fill:SetVertexColor(M.RGB(c))
+        else
+            b.fill:SetColorTexture(M.RGB(c))
+        end
+    end
+    Fill(color or "gold")
+    -- the glow: a soft light over the whole fill that slowly breathes, a little brighter at the end of the fill
+    b.glow = b.clip:CreateTexture(nil, "OVERLAY")
+    b.glow:SetAllPoints(b.clip)
+    b.glow:SetColorTexture(1, 1, 1, 1)
+    if b.glow.SetBlendMode then b.glow:SetBlendMode("ADD") end
+    b.tip = b.clip:CreateTexture(nil, "OVERLAY")
+    b.tip:SetPoint("TOPRIGHT", b.clip, "TOPRIGHT", 0, 0)
+    b.tip:SetPoint("BOTTOMRIGHT", b.clip, "BOTTOMRIGHT", 0, 0)
+    b.tip:SetWidth(3)
+    b.tip:SetColorTexture(1, 1, 1, 1)
+    if b.tip.SetBlendMode then b.tip:SetBlendMode("ADD") end
+    b.phase = math.random() * 0.6
 
     local function Apply()
         b.clip:SetWidth(math.max(0.001, b.cur * b.inner))
         b.clip:SetShown(b.cur > 0.002)
     end
-    function b:SetColor(color2) self.fill:SetColorTexture(M.RGB(color2)) end
+    function b:SetColor(color2) Fill(color2) end
     function b:SetProgress(v, instant)
         b.target = Clamp(v or 0)
         if instant or not b:IsVisible() then
@@ -113,14 +318,14 @@ function M.Bar(parent, w, h, color)
             Apply()
         end)
     end
-    -- the shine: only while the bar is on screen and has something filled
+    -- the glow breathes (about 3 s a breath), only while the bar is on screen and has something filled
     b:SetScript("OnUpdate", function(s, dt)
-        if s.cur < 0.05 then s.shine:Hide() return end
-        s.shine:Show()
-        s.phase = (s.phase + dt * 0.35) % 1.6
-        local fw = s.cur * s.inner
-        s.shine:ClearAllPoints()
-        s.shine:SetPoint("LEFT", s.clip, "LEFT", (s.phase - 0.2) / 1.2 * fw - 13, 0)
+        if s.cur < 0.02 then s.glow:Hide(); s.tip:Hide() return end
+        s.phase = (s.phase + dt / 3) % 1
+        local k = 0.5 - 0.5 * math.cos(s.phase * 2 * math.pi)       -- 0 to 1 and back, smoothly
+        s.glow:SetAlpha(0.02 + 0.09 * k)
+        s.tip:SetAlpha(0.15 + 0.3 * k)
+        s.glow:Show(); s.tip:Show()
     end)
     Apply()
     return b
@@ -197,14 +402,37 @@ end
 -- Buttons
 ---------------------------------------------------------------------------
 function M.Button(parent, text, w, h, primary)
+    Themed()
     local b = CreateFrame("Button", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
     b:SetSize(w, h or 26)
-    b:SetBackdrop(FLAT)
+    if M.classic then
+        Remember(b)
+        UseBackdrop(b, ((h or 26) >= M.TIP_MIN and w >= M.TIP_MIN) and TIP or FLAT)
+        b:HookScript("OnSizeChanged", FitBackdrop)
+    else
+        b:SetBackdrop(FLAT)
+        Bevel(b)
+    end
     b.primary = primary and true or false
-    b.label = M.Text(b, 12, primary and "goldDark" or "text", "CENTER")
+    b.label = M.Text(b, 12, primary and "btnText" or "text", "CENTER")
     b.label:SetPoint("CENTER", 0, 0)
     b.label:SetText(text or "")
     local function Paint(state)
+        if M.classic then
+            -- Classic: red buttons with gold text and a gold edge on hover; the main action a brighter red
+            if not b:IsEnabled() then
+                b:SetBackdropColor(0.13, 0.1, 0.08, 1); b:SetBackdropBorderColor(0.35, 0.3, 0.22)
+                b.label:SetTextColor(0.5, 0.45, 0.38)
+                return
+            end
+            local base = b.primary and { 0.62, 0.1, 0.06 } or { 0.36, 0.07, 0.05 }
+            local k = state == "down" and 0.75 or (state == "hover" and 1.25 or 1)
+            b:SetBackdropColor(math.min(1, base[1] * k), math.min(1, base[2] * k), math.min(1, base[3] * k), 1)
+            if state == "normal" then b:SetBackdropBorderColor(M.RGB(b.primary and "gold" or "border"))
+            else b:SetBackdropBorderColor(M.RGB("gold")) end
+            b.label:SetTextColor(M.RGB(b.primary and "btnText" or "gold"))
+            return
+        end
         if not b:IsEnabled() then
             b:SetBackdropColor(0.09, 0.1, 0.14, 1); b:SetBackdropBorderColor(M.RGB("border"))
             b.label:SetTextColor(M.RGB("dim"))
@@ -212,14 +440,14 @@ function M.Button(parent, text, w, h, primary)
         end
         if b.primary then
             local k = state == "down" and 0.85 or (state == "hover" and 1.08 or 1)
-            local r, g, bl = M.RGB("gold")
+            local r, g, bl = M.RGB("btn")
             b:SetBackdropColor(math.min(1, r * k), math.min(1, g * k), math.min(1, bl * k), 1)
-            b:SetBackdropBorderColor(r, g, bl)
-            b.label:SetTextColor(M.RGB("goldDark"))
+            b:SetBackdropBorderColor(M.RGB("btnEdge"))
+            b.label:SetTextColor(M.RGB("btnText"))
         else
-            if state == "hover" then b:SetBackdropColor(0.18, 0.2, 0.28, 1); b:SetBackdropBorderColor(M.RGB("gold"))
+            if state == "hover" then b:SetBackdropColor(0.21, 0.23, 0.31, 1); b:SetBackdropBorderColor(M.RGB("gold"))
             elseif state == "down" then b:SetBackdropColor(0.1, 0.11, 0.16, 1); b:SetBackdropBorderColor(M.RGB("gold"))
-            else b:SetBackdropColor(M.RGB("panel2")); b:SetBackdropBorderColor(M.RGB("border")) end
+            else b:SetBackdropColor(M.RGB("panel2")); b:SetBackdropBorderColor(M.RGB("btnLine")) end
             b.label:SetTextColor(M.RGB("text"))
         end
     end
@@ -240,8 +468,9 @@ function M.IconBox(parent, size, texture, accent)
     local f = M.Panel(parent, "track", accent or "border")
     f:SetSize(size, size)
     f.tex = f:CreateTexture(nil, "ARTWORK")
-    f.tex:SetPoint("TOPLEFT", 2, -2)
-    f.tex:SetPoint("BOTTOMRIGHT", -2, 2)
+    local pad = M.classic and 3 or 2                    -- (room for the Classic tooltip border)
+    f.tex:SetPoint("TOPLEFT", pad, -pad)
+    f.tex:SetPoint("BOTTOMRIGHT", -pad, pad)
     f.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     if texture then f.tex:SetTexture(texture) end
     function f:SetIcon(t) self.tex:SetTexture(t) end
@@ -287,6 +516,26 @@ local function Pill(parent, w, h, level)
 end
 
 function M.Switch(parent, get, set)
+    Themed()
+    if M.classic then
+        -- Classic: the stock check box
+        local s = CreateFrame("Button", nil, parent)
+        s:SetSize(26, 26)
+        s.box = s:CreateTexture(nil, "ARTWORK")
+        s.box:SetAllPoints()
+        s.box:SetTexture("Interface\\Buttons\\UI-CheckBox-Up")
+        s.check = s:CreateTexture(nil, "OVERLAY")
+        s.check:SetAllPoints()
+        s.check:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
+        s.hl = s:CreateTexture(nil, "HIGHLIGHT")
+        s.hl:SetAllPoints()
+        s.hl:SetTexture("Interface\\Buttons\\UI-CheckBox-Highlight")
+        s.hl:SetBlendMode("ADD")
+        function s:Refresh() s.check:SetShown(get() and true or false) end
+        s:SetScript("OnClick", function(self2) set(not get()); self2:Refresh() end)
+        s:Refresh()
+        return s
+    end
     local s = CreateFrame("Button", nil, parent)
     s:SetSize(38, 20)
     -- the border is a slightly bigger oval behind the fill
@@ -331,8 +580,9 @@ function M.Segments(parent, options, get, set, width)
     local function Refresh()
         for _, b in ipairs(f.buttons) do
             local on = (get() == b.key)
-            b:SetBackdropColor(on and 0.16 or 0.09, on and 0.14 or 0.1, on and 0.07 or 0.14, 1)
-            b:SetBackdropBorderColor(on and M.C.gold[1] or M.C.border[1], on and M.C.gold[2] or M.C.border[2], on and M.C.gold[3] or M.C.border[3])
+            if M.classic then b:SetBackdropColor(M.RGB(on and "goldBg" or "track"))
+            else b:SetBackdropColor(on and 0.2 or 0.1, on and 0.165 or 0.11, on and 0.07 or 0.155, on and 1 or 0.95) end
+            b:SetBackdropBorderColor(M.RGB(on and "gold" or (M.classic and "border" or "btnLine")))
             b.label:SetTextColor(M.RGB(on and "gold" or "mute"))
         end
     end
@@ -372,8 +622,24 @@ function M.List(parent, w, h, rowH, create, fill)
     f.track:SetColorTexture(M.RGB("track"))
     f.track:SetPoint("TOPRIGHT", 0, 0); f.track:SetPoint("BOTTOMRIGHT", 0, 0); f.track:SetWidth(6)
     f.thumb = f.bar:CreateTexture(nil, "ARTWORK")
-    f.thumb:SetColorTexture(M.RGB("border"))
-    f.thumb:SetWidth(6)
+    -- the thumb: a slim bar (Modern) or the stock scroll knob (Classic), lit while it is hovered or dragged
+    local function Thumb(key)
+        if M.classic then
+            local k = key == "border" and 0.8 or 1
+            f.thumb:SetVertexColor(k, k, key == "gold" and 0.6 or k)
+        else
+            f.thumb:SetColorTexture(M.RGB(key))
+        end
+    end
+    if M.classic then
+        f.thumb:SetTexture("Interface\\Buttons\\UI-ScrollBar-Knob")
+        f.thumb:SetTexCoord(0.2, 0.8, 0.125, 0.875)
+        f.thumb:SetWidth(10)
+        f.track:SetWidth(8)
+    else
+        f.thumb:SetWidth(6)
+    end
+    Thumb("border")
     local function FromCursor(grab)
         local total = #f.data
         if total <= f.n then return end
@@ -394,14 +660,14 @@ function M.List(parent, w, h, rowH, create, fill)
         f.grab = grab
         FromCursor(grab)
         bar:SetScript("OnUpdate", function() FromCursor(f.grab) end)
-        f.thumb:SetColorTexture(M.RGB("gold"))
+        Thumb("gold")
     end)
     f.bar:SetScript("OnMouseUp", function(bar)
         bar:SetScript("OnUpdate", nil)
-        f.thumb:SetColorTexture(M.RGB("mute"))
+        Thumb("mute")
     end)
-    f.bar:SetScript("OnEnter", function() if not f.bar:GetScript("OnUpdate") then f.thumb:SetColorTexture(M.RGB("mute")) end end)
-    f.bar:SetScript("OnLeave", function() if not f.bar:GetScript("OnUpdate") then f.thumb:SetColorTexture(M.RGB("border")) end end)
+    f.bar:SetScript("OnEnter", function() if not f.bar:GetScript("OnUpdate") then Thumb("mute") end end)
+    f.bar:SetScript("OnLeave", function() if not f.bar:GetScript("OnUpdate") then Thumb("border") end end)
     function f:Update()
         local total = #self.data
         self.offset = math.max(0, math.min(self.offset, total - self.n))

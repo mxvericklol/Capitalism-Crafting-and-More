@@ -1,6 +1,7 @@
 -- Capitalism!: Modern GUI - Professions: every profession on one page (learned or not), and for each one the cheapest level-up route.
--- It uses the same planner as the Classic Professions tab (Leveling.lua) and the same route banner (Banner.lua); only the screens differ.
+-- It uses the planner in Leveling.lua and the same route banner (Banner.lua); only the screens differ.
 local ADDON, FG = ...
+local L = FG.L
 local M = FG.M
 local D = FG.Data
 
@@ -10,6 +11,7 @@ local ICONS = {
     engineering = "Interface\\Icons\\Trade_Engineering", ["first-aid"] = "Interface\\Icons\\Spell_Holy_SealOfSalvation",
     leatherworking = "Interface\\Icons\\Trade_LeatherWorking", mining = "Interface\\Icons\\Trade_Mining",
     tailoring = "Interface\\Icons\\Trade_Tailoring", herbalism = "Interface\\Icons\\Trade_Herbalism", skinning = "Interface\\Icons\\INV_Misc_Pelt_Wolf_01",
+    lockpicking = "Interface\\Icons\\Spell_Nature_MoonKey", fishing = "Interface\\Icons\\Trade_Fishing",
 }
 local STEP_COLOR = { orange = { 1, 0.54, 0.19 }, yellow = { 1, 0.88, 0.25 }, green = { 0.25, 0.85, 0.3 }, gray = { 0.5, 0.5, 0.5 } }
 local COLOR_TEXT = { orange = "|cffff8a30", yellow = "|cffffe040", green = "|cff40e040", gray = "|cff9a9a9a" }
@@ -190,11 +192,11 @@ local function BuildRoute(p)
         return t
     end
 
-    R.back = M.Button(p, "<  All professions", 130, 26)
+    R.back = M.Button(p, L["<  All professions"], 130, 26)
     R.back:SetPoint("TOPLEFT", 28, -20)
     R.back:SetScript("OnClick", function() P.ShowOverview() end)
 
-    R.follow = M.Button(p, "Start route", 140, 30, true)
+    R.follow = M.Button(p, L["Start route"], 140, 30, true)
     R.follow:SetPoint("TOPRIGHT", p, "TOPRIGHT", -50, -18)
     R.follow.tipText = "Shows a small banner at the top of the screen with what to do next: get a tool, learn the recipe (with a waypoint to the trainer), buy materials and craft."
     R.follow.tip = R.follow.tipText
@@ -207,7 +209,7 @@ local function BuildRoute(p)
 
     R.icon = M.IconBox(p, 46, nil, "gold")
     R.icon:SetPoint("TOPLEFT", 28, -58)
-    R.title = M.Text(p, 22, "text")
+    R.title = M.Text(p, 22, M.classic and "gold" or "text")
     R.title:SetPoint("TOPLEFT", R.icon, "TOPRIGHT", 14, -2)
     R.sub = M.Text(p, 12, "mute")
     R.sub:SetPoint("TOPLEFT", R.title, "BOTTOMLEFT", 0, -5)
@@ -244,9 +246,9 @@ local function BuildRoute(p)
         box.eb = eb
         return box
     end
-    R.full = M.Button(p, "Full path", 84, 26)
+    R.full = M.Button(p, L["Full path"], 84, 26)
     R.full:SetPoint("TOPRIGHT", p, "TOPRIGHT", -232, -64)
-    R.full.tip = "Show the whole route, skill 1 to 300, whatever skill you have now."
+    R.full.tip = L["Show the whole route, skill 1 to 300, whatever skill you have now."]
     R.full:SetScript("OnClick", function() local st = P.st; st.from, st.to, st.sel = 1, 300, nil; R.Update() end)
     R.toBox = NumBox(-50, "to")
     local toL = M.Text(p, 12, "mute", "RIGHT")
@@ -255,7 +257,7 @@ local function BuildRoute(p)
     R.fromBox = NumBox(-50 - 52 - 6 - 14 - 12, "from")
     local fromL = M.Text(p, 12, "mute", "RIGHT")
     fromL:SetPoint("RIGHT", R.fromBox, "LEFT", -6, 0)
-    fromL:SetText("Skill")
+    fromL:SetText(L["Skill"])
 
     -- options
     local function Opt(x, label, key, tip)
@@ -292,14 +294,14 @@ local function BuildRoute(p)
         ic:SetPoint("LEFT", 10, 0)
         t.label = M.Text(t, 10, "mute")
         t.label:SetPoint("TOPLEFT", ic, "TOPRIGHT", 10, 0)
-        t.label:SetText(d[1]:upper())
+        t.label:SetText(FG.Upper(d[1]))
         t.value = M.Text(t, 15, "text")
         t.value:SetPoint("BOTTOMLEFT", ic, "BOTTOMRIGHT", 10, 0)
         R.stats[i] = t
     end
 
     -- the route strip: one coloured piece per step, as wide as the skill points it covers
-    R.routeLabel = Label("YOUR ROUTE", 10, "mute", 28, -224)
+    R.routeLabel = Label(L["YOUR ROUTE"], 10, "mute", 28, -224)
     R.strip = M.Panel(p, "track", "border")
     R.strip:SetSize(W, 16)
     R.strip:SetPoint("TOPLEFT", p, "TOPLEFT", 28, -242)
@@ -308,7 +310,7 @@ local function BuildRoute(p)
     -- body: steps on the left, the selected step on the right
     R.list = M.List(p, 330, 296, 42, function(list, i)
         local r = CreateFrame("Button", nil, list, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        r:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+        M.Skin(r)
         r.icon = M.IconBox(r, 30, nil, "border")
         r.icon:SetPoint("LEFT", 6, 0)
         r.name = M.Text(r, 12, "text")
@@ -338,41 +340,41 @@ local function BuildRoute(p)
         if e.train then
             local tr = e.train
             r.icon:SetIcon("Interface\\Icons\\INV_Misc_Book_09")
-            r.name:SetText(tr.learn and ("Learn " .. tr.prof) or ("Train " .. tr.rankName .. " " .. tr.prof))
+            r.name:SetText(tr.learn and (L["Learn "] .. tr.prof) or (L["Train "] .. tr.rankName .. " " .. tr.prof))
             r.name:SetTextColor(0.78, 0.55, 1)
-            r.sub:SetText(tr.learn and ("Needs level %d"):format(tr.minLevel or 1)
-                or ("Before skill %d  -  from skill %d, level %d"):format(tr.at, tr.minSkill, tr.minLevel))
+            r.sub:SetText(tr.learn and (L["Needs level %d"]):format(tr.minLevel or 1)
+                or (L["Before skill %d  -  from skill %d, level %d"]):format(tr.at, tr.minSkill, tr.minLevel))
             r.count:SetText(Money(tr.cost or 0))
             r.dot:SetColorTexture(0.75, 0.45, 1)
         elseif e.tool then
             local t = e.tool
             r.icon:SetIcon(t.id and FG:ItemIcon(t.id) or "Interface\\Icons\\INV_Hammer_20")
-            r.name:SetText((t.crafted and "Make " or "Get ") .. ((t.id and FG:ItemName(t.id)) or t.name or "a tool"))
+            r.name:SetText((t.crafted and L["Make "] or L["Get "]) .. ((t.id and FG:ItemName(t.id)) or t.name or L["a tool"]))
             r.name:SetTextColor(M.RGB("blue"))
             r.sub:SetText("")
-            r.count:SetText(t.price and Money(t.price) or "|cff888888?|r")
+            r.count:SetText(t.price and Money(t.price) or L["|cff888888?|r"])
             r.dot:SetColorTexture(M.RGB("blue"))
         elseif e.learn then
             r.icon:SetIcon("Interface\\Icons\\INV_Scroll_03")
-            r.name:SetText("Learn " .. step.rec.name)
+            r.name:SetText(L["Learn "] .. step.rec.name)
             r.name:SetTextColor(M.RGB("gold"))
             local short, _, _, _, av = LearnInfo(step)
             r.sub:SetText(short)
             -- no price: "?" while the Auction House may still list it, "-" for a pattern it cannot sell
-            r.count:SetText((step.fee or 0) > 0 and Money(step.fee) or ((av and not av.auction) and "|cff888888-|r" or "|cff888888?|r"))
+            r.count:SetText((step.fee or 0) > 0 and Money(step.fee) or ((av and not av.auction) and L["|cff888888-|r"] or L["|cff888888?|r"]))
             r.dot:SetColorTexture(M.RGB("gold"))
         elseif step.gap then
             r.icon:SetIcon("Interface\\Icons\\INV_Misc_QuestionMark")
-            r.name:SetText("No priced recipe")
+            r.name:SetText(L["No priced recipe"])
             r.name:SetTextColor(M.RGB("mute"))
-            r.sub:SetText(("Skill %d to %d  -  scan the Auction House"):format(step.s0, step.s1))
+            r.sub:SetText((L["Skill %d to %d  -  scan the Auction House"]):format(step.s0, step.s1))
             r.count:SetText("")
             r.dot:SetColorTexture(M.RGB("dim"))
         else
             r.icon:SetIcon(StepIcon(step.rec))
             r.name:SetText(step.rec.name)
             r.name:SetTextColor(M.RGB("text"))
-            r.sub:SetText(("Skill %d to %d"):format(step.s0, step.s1))
+            r.sub:SetText((L["Skill %d to %d"]):format(step.s0, step.s1))
             r.count:SetText("x" .. step.crafts .. (step.partial and "*" or ""))
             local c = STEP_COLOR[step.color0] or STEP_COLOR.gray
             r.dot:SetColorTexture(c[1], c[2], c[3])
@@ -392,7 +394,7 @@ local function BuildRoute(p)
     d.range = M.Text(d, 11, "mute")
     d.range:SetPoint("TOPLEFT", d.title, "BOTTOMLEFT", 0, -5)
     d.range:SetWidth(d:GetWidth() - 14 - 44 - 12 - 14)
-    d.mode = M.Segments(p, { { "step", "This step" }, { "whole", "Whole route" } },
+    d.mode = M.Segments(p, { { "step", L["This step"] }, { "whole", L["Whole route"] } },
         function() return P.st and P.st.whole and "whole" or "step" end,
         function(k) P.st.whole = (k == "whole"); R.Update(true) end, 160)
     d.mode:SetPoint("TOPRIGHT", p, "TOPRIGHT", -28, -214)
@@ -447,12 +449,12 @@ local function BuildRoute(p)
             if not l then return end
             GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
             local v = FG:NearestVendor(l.id)
-            GameTooltip:AddLine("Nearest vendor", 1, 0.82, 0)
+            GameTooltip:AddLine(L["Nearest vendor"], 1, 0.82, 0)
             if v then
-                GameTooltip:AddLine(v.name .. (v.zone and ("  |cff9a9a9a" .. v.zone .. "|r") or ""), 1, 1, 1)
-                GameTooltip:AddLine("Click to set a waypoint and get directions.", 0.7, 0.7, 0.7, true)
+                GameTooltip:AddLine(v.name .. (v.zone and (L["  |cff9a9a9a"] .. v.zone .. "|r") or ""), 1, 1, 1)
+                GameTooltip:AddLine(L["Click to set a waypoint and get directions."], 0.7, 0.7, 0.7, true)
             else
-                GameTooltip:AddLine("No vendor with a known position for your faction.", 1, 0.5, 0.4, true)
+                GameTooltip:AddLine(L["No vendor with a known position for your faction."], 1, 0.5, 0.4, true)
             end
             GameTooltip:Show()
         end)
@@ -461,14 +463,14 @@ local function BuildRoute(p)
             local l = row.line
             local v = l and FG:NearestVendor(l.id)
             if v then
-                if not FG:ShowNPC(v.npcId, v.name) then FG:Print("No position known for " .. v.name .. ".") end
+                if not FG:ShowNPC(v.npcId, v.name) then FG:Print(L["No position known for "] .. v.name .. ".") end
             else
-                FG:Print("No vendor with a known position for that item.")
+                FG:Print(L["No vendor with a known position for that item."])
             end
         end)
-        row.btn = M.Button(row, "Buy", 44, 20)
+        row.btn = M.Button(row, L["Buy"], 44, 20)
         row.btn:SetPoint("RIGHT", 0, 0)
-        row.btn.tip = "Opens this item in the Auction House with the quantity set. Nothing is bought until you click Buy there."
+        row.btn.tip = L["Opens this item in the Auction House with the quantity set. Nothing is bought until you click Buy there."]
         row.btn:SetScript("OnClick", function() local l = row.line; if l and l.buy > 0 then FG:PurchaseItem(l.id, l.buy) end end)
         row:SetScript("OnMouseWheel", function(_, delta) P.matOffset = math.max(0, (P.matOffset or 0) - delta); R.UpdateDetail() end)
         row:SetScript("OnEnter", function(s)
@@ -477,7 +479,7 @@ local function BuildRoute(p)
             GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
             if not pcall(GameTooltip.SetHyperlink, GameTooltip, "item:" .. l.id) then GameTooltip:AddLine(FG:ItemName(l.id), 1, 1, 1) end
             GameTooltip:AddLine(" ")
-            GameTooltip:AddDoubleLine("Price each:", Money(l.price))
+            GameTooltip:AddDoubleLine(L["Price each:"], Money(l.price))
             GameTooltip:Show()
         end)
         row:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -489,16 +491,16 @@ local function BuildRoute(p)
     d.total:SetPoint("BOTTOMLEFT", 14, 62)
     d.after = M.Text(d, 12, "text")
     d.after:SetPoint("BOTTOMLEFT", 14, 42)
-    d.addStep = M.Button(d, "Queue this step", 130, 24)
+    d.addStep = M.Button(d, L["Queue this step"], 130, 24)
     d.addStep:SetPoint("BOTTOMLEFT", 14, 8)
     d.addStep:SetScript("OnClick", function()
         local plan, step = P.plan, P.plan and P.plan.steps[P.st.sel]
         if step and not step.gap then
             FG:LevelAddToQueue(plan, step)
-            FG:Print(("Queued %d x %s. The combined materials list is on the Craft Queue page."):format(step.crafts, step.rec.name))
+            FG:Print((L["Queued %d x %s. The combined materials list is on the Craft Queue page."]):format(step.crafts, step.rec.name))
         end
     end)
-    d.goTrainer = M.Button(d, "Go to trainer", 130, 24, true)
+    d.goTrainer = M.Button(d, L["Go to trainer"], 130, 24, true)
     d.goTrainer:SetPoint("BOTTOMLEFT", 14, 8)
     d.goTrainer:Hide()
     d.goTrainer:SetScript("OnClick", function()
@@ -509,18 +511,18 @@ local function BuildRoute(p)
         local pat = d.goTrainer.pattern
         if pat then
             if FG.ahOpen then FG:PurchaseItem(pat.item, 1)
-            else FG:Print(("Open the Auction House to buy %s."):format(pat.name or "the pattern")) end
+            else FG:Print((L["Open the Auction House to buy %s."]):format(pat.name or "the pattern")) end
             return
         end
         local t = d.goTrainer.trainer
         if t then FG:ShowNPC(t.id, t.name) end
     end)
-    d.addAll = M.Button(d, "Queue whole route", 140, 24)
+    d.addAll = M.Button(d, L["Queue whole route"], 140, 24)
     d.addAll:SetPoint("BOTTOMRIGHT", -14, 8)
     d.addAll:SetScript("OnClick", function()
         if P.plan then
             local n = FG:LevelAddToQueue(P.plan, nil)
-            FG:Print(("Queued %d steps. The combined materials list is on the Craft Queue page."):format(n))
+            FG:Print((L["Queued %d steps. The combined materials list is on the Craft Queue page."]):format(n))
         end
     end)
 
@@ -564,8 +566,8 @@ local function BuildRoute(p)
             seg:SetSize(math.max(1, w - 1), 14)
             x = x + w
             seg.index, seg.gap = i, step.gap
-            seg.label = step.gap and ("No priced recipe, skill %d to %d"):format(step.s0, step.s1)
-                or ("%s: skill %d to %d (x%d)"):format(step.rec.name, step.s0, step.s1, step.crafts)
+            seg.label = step.gap and (L["No priced recipe, skill %d to %d"]):format(step.s0, step.s1)
+                or (L["%s: skill %d to %d (x%d)"]):format(step.rec.name, step.s0, step.s1, step.crafts)
             local c = step.gap and STEP_COLOR.gray or (STEP_COLOR[step.color0] or STEP_COLOR.gray)
             seg.tex:SetColorTexture(c[1], c[2], c[3], (P.st.sel == i and not P.st.whole) and 1 or 0.6)
             seg:Show()
@@ -578,48 +580,48 @@ local function BuildRoute(p)
         local step = plan and plan.steps[st.sel]
         local D2 = R.detail
         if st.whole then
-            D2.title:SetText("Whole route")
+            D2.title:SetText(L["Whole route"])
             D2.icon:SetIcon("Interface\\Icons\\INV_Misc_Book_09")
-            D2.range:SetText(plan and ("Skill %d to %d"):format(plan.from, plan.to) or "")
-            D2.info:SetText(plan and ("Crafting time about " .. FG.FormatDuration(plan.seconds or 0)) or "")
-            D2.tools:SetText((plan and (plan.toolCost or 0) > 0) and ("Tools to buy: " .. Money(plan.toolCost)) or "")
+            D2.range:SetText(plan and (L["Skill %d to %d"]):format(plan.from, plan.to) or "")
+            D2.info:SetText(plan and (L["Crafting time about "] .. FG.FormatDuration(plan.seconds or 0)) or "")
+            D2.tools:SetText((plan and (plan.toolCost or 0) > 0) and (L["Tools to buy: "] .. Money(plan.toolCost)) or "")
         elseif st.selTrain then
             local tr = st.selTrain
-            D2.title:SetText(tr.learn and ("Learn " .. tr.prof) or ("Train " .. tr.rankName .. " " .. tr.prof))
+            D2.title:SetText(tr.learn and (L["Learn "] .. tr.prof) or (L["Train "] .. tr.rankName .. " " .. tr.prof))
             D2.icon:SetIcon("Interface\\Icons\\INV_Misc_Book_09")
             local lvl = FG.Plain(UnitLevel and UnitLevel("player"))
             local lvlText = ("level %d"):format(tr.minLevel or 1)
             if lvl and tr.minLevel and lvl < tr.minLevel then lvlText = "|cffff8040" .. lvlText .. " (you are " .. lvl .. ")|r" end
-            D2.range:SetText(tr.learn and "Do this first." or ("Your skill stops at %d until you train it."):format(tr.at))
-            D2.info:SetText(("Cost: %s   |cff8b93a0Needs %s%s|r"):format(Money(tr.cost or 0), tr.learn and "" or ("skill " .. tr.minSkill .. ", "), lvlText))
+            D2.range:SetText(tr.learn and L["Do this first."] or (L["Your skill stops at %d until you train it."]):format(tr.at))
+            D2.info:SetText((L["Cost: %s   |cff8b93a0Needs %s%s|r"]):format(Money(tr.cost or 0), tr.learn and "" or ("skill " .. tr.minSkill .. ", "), lvlText))
             local t = FG:NearestTrainer(tr.prof, tr.rank)
             P.trainNote = t and t.note or nil
             if t then
-                local away = t.seconds and ("  |cff8b93a0~" .. FG.FormatDuration(t.seconds) .. "|r") or ""
-                D2.tools:SetText(("Closest: %s%s%s"):format(t.name, t.zone and (", " .. t.zone) or "", away))
+                local away = t.seconds and ("  |cff8b93a0" .. FG.FormatDuration(t.seconds) .. "|r") or ""
+                D2.tools:SetText((L["Closest: %s%s%s"]):format(t.name, t.zone and (", " .. t.zone) or "", away))
             else
-                D2.tools:SetText("|cffff8040No trainer with a known position for your faction.|r")
+                D2.tools:SetText(L["|cffff8040No trainer with a known position for your faction.|r"])
             end
             D2.goTrainer.trainer, D2.goTrainer.train, D2.goTrainer.pattern, D2.goTrainer.quest = nil, tr, nil, nil
         elseif st.selTool and step and not step.gap then
             local t = st.selTool
-            D2.title:SetText((t.crafted and "Make " or "Get ") .. ((t.id and FG:ItemName(t.id)) or t.name or "a tool"))
+            D2.title:SetText((t.crafted and L["Make "] or L["Get "]) .. ((t.id and FG:ItemName(t.id)) or t.name or L["a tool"]))
             D2.icon:SetIcon(t.id and FG:ItemIcon(t.id) or "Interface\\Icons\\INV_Hammer_20")
-            D2.range:SetText(("Needed from skill %d (%s)"):format(step.s0, step.rec.name))
-            D2.info:SetText("Cost: " .. (t.price and Money(t.price) or "|cff888888no price|r"))
-            D2.tools:SetText(t.crafted and ((t.how or "Make it yourself") .. ". The price is its materials and the recipe.")
-                or "Buy it on the Auction House or from a vendor.")
+            D2.range:SetText((L["Needed from skill %d (%s)"]):format(step.s0, step.rec.name))
+            D2.info:SetText(L["Cost: "] .. (t.price and Money(t.price) or L["|cff888888no price|r"]))
+            D2.tools:SetText(t.crafted and ((t.how or L["Make it yourself"]) .. L[". The price is its materials and the recipe."])
+                or L["Buy it on the Auction House or from a vendor."])
             D2.goTrainer.trainer, D2.goTrainer.train, D2.goTrainer.pattern, D2.goTrainer.quest = nil, nil, nil, nil
         elseif st.selLearn and step and not step.gap then
             local rec = step.rec
-            D2.title:SetText("Learn " .. rec.name)
+            D2.title:SetText(L["Learn "] .. rec.name)
             D2.icon:SetIcon("Interface\\Icons\\INV_Scroll_03")
-            D2.range:SetText(("Needed from skill %d"):format(step.s0))
+            D2.range:SetText((L["Needed from skill %d"]):format(step.s0))
             local text, trainer, pat, long, av, quest = LearnInfo(step)
             D2.goTrainer.quest = quest
-            D2.info:SetText((step.fee or 0) > 0 and ("Cost: " .. (step.feeEst and "~" or "") .. Money(step.fee) .. (step.feeEst and "  |cff8b93a0(estimate)|r" or ""))
-                or (av and not av.auction and "Cost: |cff888888none (not sold on the Auction House)|r")
-                or "Cost: |cff888888no Auction House price yet|r")
+            D2.info:SetText((step.fee or 0) > 0 and (L["Cost: "] .. Money(step.fee) .. (step.feeEst and L["  |cff8b93a0(estimate)|r"] or ""))
+                or (av and not av.auction and L["Cost: |cff888888none (not sold on the Auction House)|r"])
+                or L["Cost: |cff888888no Auction House price yet|r"])
             D2.tools:SetText(text)
             P.learnText = long
             -- the Buy pattern button only for a pattern the Auction House can sell
@@ -628,21 +630,21 @@ local function BuildRoute(p)
             local rec = step.rec
             D2.title:SetText(rec.name)
             D2.icon:SetIcon(StepIcon(rec))
-            D2.range:SetText(("%sOrange to %d|r   %sYellow to %d|r   %sGreen to %d|r"):format(
+            D2.range:SetText((L["%sOrange to %d|r   %sYellow to %d|r   %sGreen to %d|r"]):format(
                 COLOR_TEXT.orange, rec.Y - 1, COLOR_TEXT.yellow, rec.G - 1, COLOR_TEXT.green, rec.Z - 1))
-            local learn = (step.fee and step.fee > 0) and ("   |cffffd100Learn: " .. (step.feeEst and "~" or "") .. Money(step.fee) .. "|r") or ""
-            D2.info:SetText(("Skill %d to %d:  |cffffffff%d crafts|r   about %s%s"):format(step.s0, step.s1, step.crafts, FG.FormatDuration(step.seconds or 0), learn))
+            local learn = (step.fee and step.fee > 0) and ("   |cffffd100Learn: " .. Money(step.fee) .. "|r") or ""
+            D2.info:SetText((L["Skill %d to %d:  |cffffffff%d crafts|r   about %s%s"]):format(step.s0, step.s1, step.crafts, FG.FormatDuration(step.seconds or 0), learn))
             local need = {}
             for _, t in ipairs(rec.toolList or {}) do need[#need + 1] = (t.id and FG:ItemName(t.id)) or t.name or "?" end
             if #need == 0 then D2.tools:SetText("")
             else
                 local miss = (step.tools and #step.tools > 0) and (" |cffff8040(to buy: " .. Money(step.toolCost or 0) .. ")|r") or " |cff40e040(you have it)|r"
-                D2.tools:SetText("Needs: " .. table.concat(need, ", ") .. miss)
+                D2.tools:SetText(L["Needs: "] .. table.concat(need, ", ") .. miss)
             end
         else
-            D2.title:SetText("Nothing selected")
+            D2.title:SetText(L["Nothing selected"])
             D2.icon:SetIcon("Interface\\Icons\\INV_Misc_QuestionMark")
-            D2.range:SetText("Pick a step on the left.")
+            D2.range:SetText(L["Pick a step on the left."])
             D2.info:SetText(""); D2.tools:SetText("")
         end
         D2.mode:Refresh()
@@ -680,21 +682,21 @@ local function BuildRoute(p)
                 row.name:SetText(FG:ColoredItemName(l.id))
                 row.need:SetText(tostring(l.need))
                 row.have:SetText((l.have >= l.need and "|cff55dd77" or "|cffffffff") .. l.have .. "|r")
-                row.cost:SetText(l.total and Money(l.total) or "|cff888888?|r")
+                row.cost:SetText(l.total and Money(l.total) or L["|cff888888?|r"])
                 -- a vendor item can still be bought on the Auction House (a trip to the vendor is a bother when it is about as cheap there)
                 local ahOk = l.ah ~= nil
-                row.vtag:SetText(l.tag == "vendor" and "(vendor)" or "")
+                row.vtag:SetText(l.tag == "vendor" and L["(vendor)"] or "")
                 row.vtag:ClearAllPoints()                                   -- right after the item name
                 row.vtag:SetPoint("LEFT", row, "LEFT", 24 + math.min(row.name:GetStringWidth(), 112) + 5, 0)
                 row.compass:ClearAllPoints()
                 row.compass:SetPoint("LEFT", row.vtag, "RIGHT", 4, 0)
                 row.compass:SetShown(l.tag == "vendor")
-                row.btn:SetLabel(l.crafted and "Make" or ((l.tag == "vendor" and not ahOk) and "Vendor" or "Buy"))
+                row.btn:SetLabel(l.crafted and L["Make"] or ((l.tag == "vendor" and not ahOk) and L["Vendor"] or L["Buy"]))
                 row.btn:SetEnabled(l.buy > 0 and not l.crafted and (l.tag ~= "vendor" or ahOk))
                 if l.vendor then
-                    row.btn.tip = ("Vendor: %s each%s"):format(Money(l.vendor), ahOk and ("  |  Auction House: " .. Money(l.ah) .. " each. Buy opens it there.") or ". Only a vendor sells it.")
+                    row.btn.tip = (L["Vendor: %s each%s"]):format(Money(l.vendor), ahOk and ("  |  Auction House: " .. Money(l.ah) .. " each. Buy opens it there.") or ". Only a vendor sells it.")
                 else
-                    row.btn.tip = "Opens this item in the Auction House with the quantity set. Nothing is bought until you click Buy there."
+                    row.btn.tip = L["Opens this item in the Auction House with the quantity set. Nothing is bought until you click Buy there."]
                 end
                 row:Show()
             else
@@ -709,15 +711,15 @@ local function BuildRoute(p)
         if learnText then D2.trainText:SetText(learnText) end
         if trainMode then
             D2.trainText:SetText((P.trainNote and ("|cffffd100" .. P.trainNote .. "|r\n\n") or "")
-                .. "|cff8b93a0Navigate sets a waypoint and the arrow to the closest trainer of this rank for your faction, with directions for boats and flights.|r")
+                .. L["|cff8b93a0Navigate sets a waypoint and the arrow to the closest trainer of this rank for your faction, with directions for boats and flights.|r"])
         end
-        D2.more:SetText(trainMode and "" or toolMats and "Vendor items are bought from a vendor, the rest on the Auction House." or learnMode and "Nothing to buy for this row: its cost is in the route total." or (#lines > MAT_ROWS and "scroll for more materials" or ""))
+        D2.more:SetText(trainMode and "" or toolMats and L["Vendor items are bought from a vendor, the rest on the Auction House."] or learnMode and L["Nothing to buy for this row: its cost is in the route total."] or (#lines > MAT_ROWS and L["scroll for more materials"] or ""))
         if toolMats then
             local fee = st.selTool.makeRec and st.selTool.makeRec.fee or 0
             local known = FG.IsRecRecipeKnown and st.selTool.makeRec and FG.IsRecRecipeKnown(st.selTool.makeRec)
-            D2.total:SetText("To buy: " .. Money(buyTotal) .. ((fee > 0 and not known) and ("   + recipe " .. Money(fee)) or ""))
+            D2.total:SetText(L["To buy: "] .. Money(buyTotal) .. ((fee > 0 and not known) and (L["   + recipe "] .. Money(fee)) or ""))
         else
-            D2.total:SetText(trainMode and ("Training: " .. Money(st.selTrain.cost or 0)) or learnMode and (st.selTool and ("Tool: " .. Money(st.selTool.price)) or ("Recipe: " .. Money(step.fee))) or ("To buy: " .. Money(buyTotal)))
+            D2.total:SetText(trainMode and (L["Training: "] .. Money(st.selTrain.cost or 0)) or learnMode and (st.selTool and (L["Tool: "] .. Money(st.selTool.price)) or (L["Recipe: "] .. Money(step.fee))) or (L["To buy: "] .. Money(buyTotal)))
         end
         local vV, aV, fee
         if st.whole then vV, aV, fee = plan and plan.vendorValue or 0, plan and plan.ahValue or 0, plan and plan.fees or 0
@@ -725,7 +727,7 @@ local function BuildRoute(p)
         if learnMode then
             D2.after:SetText("")
         elseif vV then
-            D2.after:SetText(("After selling:  to a vendor %s    on the AH %s"):format(Signed(matTotal + fee, vV), Signed(matTotal + fee, aV)))
+            D2.after:SetText((L["After selling:  to a vendor %s    on the AH %s"]):format(Signed(matTotal + fee, vV), Signed(matTotal + fee, aV)))
         else
             D2.after:SetText("")
         end
@@ -751,15 +753,15 @@ local function BuildRoute(p)
         R.title:SetText(name)
         local mine = FG:LevelProfessionRank(st.key)
         local work = plan and ("   %d crafts, about %s"):format(plan.crafts, FG.FormatDuration(plan.seconds or 0)) or ""
-        R.sub:SetText((mine and ("You are at skill " .. mine .. ".") or "Not learned: the route from scratch.") .. work)
+        R.sub:SetText((mine and (L["You are at skill "] .. mine .. ".") or L["Not learned: the route from scratch."]) .. work)
         if not R.fromBox.eb:HasFocus() then R.fromBox.eb:SetText(tostring(st.from)) end
         if not R.toBox.eb:HasFocus() then R.toBox.eb:SetText(tostring(st.to)) end
         R.fromBox:SetBackdropBorderColor(M.RGB("border")); R.toBox:SetBackdropBorderColor(M.RGB("border"))
-        R.follow:SetLabel(FG:RouteActive(st.key) and "Stop route" or "Start route")
+        R.follow:SetLabel(FG:RouteActive(st.key) and L["Stop route"] or L["Start route"])
         -- a profession you have not learned has no route to follow (the banner would only say so)
         local active = FG:RouteActive(st.key)
         R.follow:SetEnabled(mine ~= nil or active)
-        R.follow.tip = (mine == nil and not active) and "Learn this profession first, then you can follow its route." or R.follow.tipText
+        R.follow.tip = (mine == nil and not active) and L["Learn this profession first, then you can follow its route."] or R.follow.tipText
         for _, sw in ipairs(R.sw) do sw:Refresh() end
         if plan then
             local extras = (plan.fees or 0) + (plan.toolCost or 0)
@@ -767,7 +769,7 @@ local function BuildRoute(p)
             R.stats[2].value:SetText(Money(extras))
             R.stats[3].value:SetText(Money(plan.total))
             local back = Cfg().ah and plan.ahValue or plan.vendorValue
-            R.stats[4].label:SetText(Cfg().ah and "AFTER AH SALE" or "AFTER VENDOR SALE")
+            R.stats[4].label:SetText(Cfg().ah and L["AFTER AH SALE"] or L["AFTER VENDOR SALE"])
             R.stats[4].value:SetText(Signed(plan.total, back or 0))
         end
     end
@@ -791,14 +793,14 @@ local function BuildRoute(p)
         R.emptyHint:SetShown(none)
         if none then
             if st.from >= 300 then
-                R.empty:SetText("You are already at skill 300. Congratulations!")
-                R.emptyHint:SetText("Set the first number lower to see the route from the start.")
+                R.empty:SetText(L["You are already at skill 300. Congratulations!"])
+                R.emptyHint:SetText(L["Set the first number lower to see the route from the start."])
             elseif plan then
-                R.empty:SetText("No recipes found for this range.")
-                R.emptyHint:SetText("Try turning on Vendor recipes or Drop recipes.")
+                R.empty:SetText(L["No recipes found for this range."])
+                R.emptyHint:SetText(L["Try turning on Vendor recipes or Drop recipes."])
             else
-                R.empty:SetText("The route could not be calculated.")
-                R.emptyHint:SetText("Open the Classic window for this profession.")
+                R.empty:SetText(L["The route could not be calculated."])
+                R.emptyHint:SetText(L["Run a Full Scan, then try again."])
             end
         end
     end
@@ -814,13 +816,13 @@ local function BuildGather(p)
     local W = 766
     local kindName = function() return FG.GatherKinds[P.st.key].name end
 
-    G.back = M.Button(p, "<  All professions", 130, 26)
+    G.back = M.Button(p, L["<  All professions"], 130, 26)
     G.back:SetPoint("TOPLEFT", 28, -20)
     G.back:SetScript("OnClick", function() P.ShowOverview() end)
 
-    G.follow = M.Button(p, "Start route", 140, 30, true)
+    G.follow = M.Button(p, L["Start route"], 140, 30, true)
     G.follow:SetPoint("TOPRIGHT", p, "TOPRIGHT", -50, -18)
-    G.follow.tip = "Shows a small banner at the top of the screen with what to do next: learn the profession, get the tool, which zone to gather in, and when to see the trainer."
+    G.follow.tip = L["Shows a small banner at the top of the screen with what to do next: learn the profession, get the tool, which zone to gather in, and when to see the trainer."]
     G.follow:SetScript("OnClick", function()
         local st = P.st
         if FG:RouteActive(st.key) then FG:RouteStop() else FG:RouteStart(st.key, st.to or 300, {}) end
@@ -829,7 +831,7 @@ local function BuildGather(p)
 
     G.icon = M.IconBox(p, 46, nil, "gold")
     G.icon:SetPoint("TOPLEFT", 28, -58)
-    G.title = M.Text(p, 22, "text")
+    G.title = M.Text(p, 22, M.classic and "gold" or "text")
     G.title:SetPoint("TOPLEFT", G.icon, "TOPRIGHT", 14, -2)
     G.sub = M.Text(p, 12, "mute")
     G.sub:SetPoint("TOPLEFT", G.title, "BOTTOMLEFT", 0, -5)
@@ -865,9 +867,9 @@ local function BuildGather(p)
         box.eb = eb
         return box
     end
-    G.full = M.Button(p, "Full path", 84, 26)
+    G.full = M.Button(p, L["Full path"], 84, 26)
     G.full:SetPoint("TOPRIGHT", p, "TOPRIGHT", -232, -64)
-    G.full.tip = "Show the whole route, skill 1 to 300, from learning the profession to the last trainer, whatever you have now."
+    G.full.tip = L["Show the whole route, skill 1 to 300, from learning the profession to the last trainer, whatever you have now."]
     G.full:SetScript("OnClick", function() local st = P.st; st.from, st.to, st.sel = 1, 300, nil; G.Update() end)
     G.toBox = NumBox(-50, "to")
     local toL = M.Text(p, 12, "mute", "RIGHT")
@@ -876,11 +878,12 @@ local function BuildGather(p)
     G.fromBox = NumBox(-50 - 52 - 6 - 14 - 12, "from")
     local fromL = M.Text(p, 12, "mute", "RIGHT")
     fromL:SetPoint("RIGHT", G.fromBox, "LEFT", -6, 0)
-    fromL:SetText("Skill")
+    fromL:SetText(L["Skill"])
 
     local hint = M.Text(p, 11, "dim")
     hint:SetPoint("TOPLEFT", 28, -118)
-    hint:SetText("Gathering levels this profession: no crafting. Counts are estimates from how often each one is found.")
+    hint:SetText(L["Gathering levels this profession: no crafting. Counts are estimates from how often each one is found."])
+    G.hint = hint
 
     G.stats = {}
     local defs = { { "Gathers", "INV_Pick_02" }, { "Worth", "INV_Misc_Coin_01" }, { "Trainer fees", "INV_Scroll_03" }, { "Skill points", "INV_Misc_Book_09" } }
@@ -893,7 +896,7 @@ local function BuildGather(p)
         ic:SetPoint("LEFT", 10, 0)
         t.label = M.Text(t, 10, "mute")
         t.label:SetPoint("TOPLEFT", ic, "TOPRIGHT", 10, 0)
-        t.label:SetText(d[1]:upper())
+        t.label:SetText(FG.Upper(d[1]))
         t.value = M.Text(t, 15, "text")
         t.value:SetPoint("BOTTOMLEFT", ic, "BOTTOMRIGHT", 10, 0)
         G.stats[i] = t
@@ -901,7 +904,7 @@ local function BuildGather(p)
 
     G.routeLabel = M.Text(p, 10, "mute")
     G.routeLabel:SetPoint("TOPLEFT", 28, -224)
-    G.routeLabel:SetText("YOUR ROUTE")
+    G.routeLabel:SetText(L["YOUR ROUTE"])
     G.strip = M.Panel(p, "track", "border")
     G.strip:SetSize(W, 16)
     G.strip:SetPoint("TOPLEFT", p, "TOPLEFT", 28, -242)
@@ -909,7 +912,7 @@ local function BuildGather(p)
 
     G.list = M.List(p, 330, 296, 42, function(list, i)
         local r = CreateFrame("Button", nil, list, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        r:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+        M.Skin(r)
         r.icon = M.IconBox(r, 30, nil, "border")
         r.icon:SetPoint("LEFT", 6, 0)
         r.name = M.Text(r, 12, "text")
@@ -931,27 +934,34 @@ local function BuildGather(p)
         local sel = (P.st.sel == index)
         r:SetBackdropColor(M.RGB(sel and "panel2" or "panel"))
         r:SetBackdropBorderColor(M.RGB(sel and "gold" or "border"))
-        if step.train then
-            r.icon:SetIcon("Interface\\Icons\\INV_Scroll_03")
-            r.name:SetText(step.learn and ("Learn " .. kindName()) or ("Train " .. step.rankName))
+        if step.train and step.lock then
+            r.icon:SetIcon(ICONS.lockpicking)
+            r.name:SetText(L["Learn Pick Lock"])
             r.name:SetTextColor(M.RGB("gold"))
-            r.sub:SetText(step.learn and ("Needs level %d"):format(step.minLevel or 1)
-                or ("At skill %d  -  from skill %d, level %d"):format(step.at, step.minSkill or step.at, step.minLevel or 1))
+            r.sub:SetText((L["Rogue trainer, level %d"]):format(step.minLevel or 16))
+            r.count:SetText("")
+            r.dot:SetColorTexture(M.RGB("gold"))
+        elseif step.train then
+            r.icon:SetIcon("Interface\\Icons\\INV_Scroll_03")
+            r.name:SetText(step.learn and (L["Learn "] .. kindName()) or (L["Train "] .. step.rankName))
+            r.name:SetTextColor(M.RGB("gold"))
+            r.sub:SetText(step.learn and (L["Needs level %d"]):format(step.minLevel or 1)
+                or (L["At skill %d  -  from skill %d, level %d"]):format(step.at, step.minSkill or step.at, step.minLevel or 1))
             r.count:SetText(Money(step.cost))
             r.dot:SetColorTexture(M.RGB("gold"))
         elseif step.gap then
             r.icon:SetIcon("Interface\\Icons\\INV_Misc_QuestionMark")
-            r.name:SetText("Nothing to gather")
+            r.name:SetText(L["Nothing to gather"])
             r.name:SetTextColor(M.RGB("mute"))
-            r.sub:SetText(("Skill %d to %d"):format(step.s0, step.s1))
+            r.sub:SetText((L["Skill %d to %d"]):format(step.s0, step.s1))
             r.count:SetText("")
             r.dot:SetColorTexture(M.RGB("dim"))
         else
-            r.icon:SetIcon(FG:ItemIcon(step.node.item))
+            r.icon:SetIcon(step.node.iconPath or FG:ItemIcon(step.node.item))
             r.name:SetText(step.node.name)
             r.name:SetTextColor(M.RGB("text"))
-            r.sub:SetText(("Skill %d to %d"):format(step.s0, step.s1))
-            r.count:SetText("~" .. step.count)
+            r.sub:SetText((L["Skill %d to %d"]):format(step.s0, step.s1) .. (step.needLevel and (L["  -  level "] .. step.needLevel) or ""))
+            r.count:SetText(tostring(step.count))
             local c = STEP_COLOR[step.color0] or STEP_COLOR.gray
             r.dot:SetColorTexture(c[1], c[2], c[3])
         end
@@ -982,7 +992,7 @@ local function BuildGather(p)
         row:SetPoint("TOPLEFT", d, "TOPLEFT", 14, -126 - (i - 1) * 26)
         row.name = M.Text(row, 13, "text")
         row.name:SetPoint("LEFT", 0, 0)
-        row.btn = M.Button(row, "Show on map", 100, 22)
+        row.btn = M.Button(row, L["Show on map"], 100, 22)
         row.btn:SetPoint("RIGHT", 0, 0)
         row.name:SetWidth(row:GetWidth() - 108)              -- (never under the button)
         d.rows[i] = row
@@ -992,7 +1002,7 @@ local function BuildGather(p)
     d.note:SetWidth(d:GetWidth() - 28)
     d.note:SetWordWrap(true)
     -- a trainer step: "Navigate to closest trainer", at the bottom right (the note beside it gets narrower)
-    d.nav = M.Button(d, "Navigate to closest trainer", 200, 24, true)
+    d.nav = M.Button(d, L["Navigate to closest trainer"], 200, 24, true)
     d.nav:SetPoint("BOTTOMRIGHT", -14, 8)
     d.nav:Hide()
 
@@ -1023,8 +1033,8 @@ local function BuildGather(p)
                 seg:SetSize(math.max(1, w - 1), 14)
                 x = x + w
                 seg.index, seg.gap = i, step.gap
-                seg.label = step.gap and ("Nothing to gather, skill %d to %d"):format(step.s0, step.s1)
-                    or ("%s: skill %d to %d (about %d)"):format(step.node.name, step.s0, step.s1, step.count)
+                seg.label = step.gap and (L["Nothing to gather, skill %d to %d"]):format(step.s0, step.s1)
+                    or (L["%s: skill %d to %d (about %d)"]):format(step.node.name, step.s0, step.s1, step.count)
                 local c = step.gap and STEP_COLOR.gray or (STEP_COLOR[step.color0] or STEP_COLOR.gray)
                 seg.tex:SetColorTexture(c[1], c[2], c[3], (P.st.sel == i) and 1 or 0.6)
                 seg:Show()
@@ -1038,7 +1048,7 @@ local function BuildGather(p)
             local it = items[i]
             if it then
                 row.name:SetText(it.text)
-                row.btn:SetLabel(it.label or "Show on map")
+                row.btn:SetLabel(it.label or L["Show on map"])
                 row.btn:SetWidth(it.width or 100)
                 row.btn:SetScript("OnClick", it.go)
                 row.btn:SetShown(it.label ~= false)
@@ -1054,41 +1064,105 @@ local function BuildGather(p)
         local plan, st = P.gplan, P.st
         local step = plan and plan.steps[st.sel]
         local D2 = G.detail
-        if step and step.train then
-            D2.title:SetText(step.learn and ("Learn " .. kindName()) or ("Train " .. step.rankName .. " " .. kindName()))
+        if step and step.train and step.lock then
+            D2.title:SetText(L["Learn Pick Lock"])
+            D2.icon:SetIcon(ICONS.lockpicking)
+            D2.range:SetText(L["Do this first."])
+            D2.info:SetText((L["From any Rogue trainer, at level %d."]):format(step.minLevel or 16))
+            D2.info2:SetText(L["Pick Lock needs Thieves' Tools: from a poison vendor or the Auction House."])
+            D2.whereHead:SetText(L["THE LEVEL 16 ROGUE QUEST (FREE SKILL-UPS AND THIEVES' TOOLS)"])
+            Rows({
+                { text = L["|cffffd100Alliance:|r Redridge Rendezvous, then Alther's Mill"], label = false },
+                { text = L["|cffffd100Horde:|r Wrenix of Ratchet, then Plundering the Plunderers"], label = false },
+                { text = L["|cff8b93a0The level 20 poison quest needs a lockpicking of about 70-80.|r"], label = false },
+            })
+            D2.nav:Hide(); D2.note:SetWidth(D2:GetWidth() - 28)
+            D2.note:SetText(FG:IsRogue() and "" or L["Only Rogues can learn Pick Lock."])
+        elseif step and step.fish then
+            local n, pl = step.node, step.place
+            D2.title:SetText(n.where)
+            D2.icon:SetIcon(ICONS.fishing)
+            local bonus, lure = FG.FishLure(step.s0)
+            D2.range:SetText((L["No getaways from skill %d"]):format(step.noGetaways)
+                .. ((lure and step.s0 < step.noGetaways) and ("  " .. (L["(%s: +%d)"]):format(FG:ItemName(lure), bonus)) or ""))
+            D2.info:SetText((L["Skill %d to %d:  |cffffffff%d catches|r  (about %s)"]):format(step.s0, step.s1, step.count,
+                FG.FormatDuration(step.minutes * 60)))
+            D2.info2:SetText(step.value > 0 and (L["What you catch is worth about %s"]):format(Money(step.value))
+                or L["|cff888888No price data for these fish yet|r"])
+            D2.whereHead:SetText(L["WHERE"])
+            local z = n.zone
+            local spot = pl.info.spot
+            local items = {}
+            if spot then
+                items[1] = { text = FG:ZoneName(z) .. (L["  |cff8b93a0(%.0f, %.0f)|r"]):format(spot[1], spot[2]), label = L["Navigate"], width = 90,
+                    go = function()
+                        local map = FG:MapIDForZone(z)
+                        if not map then return end
+                        FG:SetWaypoint(map, spot[1], spot[2], spot[3])
+                        if FG.NavSet then FG:NavSet({ map = map, x = spot[1], y = spot[2], name = spot[3], zone = FG:ZoneName(z) }) end
+                    end }
+            else
+                items[1] = { text = FG:ZoneName(z) .. L["  |cff8b93a0any water in the zone|r"], go = function() FG:ShowZonesOnMap({ z }, n.where) end }
+            end
+            items[#items + 1] = { text = (L["|cff8b93a0Level %d and up; a catch every 13 s or so|r"]):format(step.needLevel), label = false }
+            Rows(items)
+            D2.nav:Hide(); D2.note:SetWidth(D2:GetWidth() - 28)
+            D2.note:SetText(L["Up to skill 75 every catch gives a point; then it takes more (about 10 a point at 300). A lure only stops getaways."])
+        elseif step and step.node and step.lock then
+            D2.nav:Hide(); D2.note:SetWidth(D2:GetWidth() - 28)
+            local n = step.node
+            D2.title:SetText(n.name)
+            D2.icon:SetIcon(n.iconPath)
+            D2.range:SetText((L["%sA point every pick to %d|r   %sFewer to %d|r   %sNone from %d|r"]):format(
+                COLOR_TEXT.orange, n.full, COLOR_TEXT.green, n.gray - 1, COLOR_TEXT.gray, n.gray))
+            D2.info:SetText((L["Skill %d to %d:  |cffffffff%d picks|r"]):format(step.s0, step.s1, step.count))
+            local lvl = UnitLevel and UnitLevel("player") or 0
+            D2.info2:SetText((L["Needs level %d  (the skill can be at most 5 x your level)"]):format(step.needLevel)
+                .. ((lvl > 0 and lvl < step.needLevel) and (L["  |cffff8a30you are %d|r"]):format(lvl) or ""))
+            D2.whereHead:SetText(n.where:upper())
+            local items = {}
+            for _, z in ipairs(step.zones or n.zones) do
+                local sp = FG.Data.nodeSpawns and FG.Data.nodeSpawns[n.name] and FG.Data.nodeSpawns[n.name][z]
+                items[#items + 1] = { text = FG:ZoneName(z) .. (sp and (L["  |cff8b93a0"] .. sp[1] .. L[" boxes|r"]) or ""),
+                    go = function() FG:ShowAreaOnMap(z, sp, n.name) end }
+            end
+            Rows(items)
+            D2.note:SetText(n.note or "")
+        elseif step and step.train then
+            D2.title:SetText(step.learn and (L["Learn "] .. kindName()) or (L["Train "] .. step.rankName .. " " .. kindName()))
             D2.icon:SetIcon("Interface\\Icons\\INV_Scroll_03")
-            D2.range:SetText(step.learn and "Do this first." or ("Gathering stops at skill %d until you train."):format(step.at))
-            D2.info:SetText("Cost: " .. Money(step.cost))
-            D2.info2:SetText(("You can train it from skill %d, at character level %d."):format(step.minSkill, step.minLevel))
+            D2.range:SetText(step.learn and L["Do this first."] or (L["Gathering stops at skill %d until you train."]):format(step.at))
+            D2.info:SetText(L["Cost: "] .. Money(step.cost))
+            D2.info2:SetText((L["You can train it from skill %d, at character level %d."]):format(step.minSkill, step.minLevel))
             D2.whereHead:SetText("TRAINER")
             local items = {}
             -- the closest trainer of this rank for your faction, from where you are now (your start zone when the game cannot say)
             local t = FG:NearestTrainer(kindName(), step.rank)
             if t then
-                items[1] = { text = t.name .. (t.zone and ("  |cff8b93a0" .. t.zone .. "|r") or ""), label = false }
-                if t.seconds then items[2] = { text = "|cff8b93a0About " .. FG.FormatDuration(t.seconds) .. " away|r", label = false } end
+                items[1] = { text = t.name .. (t.zone and (L["  |cff8b93a0"] .. t.zone .. "|r") or ""), label = false }
+                if t.seconds then items[2] = { text = L["|cff8b93a0About "] .. FG.FormatDuration(t.seconds) .. L[" away|r"], label = false } end
                 if t.note then items[#items + 1] = { text = "|cffffd100" .. t.note .. "|r", label = false } end
             else
-                items[1] = { text = "|cff888888No trainer with a known position for your faction|r", label = false }
+                items[1] = { text = L["|cff888888No trainer with a known position for your faction|r"], label = false }
             end
             Rows(items)
             D2.nav:SetScript("OnClick", function() FG:NavToTrainer(kindName(), step.rank) end)
             D2.nav:SetShown(t ~= nil)
             D2.note:SetWidth(D2:GetWidth() - 28 - 200 - 12)
-            D2.note:SetText("Sets a waypoint and the arrow to the closest trainer of this rank for your faction.")
+            D2.note:SetText(L["Sets a waypoint and the arrow to the closest trainer of this rank for your faction."])
         elseif step and step.node then
             D2.nav:Hide(); D2.note:SetWidth(D2:GetWidth() - 28)
             local n = step.node
             D2.title:SetText(n.name)
             D2.icon:SetIcon(FG:ItemIcon(n.item))
-            D2.range:SetText(("%sOrange to %d|r   %sYellow to %d|r   %sGreen to %d|r"):format(
+            D2.range:SetText((L["%sOrange to %d|r   %sYellow to %d|r   %sGreen to %d|r"]):format(
                 COLOR_TEXT.orange, n.req + 24, COLOR_TEXT.yellow, n.req + 49, COLOR_TEXT.green, n.req + 99))
             local noun = FG.GatherKinds[st.key].noun
-            D2.info:SetText(("Skill %d to %d:  |cffffffff~%d %ss|r"):format(step.s0, step.s1, step.count, noun))
+            D2.info:SetText((L["Skill %d to %d:  |cffffffff%d %ss|r"]):format(step.s0, step.s1, step.count, noun))
             local ore = FG:ItemName(n.item)
-            D2.info2:SetText(("You get about %d x %s%s"):format(math.floor(step.ore + 0.5), ore,
+            D2.info2:SetText((L["You get about %d x %s%s"]):format(math.floor(step.ore + 0.5), ore,
                 step.value and ("  (worth " .. Money(step.value) .. ")") or ""))
-            D2.whereHead:SetText(n.generic and "NO DATA FOR THESE LEVELS YET: ANY BEAST OF THE LEVEL, NEAR YOU" or n.levels and ("WHERE TO FIND THEM (level " .. n.levels .. ", most found first)") or "WHERE TO FIND IT (most found first)")
+            D2.whereHead:SetText(n.generic and L["NO DATA FOR THESE LEVELS YET: ANY BEAST OF THE LEVEL, NEAR YOU"] or n.levels and (L["WHERE TO FIND THEM (level "] .. n.levels .. L[", most found first)"]) or L["WHERE TO FIND IT (most found first)"])
             local items = {}
             for i, z in ipairs(step.zones or n.zones) do
                 local sp = FG.Data.nodeSpawns and FG.Data.nodeSpawns[n.name] and FG.Data.nodeSpawns[n.name][z]
@@ -1097,15 +1171,15 @@ local function BuildGather(p)
                 local exact = FG.Data.farmNodes and FG.Data.farmNodes[n.name] and FG.Data.farmNodes[n.name][z]
                 exact = exact or (FG.Data.farmMobs and FG.Data.farmMobs[n.name] and FG.Data.farmMobs[n.name][z])
                 if exact and #exact >= 6 then spots = #exact end
-                items[#items + 1] = { text = FG:ZoneName(z) .. (spots and ("  |cff8b93a0" .. spots .. " spawn points|r") or ""),
+                items[#items + 1] = { text = FG:ZoneName(z) .. (spots and (L["  |cff8b93a0"] .. spots .. L[" spawn points|r"]) or ""),
                     go = function() FG:ShowZonesOnMap({ z }, n.name) end }
             end
             Rows(items)
-            D2.note:SetText("Counts are estimates (the ore you get is a minimum).")
+            D2.note:SetText(L["Counts are estimates (the ore you get is a minimum)."])
         else
-            D2.title:SetText("Nothing selected")
+            D2.title:SetText(L["Nothing selected"])
             D2.icon:SetIcon("Interface\\Icons\\INV_Misc_QuestionMark")
-            D2.range:SetText("Pick a step on the left.")
+            D2.range:SetText(L["Pick a step on the left."])
             D2.nav:Hide(); D2.note:SetWidth(D2:GetWidth() - 28)
             D2.info:SetText(""); D2.info2:SetText(""); D2.whereHead:SetText("")
             Rows({})
@@ -1118,17 +1192,46 @@ local function BuildGather(p)
         G.icon:SetIcon(ICONS[st.key])
         G.title:SetText(kindName())
         local mine = FG:GatherRank(st.key)
-        G.sub:SetText(mine and ("You are at skill " .. mine .. ".") or "You have not learned this profession - this is the route from scratch.")
+        if st.key == "lockpicking" then
+            local lvl = UnitLevel and UnitLevel("player") or 1
+            G.sub:SetText(mine and (L["You are at skill %d; your level lets you reach %d."]):format(mine, FG.LockCap(lvl))
+                or (FG:IsRogue() and L["You have not learned Pick Lock - this is the route from scratch."]
+                    or L["Only Rogues can pick locks - this is the route for a Rogue."]))
+            G.hint:SetText(L["Pick locked boxes and footlockers. Counts are estimates from the Forever guides; the skill can be at most 5 x your level."])
+        elseif st.key == "fishing" then
+            G.sub:SetText(mine and (L["You are at skill "] .. mine .. ".") or L["You have not learned Fishing - this is the route from scratch."])
+            G.hint:SetText(L["Every catch can raise the skill wherever you fish: the places are picked for your level, no getaways, and what the fish are worth."])
+        else
+            G.sub:SetText(mine and (L["You are at skill "] .. mine .. ".") or L["You have not learned this profession - this is the route from scratch."])
+            G.hint:SetText(L["Gathering levels this profession: no crafting. Counts are estimates from how often each one is found."])
+        end
         if not G.fromBox.eb:HasFocus() then G.fromBox.eb:SetText(tostring(st.from)) end
         if not G.toBox.eb:HasFocus() then G.toBox.eb:SetText(tostring(st.to)) end
         G.fromBox:SetBackdropBorderColor(M.RGB("border")); G.toBox:SetBackdropBorderColor(M.RGB("border"))
-        G.follow:SetLabel(FG:RouteActive(st.key) and "Stop route" or "Start route")
+        G.follow:SetLabel(FG:RouteActive(st.key) and L["Stop route"] or L["Start route"])
         if plan then
-            G.stats[1].value:SetText("~" .. plan.nodes .. " " .. FG.GatherKinds[st.key].noun .. "s")
-            G.stats[2].label:SetText(st.key == "herbalism" and "HERBS WORTH" or (st.key == "skinning" and "LEATHER WORTH" or "ORE WORTH"))
-            G.stats[2].value:SetText(plan.value > 0 and Money(plan.value) or "|cff888888no price data|r")
-            G.stats[3].value:SetText(plan.fees > 0 and Money(plan.fees) or "none")
-            G.stats[4].value:SetText(tostring(plan.to - plan.from))
+            local kind = FG.GatherKinds[st.key]
+            G.stats[1].value:SetText(plan.nodes .. " " .. (kind.nouns or (kind.noun .. "s")))
+            G.stats[1].label:SetText(plan.lock and "PICKS" or (plan.fish and L["CATCHES"] or "GATHERS"))
+            G.stats[4].label:SetText(L["SKILL POINTS"])
+            if plan.fish then
+                G.stats[2].label:SetText(L["FISH WORTH"])
+                G.stats[2].value:SetText(plan.value > 0 and Money(plan.value) or L["|cff888888no price data|r"])
+                G.stats[3].label:SetText(L["TRAINER FEES"])
+                G.stats[3].value:SetText(plan.fees > 0 and Money(plan.fees) or "none")
+                G.stats[4].label:SetText(L["FISHING TIME"])
+            elseif plan.lock then
+                G.stats[2].label:SetText(L["LEVEL NEEDED"])
+                G.stats[2].value:SetText(tostring(plan.needLevel))
+                G.stats[3].label:SetText("TOOL")
+                G.stats[3].value:SetText(L["Thieves' Tools"])
+            else
+                G.stats[2].label:SetText(st.key == "herbalism" and L["HERBS WORTH"] or (st.key == "skinning" and L["LEATHER WORTH"] or L["ORE WORTH"]))
+                G.stats[2].value:SetText(plan.value > 0 and Money(plan.value) or L["|cff888888no price data|r"])
+                G.stats[3].label:SetText(L["TRAINER FEES"])
+                G.stats[3].value:SetText(plan.fees > 0 and Money(plan.fees) or "none")
+            end
+            G.stats[4].value:SetText(plan.fish and FG.FormatDuration(plan.seconds or 0) or tostring(plan.to - plan.from))
         end
     end
 
@@ -1185,13 +1288,19 @@ end
 
 local function BuildOverview(p)
     local O = { cards = {} }
-    local cw, ch, gap, vgap = 182, 130, 12, 10
-    local profs = { { "mining", "Mining", "gather" }, { "herbalism", "Herbalism", "gather" }, { "skinning", "Skinning", "gather" } }
+    -- the five gathering cards on one row; the crafting ones four to a row, wider
+    local gap, vgap, ch = 10, 10, 130
+    local COLS = { gather = 5, craft = 4 }
+    local CW = { gather = math.floor((766 - 4 * gap) / 5), craft = math.floor((766 - 3 * gap) / 4) }
+    -- the gathering cards always in this order; the crafting ones learned first, then by name
+    local GATHER_ORDER = { mining = 1, herbalism = 2, skinning = 3, fishing = 4, lockpicking = 5 }
+    local profs = { { "mining", "Mining", "gather" }, { "herbalism", "Herbalism", "gather" }, { "skinning", "Skinning", "gather" },
+                    { "fishing", "Fishing", "gather" }, { "lockpicking", "Lockpicking", "gather" } }
     for _, pr in ipairs(D.levelingProfs or {}) do
         if pr[1] ~= "mining" then profs[#profs + 1] = { pr[1], pr[2], "craft" } end      -- Mining is gathered, not crafted
     end
     O.titles = {}
-    for i, label in ipairs({ "GATHERING", "CRAFTING" }) do
+    for i, label in ipairs({ L["GATHERING"], L["CRAFTING"] }) do
         local t = M.Text(p, 11, "gold")
         t:SetText(label)
         O.titles[i] = t
@@ -1199,25 +1308,29 @@ local function BuildOverview(p)
     for i, pr in ipairs(profs) do
         local key = pr[1]
         local c = CreateFrame("Button", nil, p, BackdropTemplateMixin and "BackdropTemplate" or nil)
-        c:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+        M.Skin(c)
+        local cw = CW[pr[3]]
         c:SetSize(cw, ch)
         c.key = key
         c.section = pr[3]
-        c.icon = M.IconBox(c, 38, ICONS[key], "gold")
-        c.icon:SetPoint("TOPLEFT", 14, -14)
+        c.icon = M.IconBox(c, 34, ICONS[key], "gold")
+        c.icon:SetPoint("TOPLEFT", 12, -14)
         c.name = M.Text(c, 13, "text")
-        c.name:SetWidth(cw - 14 - 38 - 10 - 6)
-        c.name:SetPoint("TOPLEFT", c.icon, "TOPRIGHT", 10, -1)
-        c.name:SetText(pr[2])
+        c.name:SetWidth(cw - 12 - 34 - 8 - 8)
+        c.name:SetPoint("TOPLEFT", c.icon, "TOPRIGHT", 8, -1)
+        c.name:SetWordWrap(false)
+        c.name:SetText(L[pr[2]])
+        M.FitText(c.name, 13, 10)                         -- (a long name, more so translated, gets a smaller font, not cut)
         c.status = M.Text(c, 11, "mute")
         c.status:SetPoint("TOPLEFT", c.name, "BOTTOMLEFT", 0, -6)
-        c.bar = M.Bar(c, cw - 28, 10, "gold")
+        c.bar = M.Bar(c, cw - 24, 8, "gold")
         c.bar:SetPoint("TOPLEFT", c.icon, "BOTTOMLEFT", 0, -18)
         c.cost = M.Text(c, 11, "text")
-        c.cost:SetPoint("TOPLEFT", c.bar, "BOTTOMLEFT", 0, -12)
-        c.cost:SetWidth(cw - 28)
+        c.cost:SetPoint("TOPLEFT", c.bar, "BOTTOMLEFT", 0, -11)
+        c.cost:SetWidth(cw - 24)
+        c.cost:SetWordWrap(false)
         c.go = M.Text(c, 10, "gold", "RIGHT")
-        c.go:SetPoint("BOTTOMRIGHT", -14, 9)
+        c.go:SetPoint("BOTTOMRIGHT", -12, 9)
         c:SetScript("OnClick", function() P.ShowRoute(key) end)
         c:SetScript("OnEnter", function(s) s:SetBackdropBorderColor(M.RGB("gold")) end)
         c:SetScript("OnLeave", function(s) s:SetBackdropBorderColor(M.RGB(s.learned and "border" or "border")) end)
@@ -1236,6 +1349,7 @@ local function BuildOverview(p)
         end
         table.sort(order, function(a, b)
             if a.section ~= b.section then return a.section == "gather" end
+            if a.section == "gather" then return (GATHER_ORDER[a.key] or 9) < (GATHER_ORDER[b.key] or 9) end
             if (a.rank ~= nil) ~= (b.rank ~= nil) then return a.rank ~= nil end
             return a.name:GetText() < b.name:GetText()
         end)
@@ -1249,7 +1363,8 @@ local function BuildOverview(p)
             local n = counts[c.section]
             counts[c.section] = n + 1
             local top = (c.section == "gather") and -112 or (-112 - (ch + vgap) - 40)
-            c:SetPoint("TOPLEFT", p, "TOPLEFT", 28 + (n % 4) * (cw + gap), top - math.floor(n / 4) * (ch + vgap))
+            local cols, cw = COLS[c.section], CW[c.section]
+            c:SetPoint("TOPLEFT", p, "TOPLEFT", 28 + (n % cols) * (cw + gap), top - math.floor(n / cols) * (ch + vgap))
             local learned = c.rank ~= nil
             c.learned = learned
             c:SetBackdropColor(M.RGB(learned and "panel" or "rail"))
@@ -1258,21 +1373,26 @@ local function BuildOverview(p)
             c.icon:SetAccent(learned and "gold" or "border")
             c.name:SetTextColor(M.RGB(learned and "text" or "mute"))
             if learned then
-                c.status:SetText(("Skill %d / 300"):format(c.rank))
+                c.status:SetText((L["Skill %d / 300"]):format(c.rank))
                 c.status:SetTextColor(M.RGB("gold"))
                 c.bar:SetColor(c.rank >= 300 and "green" or "gold")
                 c.bar:SetProgress(0, true)
                 c.bar:SetProgress(c.rank / 300)
-                c.go:SetText(c.rank >= 300 and "Maxed out" or "Plan route  >")
-            else
-                c.status:SetText("Not learned")
+                c.go:SetText(c.rank >= 300 and L["Maxed out"] or L["Plan route  >"])
+            elseif c.key == "lockpicking" and not FG:IsRogue() then
+                c.status:SetText(L["Rogues only"])
                 c.status:SetTextColor(M.RGB("dim"))
                 c.bar:SetProgress(0, true)
-                c.go:SetText("Preview route  >")
+                c.go:SetText(L["Preview route  >"])
+            else
+                c.status:SetText(L["Not learned"])
+                c.status:SetTextColor(M.RGB("dim"))
+                c.bar:SetProgress(0, true)
+                c.go:SetText(L["Preview route  >"])
             end
             c.go:SetTextColor(M.RGB(learned and "gold" or "mute"))
             local cached = P.costs[c.key]
-            c.cost:SetText(cached and cached.text or "|cff888888Working out the cost...|r")
+            c.cost:SetText(cached and cached.text or L["|cff888888Working out the cost...|r"])
             if not cached then queue[#queue + 1] = c end
         end
         -- the costs are worked out one at a time, so the window opens at once
@@ -1283,10 +1403,12 @@ local function BuildOverview(p)
             local text
             local total, fromCache
             if FG.IsGatherKey(c.key) then
-                local ok, gp = pcall(FG.GatherPlan, FG, c.key, c.rank and c.rank < 300 and c.rank or 1, 300)
+                local ok, gp = pcall(FG.GatherPlan, FG, c.key, c.rank and c.rank < 300 and c.rank or 1, 300, { noLoad = true })
                 if ok and gp then
                     if c.rank and c.rank >= 300 then text = "|cff55dd77Nothing left to level.|r"
-                    else text = ("Gather ~%d %ss"):format(gp.nodes, FG.GatherKinds[c.key].noun) end
+                    elseif gp.lock then text = ("Pick %d locks"):format(gp.nodes)
+                    elseif gp.fish then text = (L["Fish %d catches"]):format(gp.nodes)
+                    else text = ("Gather %d %ss"):format(gp.nodes, FG.GatherKinds[c.key].noun) end
                 end
                 if not text then text = "|cff888888No data|r" end
             else
@@ -1294,7 +1416,7 @@ local function BuildOverview(p)
             end
             if text then
             elseif c.rank and c.rank >= 300 then text = "|cff55dd77Nothing left to level.|r"
-            elseif total then text = "To skill 300: " .. Money(total)
+            elseif total then text = L["To 300: "] .. FG.FormatMoneyShort(total)
             else text = "|cff888888No price data yet|r" end
             P.costs[c.key] = { text = text }
             c.cost:SetText(text)
@@ -1309,7 +1431,7 @@ end
 -- The page
 ---------------------------------------------------------------------------
 M.AddPage("professions", "Professions", M.ICON.gather, function(p)
-    local head = M.Heading(p, "Professions", "Every profession and its cheapest route to 300. Pick one to see the steps.")
+    local head = M.Heading(p, L["Professions"], L["Every profession and its cheapest route to 300. Pick one to see the steps."])
     P.head = head
     local over = CreateFrame("Frame", nil, p); over:SetAllPoints(p)
     local route = CreateFrame("Frame", nil, p); route:SetAllPoints(p); route:Hide()
@@ -1414,15 +1536,11 @@ for _, fn in ipairs({ "RouteStart", "RouteStop" }) do
     end
 end
 
--- the route banner's "open the planner" lands here when the Modern style is in use
-local classicOpen = FG.OpenProfessionPlanner
+-- the route banner's "open the planner" lands here
 function M.OpenRoute(prof)
     local f = M.Ensure()
     if not f:IsShown() then M.Place(); f:Show() end
     M.Show("professions")
     if prof and P.ShowRoute then P.ShowRoute(prof) end
 end
-function FG:OpenProfessionPlanner(prof)
-    if FG.db and FG.db.uiStyle == "modern" then return M.OpenRoute(prof) end
-    return classicOpen(self, prof)
-end
+function FG:OpenProfessionPlanner(prof) return M.OpenRoute(prof) end

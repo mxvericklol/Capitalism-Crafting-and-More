@@ -3,6 +3,7 @@
 -- the zone map. The map is found by zone NAME in this client (FG:MapIDForZone), because Wowhead's map ids are not guaranteed to be
 -- the ones this client uses; the id Wowhead gives is only used when its name matches.
 local ADDON, FG = ...
+local L = FG.L
 local D = FG.Data
 
 -- the continent map a map belongs to (or the map itself)
@@ -101,10 +102,10 @@ function FG:ShowNPC(npcId, name)
     self:OpenMap(s.mapID)
     if self.NavSet then self:NavSet({ map = s.mapID, x = s.x, y = s.y, name = name or "NPC", zone = s.zone }) end    -- the GPS arrow follows it
     if ok then
-        self:Print(("Waypoint set: %s in %s (%.1f, %.1f)."):format(name or "NPC", s.zone or "?", s.x, s.y))
+        self:Print((L["Waypoint set: %s in %s (%.1f, %.1f)."]):format(name or "NPC", s.zone or "?", s.x, s.y))
     else
-        self:Print(("%s is in %s at about %.1f, %.1f (this client could not place a waypoint)."):format(name or "NPC", s.zone or "?", s.x, s.y))
+        self:Print((L["%s is in %s at about %.1f, %.1f (this client could not place a waypoint)."]):format(name or "NPC", s.zone or "?", s.x, s.y))
     end
-    if #spots > 1 then self:Print(("(%s has %d spots: the nearest one was used.)"):format(name or "NPC", #spots)) end
+    if #spots > 1 then self:Print((L["(%s has %d spots: the nearest one was used.)"]):format(name or "NPC", #spots)) end
     return true
 end

@@ -1,8 +1,9 @@
 -- Capitalism!: Modern GUI - Craft Queue.
 -- The crafts you plan to make, the full list of materials they need (what you have, what is still to buy) and what it all comes to:
 -- the cost, and the profit when sold. Each craft shows the profit it makes at the Auction House, or at a vendor when a vendor pays more.
--- The queue itself (FG:QueueList / QueueAdd / QueueCompute) is the one of the Classic window (Queue.lua): both windows show the same list.
+-- The queue itself (FG:QueueList / QueueAdd / QueueCompute) is in Queue.lua.
 local ADDON, FG = ...
+local L = FG.L
 local M = FG.M
 
 local ROWS, ROW_H = 14, 26
@@ -27,6 +28,67 @@ local function ItemTip(owner, id)
 end
 
 local P = {}
+local D = FG.Data
+
+---------------------------------------------------------------------------
+-- Search: every craftable recipe, not only the ones the Auction House prices. The recipe list (D.recipes) and, for what it does not
+-- have (enchants, cooking, smelting and other crafts without an item to sell), the leveling planner's recipes.
+---------------------------------------------------------------------------
+local LEVEL_PROF = {}
+for _, lp in ipairs(D.levelingProfs or {}) do LEVEL_PROF[lp[1]] = lp[2] end
+
+local function SearchIndex()
+    if P.index then return P.index end
+    local idx, byProduct = {}, {}
+    for _, r in ipairs(D.recipes or {}) do
+        local name = (D.names and D.names[r[4]]) or FG:ItemName(r[4])
+        local prof = FG.PROF[r[2]]
+        idx[#idx + 1] = { r = r, name = name, prof = prof and prof.name or r[2], skill = r[3], item = r[4] }
+        byProduct[r[4]] = true
+    end
+    for key, rows in pairs(D.leveling or {}) do
+        for _, row in ipairs(rows) do
+            local product = row[8] or 0
+            if not (product > 0 and byProduct[product]) then
+                local first = row[11] and row[11][1] and row[11][1][1]
+                idx[#idx + 1] = { sid = row[1], name = row[2], prof = LEVEL_PROF[key] or key, skill = row[3],
+                                  item = product > 0 and product or nil, icon = first }
+            end
+        end
+    end
+    for _, e in ipairs(idx) do e.low = (e.name or ""):lower() end
+    P.index = idx
+    return idx
+end
+
+-- names that start with the text first, then names that have it; each by skill, then name
+local function Search(text, limit)
+    text = (text or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+    if #text < 2 then return {} end
+    local starts, has = {}, {}
+    for _, e in ipairs(SearchIndex()) do
+        local at = e.low:find(text, 1, true)
+        if at == 1 then starts[#starts + 1] = e elseif at then has[#has + 1] = e end
+    end
+    local function Order(a, b)
+        if a.skill ~= b.skill then return (a.skill or 0) < (b.skill or 0) end
+        return a.low < b.low
+    end
+    table.sort(starts, Order); table.sort(has, Order)
+    local out = {}
+    for _, list in ipairs({ starts, has }) do
+        for _, e in ipairs(list) do
+            if #out >= limit then return out end
+            out[#out + 1] = e
+        end
+    end
+    return out
+end
+
+local function AddToQueue(e, qty)
+    if e.r then FG:QueueAdd(e.r, qty)
+    elseif e.sid then FG:QueueAddLevel(e.sid, qty); FG:Print((L["Added %dx %s to the craft queue."]):format(qty, e.name)) end
+end
 
 -- the profit of one craft: the sign, the amount, and where it is sold when that is not the Auction House
 local function ProfitText(e)
@@ -48,8 +110,100 @@ function M.QueueOpen()
 end
 
 M.AddPage("queue", "Craft Queue", M.ICON.cart, function(p)
-    M.Heading(p, "Craft Queue", "The crafts you plan to make, everything to buy for them, and what they earn.")
+    M.Heading(p, L["Craft Queue"], L["What you plan to craft, what to buy, and what it earns."])
     P.frame = p
+
+    -- the search: any craftable recipe, added to the queue with a click
+    local sbox = M.Panel(p, "track", "border")
+    sbox:SetSize(330, 28)
+    sbox:SetPoint("TOPRIGHT", p, "TOPRIGHT", -28, -30)
+    local eb = CreateFrame("EditBox", nil, sbox)
+    eb:SetPoint("TOPLEFT", 8, -3); eb:SetPoint("BOTTOMRIGHT", -8, 3)
+    eb:SetFont(M.FONT, 12, "")
+    eb:SetTextColor(M.RGB("text"))
+    eb:SetAutoFocus(false)
+    local hint = M.Text(sbox, 12, "dim")
+    hint:SetPoint("LEFT", 10, 0)
+    hint:SetText(L["Search any recipe to queue it..."])
+    P.search = eb
+    local DD_ROWS = 12
+    local dd = M.Panel(p, "panel2", "gold")
+    dd:SetPoint("TOPRIGHT", sbox, "BOTTOMRIGHT", 0, -2)
+    dd:SetWidth(330)
+    dd:SetFrameStrata("DIALOG")
+    dd:Hide()
+    P.dd = dd
+    dd.rows = {}
+    for i = 1, DD_ROWS do
+        local r = CreateFrame("Button", nil, dd)
+        r:SetSize(322, 22)
+        r:SetPoint("TOPLEFT", 4, -4 - (i - 1) * 22)
+        r.hl = r:CreateTexture(nil, "HIGHLIGHT"); r.hl:SetAllPoints(); r.hl:SetColorTexture(1, 1, 1, 0.08)
+        r.icon = r:CreateTexture(nil, "ARTWORK")
+        r.icon:SetSize(16, 16); r.icon:SetPoint("LEFT", 4, 0); r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        r.add = M.Text(r, 13, "gold", "RIGHT"); r.add:SetPoint("RIGHT", -6, 0); r.add:SetText("+")
+        r.prof = M.Text(r, 10, "dim", "RIGHT"); r.prof:SetPoint("RIGHT", r.add, "LEFT", -8, 0)
+        r.name = M.Text(r, 11, "text"); r.name:SetPoint("LEFT", r.icon, "RIGHT", 6, 0); r.name:SetPoint("RIGHT", r.prof, "LEFT", -6, 0)
+        r:SetScript("OnClick", function(s)
+            if not s.e then return end
+            AddToQueue(s.e, IsShiftKeyDown and IsShiftKeyDown() and 5 or 1)
+        end)
+        r:SetScript("OnEnter", function(s)
+            local e = s.e
+            if not e then return end
+            if not (e.item and ItemTip(s, e.item)) then
+                GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
+                GameTooltip:AddLine(e.name, 1, 1, 1)
+            end
+            GameTooltip:AddLine(" ")
+            GameTooltip:AddDoubleLine(e.prof, L["skill "] .. (e.skill or "?"), 1, 0.82, 0.25, 1, 1, 1)
+            GameTooltip:AddLine(L["Click: add 1 to the queue.  Shift-click: add 5."], 0.6, 0.6, 0.6)
+            GameTooltip:Show()
+        end)
+        r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        dd.rows[i] = r
+    end
+    dd.none = M.Text(dd, 11, "dim"); dd.none:SetPoint("TOPLEFT", 10, -8); dd.none:SetText(L["No recipe by that name."])
+    local function ShowResults()
+        local text = eb:GetText() or ""
+        hint:SetShown(text == "")
+        if #text < 2 then dd:Hide() return end
+        local res = Search(text, DD_ROWS)
+        for i, r in ipairs(dd.rows) do
+            local e = res[i]
+            r.e = e
+            if e then
+                if e.item then
+                    r.icon:SetTexture(FG:ItemIcon(e.item))
+                    local nm = FG:ColoredItemName(e.item, e.r and e.r[10] or nil)
+                    r.name:SetText((nm and not nm:find("Item #", 1, true)) and nm or e.name)     -- (a name the game has not loaded yet)
+                else
+                    r.icon:SetTexture(FG:ItemIcon(e.icon or 0))
+                    r.name:SetText(e.name)
+                end
+                r.prof:SetText(("%s %d"):format(e.prof, e.skill or 0))
+                r:Show()
+            else
+                r:Hide()
+            end
+        end
+        dd.none:SetShown(#res == 0)
+        dd:SetHeight(math.max(1, #res) * 22 + 8)
+        dd:Show()
+    end
+    P.ShowResults = ShowResults
+    eb:SetScript("OnTextChanged", function() ShowResults() end)
+    eb:SetScript("OnEscapePressed", function(s) s:SetText(""); s:ClearFocus(); dd:Hide() end)
+    eb:SetScript("OnEnterPressed", function(s)
+        local first = dd:IsShown() and dd.rows[1].e
+        if first then AddToQueue(first, 1) end
+        s:ClearFocus()
+    end)
+    eb:SetScript("OnEditFocusGained", function() sbox:SetBackdropBorderColor(M.RGB("gold")); ShowResults() end)
+    eb:SetScript("OnEditFocusLost", function()
+        sbox:SetBackdropBorderColor(M.RGB("border"))
+        C_Timer.After(0.15, function() if not dd:IsMouseOver() then dd:Hide() end end)
+    end)
 
     -- the summary: four tiles
     local tiles = {
@@ -79,7 +233,7 @@ M.AddPage("queue", "Craft Queue", M.ICON.cart, function(p)
     local lx, ly = 28, -150
     P.qTitle = M.Text(p, 11, "gold")
     P.qTitle:SetPoint("TOPLEFT", p, "TOPLEFT", lx, ly)
-    P.clear = M.Button(p, "Clear queue", 92, 20)
+    P.clear = M.Button(p, L["Clear queue"], 92, 20)
     P.clear:SetPoint("TOPLEFT", p, "TOPLEFT", lx + LW - 92 - 10, ly + 4)
     P.clear:SetScript("OnClick", function() wipe(FG:QueueList()); FG:CalcQueueUpdate() end)
 
@@ -119,14 +273,14 @@ M.AddPage("queue", "Craft Queue", M.ICON.cart, function(p)
             if not e then return end
             if not ItemTip(s, e.r[4]) then
                 GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
-                GameTooltip:AddLine(e.r.levelName or "Craft", 1, 1, 1)
+                GameTooltip:AddLine(e.r.levelName or L["Craft"], 1, 1, 1)
             end
             GameTooltip:AddLine(" ")
-            GameTooltip:AddDoubleLine("Crafts / items made:", e.crafts .. " / " .. e.made, 0.7, 0.7, 0.7, 1, 1, 1)
-            GameTooltip:AddDoubleLine("Materials:", Money(e.cost), 0.7, 0.7, 0.7)
-            GameTooltip:AddDoubleLine("Auction House (after the cut):", e.ahNet and Money(e.ahNet) or (e.untrusted and "|cffff8040price not trusted|r" or "|cff8890a0no price|r"), 0.7, 0.7, 0.7)
-            GameTooltip:AddDoubleLine("Vendor:", e.vendorNet > 0 and Money(e.vendorNet) or "|cff8890a0-|r", 0.7, 0.7, 0.7)
-            GameTooltip:AddDoubleLine("Profit:", ProfitText(e), 0.7, 0.7, 0.7)
+            GameTooltip:AddDoubleLine(L["Crafts / items made:"], e.crafts .. " / " .. e.made, 0.7, 0.7, 0.7, 1, 1, 1)
+            GameTooltip:AddDoubleLine(L["Materials:"], Money(e.cost), 0.7, 0.7, 0.7)
+            GameTooltip:AddDoubleLine(L["Auction House (after the cut):"], e.ahNet and Money(e.ahNet) or (e.untrusted and L["|cffff8040price not trusted|r"] or L["|cff8890a0no price|r"]), 0.7, 0.7, 0.7)
+            GameTooltip:AddDoubleLine(L["Vendor:"], e.vendorNet > 0 and Money(e.vendorNet) or L["|cff8890a0-|r"], 0.7, 0.7, 0.7)
+            GameTooltip:AddDoubleLine(L["Profit:"], ProfitText(e), 0.7, 0.7, 0.7)
             GameTooltip:Show()
         end)
         r:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -143,7 +297,7 @@ M.AddPage("queue", "Craft Queue", M.ICON.cart, function(p)
     P.empty = M.Text(p, 12, "mute", "CENTER")
     P.empty:SetPoint("CENTER", P.queueList, "CENTER", 0, 20)
     P.empty:SetWidth(LW - 40); P.empty:SetWordWrap(true)
-    P.empty:SetText("Nothing queued yet.\nRight-click a recipe in the Economy lists, or use Queue this step in Professions, to add it here.")
+    P.empty:SetText(L["Nothing queued yet.\nSearch any recipe above, right-click one in the Economy lists, or use Queue this step in Professions."])
 
     ---------------------------------------------------------------- the materials (right)
     local rx = lx + LW + 12
@@ -157,7 +311,7 @@ M.AddPage("queue", "Craft Queue", M.ICON.cart, function(p)
     end
     Head("NEED", 136, 34, "CENTER")
     Head("HAVE", 170, 34, "CENTER")
-    Head("TO BUY", 206, 70, "RIGHT")
+    Head(L["TO BUY"], 206, 70, "RIGHT")
 
     P.matList = M.List(p, RW, ROWS * ROW_H, ROW_H, function(list)
         local r = CreateFrame("Button", nil, list)
@@ -176,9 +330,9 @@ M.AddPage("queue", "Craft Queue", M.ICON.cart, function(p)
         r.have:SetPoint("LEFT", 170, 0); r.have:SetWidth(34)
         r.cost = M.Text(r, 11, "text", "RIGHT")
         r.cost:SetPoint("LEFT", 206, 0); r.cost:SetWidth(70)
-        r.buy = M.Button(r, "Buy", 44, 18)
+        r.buy = M.Button(r, L["Buy"], 44, 18)
         r.buy:SetPoint("LEFT", 282, 0)
-        r.buy.tip = "Search this item on the Auction House with the amount filled in. You make the final click."
+        r.buy.tip = L["Search this item on the Auction House with the amount filled in. You make the final click."]
         r.buy:SetScript("OnClick", function()
             local l = r.line
             if l and l.buy > 0 then FG:PurchaseItem(l.id, l.buy) end
@@ -188,7 +342,7 @@ M.AddPage("queue", "Craft Queue", M.ICON.cart, function(p)
             if not l then return end
             ItemTip(s, l.id)
             GameTooltip:AddLine(" ")
-            GameTooltip:AddDoubleLine("Price each:", l.price and (Money(l.price) .. (l.tag == "vendor" and "  |cff6fa8ff(vendor)|r" or "")) or "|cff8890a0no price|r", 0.7, 0.7, 0.7)
+            GameTooltip:AddDoubleLine(L["Price each:"], l.price and (Money(l.price) .. (l.tag == "vendor" and L["  |cff6fa8ff(vendor)|r"] or "")) or L["|cff8890a0no price|r"], 0.7, 0.7, 0.7)
             GameTooltip:Show()
         end)
         r:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -199,7 +353,7 @@ M.AddPage("queue", "Craft Queue", M.ICON.cart, function(p)
         r.name:SetText(FG:ColoredItemName(l.id))
         r.need:SetText(tostring(l.need))
         r.have:SetText((l.have >= l.need and "|cff4dd08a" or "|cffe8e6dc") .. l.have .. "|r")
-        r.cost:SetText(l.buy > 0 and (l.total and Money(l.total) or "|cff8890a0?|r") or "|cff4dd08a-|r")
+        r.cost:SetText(l.buy > 0 and (l.total and FG.FormatMoneyShort(l.total) or L["|cff8890a0?|r"]) or L["|cff4dd08a-|r"])
         r.buy:SetShown(l.buy > 0)
     end)
     P.matList:SetPoint("TOPLEFT", p, "TOPLEFT", rx, ly - 22)
@@ -210,19 +364,19 @@ M.AddPage("queue", "Craft Queue", M.ICON.cart, function(p)
     function P.Refresh()
         local c = FG:QueueCompute()
         P.computed = c
-        P.qTitle:SetText(("QUEUED CRAFTS  (%d)"):format(#c.entries))
-        P.mTitle:SetText(("MATERIALS  (%d)"):format(#c.mats))
+        P.qTitle:SetText((L["QUEUED CRAFTS  (%d)"]):format(#c.entries))
+        P.mTitle:SetText((L["MATERIALS  (%d)"]):format(#c.mats))
         P.clear:SetEnabled(#c.entries > 0)
         P.empty:SetShown(#c.entries == 0)
         P.queueList:SetData(c.entries, true)
         P.matList:SetData(c.mats, true)
         P.tiles[1].value:SetText(Money(c.cost))
         P.tiles[2].value:SetText(Money(c.buyCost))
-        P.tiles[3].value:SetText(c.best > 0 and Money(c.best) or "|cff8890a0none|r")
+        P.tiles[3].value:SetText(c.best > 0 and Money(c.best) or L["|cff8890a0none|r"])
         P.tiles[4].value:SetText(Signed(c.bestProfit))
         local note = ""
         if c.missing > 0 then note = ("   |   %d material%s without a price: the totals leave them out"):format(c.missing, c.missing == 1 and "" or "s") end
-        P.status:SetText("Prices: " .. FG:SourceDescription() .. note)
+        P.status:SetText(L["Prices: "] .. FG:SourceDescription() .. note)
     end
 
     local obj = {}

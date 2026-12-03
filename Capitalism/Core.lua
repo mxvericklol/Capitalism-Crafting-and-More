@@ -1,15 +1,16 @@
 -- Capitalism!: core logic (database, price resolution, profit maths, events, slash commands)
 local ADDON, FG = ...
+local L = FG.L
 local D = FG.Data
 
 -- WoW Forever is a retail-style client: item APIs live in C_Item, and there is no skill list.
-local GetItemInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
-local GetItemInfoInstant = (C_Item and C_Item.GetItemInfoInstant) or GetItemInfoInstant
+local GetItemInfo = C_Item and C_Item.GetItemInfo
+local GetItemInfoInstant = C_Item and C_Item.GetItemInfoInstant
 FG.GetItemInfo = GetItemInfo
 
 -- the version is the one in Capitalism.toc (## Version), so there is only one place to change it
 do
-    local meta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+    local meta = C_AddOns and C_AddOns.GetAddOnMetadata
     local ok, v = false, nil
     if meta then ok, v = pcall(meta, ADDON, "Version") end
     FG.version = (ok and v) or "2.2.0"
@@ -18,7 +19,7 @@ FG.AH_CUT = 0.05                              -- auction house cut
 FG.OWN_FRESH_SECONDS = 6 * 3600               -- own scan counts as "fresh" for this long
 FG.SCARCE = { [249427] = true, [249428] = true, [249429] = true } -- Pristine Leather / Hide / Scale
 
-FG.PROF_ORDER = { "LW", "ENG", "ALC", "BS", "TAI", "COOK" }
+FG.PROF_ORDER = { "LW", "ENG", "ALC", "BS", "TAI", "COOK", "ENCH", "SMELT", "FA" }
 -- line = the game's skill line id (the same in every language)
 FG.PROF = {
     LW   = { name = "Leatherworking", line = 165 },
@@ -27,26 +28,60 @@ FG.PROF = {
     BS   = { name = "Blacksmithing",  line = 164 },
     TAI  = { name = "Tailoring",      line = 197 },
     COOK = { name = "Cooking",        line = 185 },
+    ENCH = { name = "Enchanting",     line = 333 },
+    SMELT = { name = "Smelting",      line = 186, key = "mining" },        -- Mining's smelting recipes
+    FA   = { name = "First Aid",      line = 129, key = "first-aid" },
 }
 FG.LINE = { Skinning = 393, Herbalism = 182, Mining = 186 }
 
 local NAME_TO_LINE = {
     Skinning = 393, Herbalism = 182, Mining = 186, Leatherworking = 165, Engineering = 202,
-    Alchemy = 171, Blacksmithing = 164, Tailoring = 197, Cooking = 185,
+    Alchemy = 171, Blacksmithing = 164, Tailoring = 197, Cooking = 185, Enchanting = 333, ["First Aid"] = 129, Fishing = 356,
 }
+
+-- D.recipes (the profit lists) was built from an export that covers six professions and misses many of their newer crafts. Every
+-- craft of the leveling data that makes an item and is not there yet is added here: Enchanting (oils, wands, rods), smelting, First
+-- Aid, and the Forever gear sets. The row id is the spell id made negative, so it can never clash with a recipe id (D.recipeSrc).
+do
+    local D = FG.Data
+    if D.recipes and D.leveling then
+        local codeOf = {}
+        for code, p in pairs(FG.PROF) do codeOf[p.key or p.name:lower()] = code end
+        local have = {}
+        for _, r in ipairs(D.recipes) do have[r[2] .. ":" .. r[4]] = true end
+        D.names = D.names or {}
+        local added = 0
+        for key, rows in pairs(D.leveling) do
+            local code = codeOf[key]
+            if code then
+                for _, l in ipairs(rows) do
+                    local item = l[8]
+                    if item and item > 0 and type(l[11]) == "table" and #l[11] > 0 and not have[code .. ":" .. item] then
+                        have[code .. ":" .. item] = true
+                        D.recipes[#D.recipes + 1] = { -l[1], code, l[3] or 1, item, l[9] or 1, 0, 0, 0, 0, 1, l[11] }
+                        if not D.names[item] and type(l[2]) == "string" then
+                            local metal = l[2]:match("^Smelt (.+)$")
+                            D.names[item] = metal and (metal .. " Bar") or l[2]
+                        end
+                        added = added + 1
+                    end
+                end
+            end
+        end
+        FG.addedCrafts = added
+    end
+end
 
 local QUALITY_COLORS = {
     [0] = "ff9d9d9d", [1] = "ffffffff", [2] = "ff1eff00", [3] = "ff0070dd", [4] = "ffa335ee", [5] = "ffff8000",
 }
 
 local defaults = {
-    source = "auto",          -- auto | own | auctionator
     prices = {},              -- [itemId] = { p = lowestUnitBuyout, q = quantityListed }
     scanTime = nil,
     scanKind = nil,
     autoShow = true,          -- open the window together with the Auction House
     showButton = true,        -- "Capitalism!" button on the Auction House
-    noDataPopup = true,       -- "needs Auction House data" popup
     lockPos = false,          -- lock the window position
     tooltipPrice = true,      -- show the Auction House price in item tooltips
     hideThin = false,         -- hide items whose Auction House price looks parked or manipulated
@@ -119,6 +154,16 @@ function FG.FormatMoney(c, plain)
     return out
 end
 
+-- the same, short, for small spaces: gold and silver when there is gold (156g 35s), else silver and copper
+function FG.FormatMoneyShort(c)
+    if c == nil then return FG.FormatMoney(nil) end
+    c = math.floor(c + 0.5)
+    if math.abs(c) < 10000 then return FG.FormatMoney(c) end
+    local neg, a = c < 0, math.abs(c)
+    local out = "|cffffd700" .. math.floor(a / 10000) .. "g|r |cffc7c7cf" .. math.floor((a % 10000) / 100) .. "s|r"
+    return neg and ("-" .. out) or out
+end
+
 -- The player's faction, read from the game: 1 = Alliance, 2 = Horde, nil = unknown. Nothing assumes one of them.
 function FG:PlayerFaction()
     local f = UnitFactionGroup and UnitFactionGroup("player")
@@ -164,9 +209,10 @@ local namesDirty
 function FG:OnItemNameArrived(id, ok)
     if not (id and namePending[id] == true) then return end
     if ok == false then namePending[id] = "unknown" return end     -- (the server does not know this item: not asked again)
-    namePending[id] = nil
     local name = KnownName(id)
-    if name and FG.db then
+    if not name then namePending[id] = "unknown" return end
+    namePending[id] = nil
+    if FG.db then
         if not D.names[id] then
             FG.db.itemNames = FG.db.itemNames or {}
             FG.db.itemNames[id] = name
@@ -174,7 +220,7 @@ function FG:OnItemNameArrived(id, ok)
     end
     if namesDirty then return end
     namesDirty = true
-    C_Timer.After(0.3, function()
+    C_Timer.After(1, function()
         namesDirty = false
         if FG.ItemNamesChanged then FG:ItemNamesChanged() end
     end)
@@ -210,7 +256,13 @@ function FG:ColoredItemName(id, quality)
     return "|c" .. (QUALITY_COLORS[q] or QUALITY_COLORS[1]) .. name .. "|r"
 end
 
+-- the zone's name: in the client's language when it is not English (the data's names are English)
+local englishClient = not GetLocale or GetLocale() == "enUS" or GetLocale() == "enGB"
 function FG:ZoneName(z)
+    if not englishClient and C_Map and C_Map.GetAreaInfo then
+        local ok, name = pcall(C_Map.GetAreaInfo, z)
+        if ok and type(name) == "string" and name ~= "" then return name end
+    end
     if D.zones[z] then return D.zones[z] end
     if C_Map and C_Map.GetAreaInfo then
         local ok, name = pcall(C_Map.GetAreaInfo, z)
@@ -237,6 +289,38 @@ function FG.SkinSkillFor(level)
     if level <= 20 then return level * 10 - 100 end
     return level * 5
 end
+
+---------------------------------------------------------------------------
+-- The bags
+---------------------------------------------------------------------------
+-- What the backpack, the bags and the reagent bag hold: item id -> count. Several parts of the addon (alts' inventory, the ledger,
+-- the tracker, routes, crate and writ hand-ins) look at the bags after the same BAG_UPDATE_DELAYED: they share one read per frame
+-- (GetTime is the same all through a frame). The table is shared and kept by callers as a snapshot: never change it.
+local bagRead, bagReadAt
+function FG.BagCounts()
+    local now = GetTime()
+    if bagRead and bagReadAt == now then return bagRead end
+    local out = {}
+    if C_Container and C_Container.GetContainerNumSlots and C_Container.GetContainerItemInfo then
+        for bag = 0, (NUM_BAG_SLOTS or 4) + 1 do
+            for slot = 1, C_Container.GetContainerNumSlots(bag) or 0 do
+                local info = C_Container.GetContainerItemInfo(bag, slot)
+                if info then
+                    local id, n = FG.Plain(info.itemID, info.stackCount)
+                    if id then out[id] = (out[id] or 0) + (n or 1) end
+                end
+            end
+        end
+    end
+    bagRead, bagReadAt = out, now
+    return out
+end
+-- every change to a bag fires BAG_UPDATE first (before BAG_UPDATE_DELAYED and before any later read in the same frame): the read is
+-- made again after it
+function FG.BagCountsChanged() bagRead = nil end
+local bagWatch = CreateFrame("Frame")
+pcall(bagWatch.RegisterEvent, bagWatch, "BAG_UPDATE")
+bagWatch:SetScript("OnEvent", FG.BagCountsChanged)
 
 ---------------------------------------------------------------------------
 -- Player skills
@@ -287,6 +371,7 @@ function FG:AuctionatorPrice(id)
     return nil
 end
 
+-- e.p is the price (the average of the 5 cheapest units, Scan.lua Settle); e.m the single cheapest listing when it is lower
 function FG:OwnPrice(id)
     local e = self.db.prices[id]
     if e and e.p and e.p > 0 then return e.p, e.q end
@@ -314,32 +399,35 @@ function FG:AuctionatorAgeDays()
     return v
 end
 
--- Returns price (copper, per unit) and a tag: "own" (your scan) | "atr" (Auctionator). Nothing is shipped with the
--- addon: without a scan or Auctionator there is simply no price.
+-- Returns price (copper, per unit) and a tag: "own" (your scan) | "atr" (Auctionator). Prices always come from your own scan.
+-- Auctionator is only a stand-in until the first scan, so the lists are not empty on a new install.
+function FG:UsingAuctionator()
+    return not self.db.scanTime and self:AuctionatorAvailable()
+end
+
 function FG:GetPrice(id)
-    local src = self.db.source
-    local order
-    if src == "own" then
-        order = { "own" }
-    elseif src == "auctionator" then
-        order = { "atr", "own" }
-    else
-        -- auto: whichever of our own scan and Auctionator's data is fresher goes first
-        local ownAge = self.db.scanTime and ((time() - self.db.scanTime) / 86400) or nil
-        local atrAge = self:AuctionatorAgeDays()
-        if ownAge and (not atrAge or ownAge <= atrAge) then
-            order = { "own", "atr" }
-        else
-            order = { "atr", "own" }
-        end
+    if self:UsingAuctionator() then
+        local p = self:AuctionatorPrice(id)
+        if p and p > 0 then return p, "atr" end
+        return nil
     end
-    for _, o in ipairs(order) do
-        local p
-        if o == "own" then p = self:OwnPrice(id)
-        else p = self:AuctionatorPrice(id) end
-        if p and p > 0 then return p, o end
-    end
+    local p = self:OwnPrice(id)
+    if p and p > 0 then return p, "own" end
     return nil
+end
+
+-- The price of an item by its link: gear with a random suffix ("of the Bear") has its own price per suffix when the last scan saw it
+-- listed with more than one (Scan.lua: db.suffixPrices), else the item's price. Returns price, tag ("suffix" | the GetPrice tag).
+function FG:LinkPrice(link)
+    local id = type(link) == "string" and tonumber(link:match("item:(%d+)"))
+    if not id then return nil end
+    local sfx = FG.ItemSuffix and FG.ItemSuffix(link)
+    local packed = sfx and self.db and self.db.suffixPrices and self.db.suffixPrices[id]
+    if packed then
+        local p = packed:match("%f[%-%d]" .. sfx .. ":(%d+):")
+        if p then return tonumber(p), "suffix" end
+    end
+    return self:GetPrice(id)
 end
 
 -- Cost of one reagent: the cheaper of the vendor price and the auction house
@@ -350,11 +438,75 @@ function FG:ReagentPrice(id)
     return ah, tag
 end
 
+-- One number for "the prices, the known recipes and the craft setting as they are now". The memos of reagent costs, recipe
+-- evaluations, Best Crafts and tooltips keep their results while it stays the same, and start over when it moves: after a scan, a
+-- recipe learned or a vendor price learned (FG.craftGen), or the "make materials" setting. Before the first scan the prices come
+-- from Auctionator, which updates on its own: then it also moves every minute. Comparing a few values costs nothing; the string
+-- stamp it replaces was built again on every call, thousands of times for one list.
+local genScan, genSrc, genCraft, genMats, genAtr, priceGen = nil, nil, nil, nil, nil, 0
+function FG:PriceGen()
+    local db = self.db or {}
+    local atr = (not db.scanTime) and math.floor(GetTime() / 60) or nil
+    if db.scanTime ~= genScan or db.source ~= genSrc or self.craftGen ~= genCraft or db.craftMats ~= genMats or atr ~= genAtr then
+        genScan, genSrc, genCraft, genMats, genAtr = db.scanTime, db.source, self.craftGen, db.craftMats, atr
+        priceGen = priceGen + 1
+    end
+    return priceGen
+end
+-- (prices changed some other way, as tests do: every memo starts over)
+function FG:PriceMemoReset() priceGen = priceGen + 1; genScan = {} end
+
+-- Cost of one reagent for the profit lists: the cheaper of buying it (FG:ReagentPrice) and making it yourself. Making it counts only
+-- with a recipe you know that is not a cooldown craft, when it is at least 10% cheaper than buying (it costs time), and at most
+-- CRAFT_DEPTH steps deep (Thorium Bar from ore; a Bolt of Runecloth from cloth). Settings: db.craftMats = "buy" turns it off.
+-- Remembered until the next scan, a recipe learned (FG.craftGen) or a vendor price learned.
+local CRAFT_DEPTH, CRAFT_EDGE = 2, 0.9
+local costMemo, costGen, making, makersOf = {}, nil, {}, nil
+local function Makers(id)
+    if not makersOf then
+        makersOf = {}
+        for _, r in ipairs(D.recipes or {}) do
+            local t = makersOf[r[4]]
+            if not t then t = {}; makersOf[r[4]] = t end
+            t[#t + 1] = r
+        end
+    end
+    return makersOf[id]
+end
+function FG:ReagentCost(id, depth)
+    depth = depth or 0
+    local db = self.db or {}
+    local gen = self:PriceGen()
+    if gen ~= costGen then costMemo, costGen = {}, gen end
+    local mk = id * 4 + depth
+    local hit = costMemo[mk]
+    if hit then return hit.p, hit.tag end
+    local p, tag = self:ReagentPrice(id)
+    if db.craftMats ~= "buy" and depth < CRAFT_DEPTH and not making[id] and self.IsCraftKnown then
+        making[id] = true
+        for _, r in ipairs(Makers(id) or {}) do
+            if self:IsCraftKnown(r) and not (self.IsCooldownCraft and self.IsCooldownCraft(r)) then
+                local cost = 0
+                for _, g in ipairs(r[11]) do
+                    local gp = self:ReagentCost(g[1], depth + 1)
+                    if not gp then cost = nil break end
+                    cost = cost + gp * g[2]
+                end
+                local unit = cost and cost / math.max(1, r[5] or 1)
+                if unit and (not p or unit < p * CRAFT_EDGE) then p, tag = unit, "craft" end
+            end
+        end
+        making[id] = nil
+    end
+    costMemo[mk] = { p = p, tag = tag }
+    return p, tag
+end
+
 -- Average price per unit for buying `qty` units by walking the listings of the last full scan, cheapest first (nil when the
 -- scan has no listings for the item, when prices come from Auctionator, or when a vendor sells it without limit).
 -- What is beyond the listed supply is priced at the dearest listing plus 25%.
 function FG:LadderAverage(id, qty)
-    if not qty or qty <= 0 or self.db.source == "auctionator" or D.vendorBuy[id] then return nil end
+    if not qty or qty <= 0 or self:UsingAuctionator() or D.vendorBuy[id] then return nil end
     local e = self.db.prices[id]
     local l = e and e.l
     if not l or #l < 2 then return nil end
@@ -374,36 +526,113 @@ function FG:ListedQuantity(id)
     return q
 end
 
--- Is the Auction House price of an item a market price? Few units listed, or a price on few units that is far above what the
--- item costs to make or the vendor pays, looks like a parked or manipulated listing.
---   returns nil (trusted, or nothing to judge by), or "thin" / "spike", and the number of units listed
+-- Is the Auction House price of an item a market price? Three signs of a parked or manipulated listing:
+--   "dear"  - on few units, a price far above the item's own usual price (its price history): the cheap ones were bought out and the
+--             rest relisted higher
+--   "thin"  - fewer than TRUST_MIN_LISTED units listed: one seller sets the price
+--   "spike" - on few units, a price far above what the item costs to make or what a vendor pays
+--   returns nil (trusted, or nothing to judge by), or one of those, and the number of units listed
+-- The lists keep the price and show a warning mark after it (FG.TrustMark): the player judges. Only what the addon picks on its own
+-- (routes, Best Crafts, the leveling plans) leaves a price out, and only one that is plainly manipulated (FG:PriceObvious): few listed or
+-- a high price alone is not enough, as some items are simply rare and dear.
 -- unitCost: what one unit costs to make (optional). Only judged against the player's own scan, which knows the quantities.
 FG.TRUST_MIN_LISTED = 4      -- 3 or fewer units listed is not a market
 FG.TRUST_SPIKE = 25          -- on 10 units or fewer, a price over this many times the cost / vendor price is distrusted
+FG.TRUST_SPIKE_CRAFT_UNITS = 40   -- ... and on up to this many units when judged against the cost of making it
+FG.TRUST_DEAR = 3            -- a price this many times its usual (the median of the earlier days of its price history) ...
+FG.TRUST_DEAR_UNITS = 20     -- ... on this many units or fewer is distrusted
 function FG:PriceTrust(id, unitCost)
     local price, tag = self:GetPrice(id)
     if not price or tag ~= "own" then return nil end
     local listed = self:ListedQuantity(id)
     if not listed then return nil end
+    if listed <= self.TRUST_DEAR_UNITS and FG.PriceStats then
+        local s = FG.PriceStats(id)
+        if s and s.ratio and s.ratio >= self.TRUST_DEAR then return "dear", listed end
+    end
     if listed < self.TRUST_MIN_LISTED then return "thin", listed end
-    if listed <= 10 then
+    -- (against what it costs to make, a few dozen units are still one seller's price: 22 cooked fish at 1g 49s from 1s 64c of raw
+    -- fish. Against the vendor price only 10 or fewer: green gear sells far above it in any number.)
+    if listed <= 10 or (unitCost and unitCost > 0 and listed <= self.TRUST_SPIKE_CRAFT_UNITS) then
         local vendor = self:VendorSellPrice(id, nil) or 0
         if price > self.TRUST_SPIKE * math.max(unitCost or 0, vendor, 1) then return "spike", listed end
     end
     return nil, listed
 end
 
+-- A price that is plainly manipulated: far above the item's own usual price on few units. What the addon picks on its own leaves it out
+-- (routes count the item at the vendor price); the lists show it with the mark.
+function FG:PriceObvious(id, unitCost)
+    return (self:PriceTrust(id, unitCost)) == "dear"
+end
+
+-- Why a price is not trusted, for the small window under the mouse on its warning mark: a title and lines { text, r, g, b }, with the
+-- numbers that made the call (nil when the price is trusted)
+function FG:TrustExplain(id, unitCost)
+    local status, listed = self:PriceTrust(id, unitCost)
+    if not status then return nil end
+    local Money = FG.FormatMoney
+    local price = self:GetPrice(id) or 0
+    local lines, title = {}, nil
+    local function Add(t, r, g, b) lines[#lines + 1] = { t, r or 1, g or 1, b or 1 } end
+    if status == "thin" then
+        title = L["Possibly manipulated: very few listed"]
+        Add((L["Only %d listed. Fewer than %d is not a market: one seller sets the price, and a few units can be parked at any price."]):format(
+            listed or 0, self.TRUST_MIN_LISTED))
+    elseif status == "spike" then
+        title = L["Possibly manipulated: far above its worth"]
+        local vendor = self:VendorSellPrice(id, nil) or 0
+        local base, what
+        if unitCost and unitCost > vendor then base, what = unitCost, L["what it costs to make"] else base, what = vendor, L["what a vendor pays"] end
+        if base > 0 then
+            Add((L["%s each on only %d listed: %d times %s (%s)."]):format(Money(math.floor(price)), listed or 0,
+                math.floor(price / base + 0.5), what, Money(math.floor(base))))
+        else
+            Add((L["%s each on only %d listed, for an item vendors pay nothing for."]):format(Money(math.floor(price)), listed or 0))
+        end
+        Add(L["A price that high on so few units is usually parked or set by one seller, not what buyers pay."])
+    elseif status == "dear" then
+        title = L["Possibly manipulated: far above its usual price"]
+        local s = FG.PriceStats(id)
+        Add((L["%s now: %.1f times its %d-day usual (%s), with only %d listed."]):format(Money(math.floor(price)), s.ratio, s.n or 0,
+            Money(math.floor(s.median or 0)), listed or 0))
+        Add(L["The cheap ones were likely bought out and the rest listed higher: it may fall back once more are posted."])
+    end
+    local perDay = self.SoldPerDay and self:SoldPerDay(id)
+    if perDay then Add((L["Sells about %s a day."]):format(FG.FormatPerDay(perDay)), 0.75, 0.75, 0.75) end
+    if status == "dear" then
+        Add(L["Lists still show this price. Routes and automatic picks count it at the vendor price until it settles."], 1, 0.82, 0)
+    else
+        Add(L["Lists still use this price: check the listings before you count on it."], 1, 0.82, 0)
+    end
+    return title, lines
+end
+
+-- the small window attached to the mouse on a warning mark
+function FG:ShowTrustTip(owner, id, unitCost)
+    local title, lines = self:TrustExplain(id, unitCost)
+    if not title then return false end
+    GameTooltip:SetOwner(owner, "ANCHOR_CURSOR")
+    GameTooltip:AddLine(title, 1, 0.6, 0.2)
+    for _, l in ipairs(lines) do GameTooltip:AddLine(l[1], l[2], l[3], l[4], true) end
+    GameTooltip:Show()
+    return true
+end
+
 -- a warning icon after a price that is not trusted
 local WARN = " |TInterface\\DialogFrame\\DialogAlertIcon:13:13|t"
+FG.TRUST_ICON = "DialogAlertIcon"   -- (how a list cell holding the mark is found)
 function FG.TrustMark(status)
     return status and WARN or ""
 end
 
 function FG.TrustText(status, listed)
     if status == "thin" then
-        return "Only " .. (listed or "a few") .. " listed: the price may be parked or manipulated, so profit uses the vendor price."
+        return "Only " .. (listed or "a few") .. " listed: the price may be parked or manipulated. Check the listings before you count on it."
     elseif status == "spike" then
-        return "The price on the " .. (listed or "few") .. " units listed is far above what this costs to make: it looks manipulated, so profit uses the vendor price."
+        return "The price on the " .. (listed or "few") .. " units listed is far above what this costs to make or a vendor pays: it may be manipulated. Check the listings before you count on it."
+    elseif status == "dear" then
+        return "The price on the " .. (listed or "few") .. " units listed is far above its usual price: it looks manipulated. Routes and automatic picks count it at the vendor price."
     end
 end
 
@@ -418,33 +647,17 @@ function FG:HasLiveData()
 end
 
 function FG:SourceDescription()
-    local src = self.db.source
-    local parts = {}
-    if self.db.scanTime and src ~= "auctionator" then
+    if self.db.scanTime then
         local age = time() - self.db.scanTime
         local txt
         if age < 120 then txt = "just now"
-        elseif age < 7200 then txt = math.floor(age / 60) .. " min ago"
-        elseif age < 172800 then txt = math.floor(age / 3600) .. " h ago"
-        else txt = math.floor(age / 86400) .. " d ago" end
-        parts[#parts + 1] = "own scan " .. txt
+        elseif age < 7200 then txt = L["%d min ago"]:format(math.floor(age / 60))
+        elseif age < 172800 then txt = L["%d h ago"]:format(math.floor(age / 3600))
+        else txt = L["%d days ago"]:format(math.floor(age / 86400)) end
+        return L["own scan "] .. txt
     end
-    if self:AuctionatorAvailable() and src ~= "own" then parts[#parts + 1] = "Auctionator" end
-    if #parts == 0 then return "no price data yet: run a Full Scan" end
-    return table.concat(parts, " + ")
-end
-
-local SOURCE_ORDER = { "auto", "own", "auctionator" }
-local SOURCE_LABEL = { auto = "Auto", own = "Own scan", auctionator = "Auctionator" }
-function FG:SourceLabel() return SOURCE_LABEL[self.db.source] or "Auto" end
-function FG:CycleSource()
-    local cur = 1
-    for i, s2 in ipairs(SOURCE_ORDER) do if s2 == self.db.source then cur = i end end
-    cur = cur % #SOURCE_ORDER + 1
-    if SOURCE_ORDER[cur] == "auctionator" and not self:AuctionatorAvailable() then
-        cur = cur % #SOURCE_ORDER + 1
-    end
-    self.db.source = SOURCE_ORDER[cur]
+    if self:AuctionatorAvailable() then return "Auctionator until your first scan" end
+    return "no price data yet: run a Full Scan"
 end
 
 ---------------------------------------------------------------------------
@@ -452,9 +665,7 @@ end
 ---------------------------------------------------------------------------
 -- The shipped data already carries each item's vendor sell price; only ask the game for items it lacks.
 function FG.ItemInfo(id)
-    -- this client has C_Item.GetItemInfo (the global GetItemInfo can be missing): the same values, in the same order
-    local f = (C_Item and C_Item.GetItemInfo) or GetItemInfo
-    if f then return f(id) end
+    if GetItemInfo then return GetItemInfo(id) end
 end
 
 function FG:VendorSellPrice(itemId, baked)
@@ -465,11 +676,31 @@ function FG:VendorSellPrice(itemId, baked)
 end
 
 -- Returns a table describing one recipe at current prices, or nil if a reagent has no price.
+-- Worked out once per recipe while the prices stay the same (FG:PriceGen): the Home page, Best Crafts, Next Hour, the crate and writ
+-- costs and the tooltips all ask for the same recipes. Each caller gets its own copy of the table (several add their own fields to
+-- it); `lines` is shared and only read.
+local evalMemo, evalGen = {}, nil
+local function Copy(t)
+    local c = {}
+    for k, v in pairs(t) do c[k] = v end
+    return c
+end
+local Eval
 function FG:EvalRecipe(r)
+    local gen = self:PriceGen()
+    if gen ~= evalGen then evalMemo, evalGen = {}, gen end
+    local hit = evalMemo[r]
+    if hit == nil then
+        hit = Eval(self, r) or false
+        evalMemo[r] = hit
+    end
+    return hit and Copy(hit) or nil
+end
+Eval = function(self, r)
     local cost = 0
     local lines = {}
     for i, g in ipairs(r[11]) do
-        local p, tag = self:ReagentPrice(g[1])
+        local p, tag = self:ReagentCost(g[1])
         if not p then return nil end
         cost = cost + p * g[2]
         lines[i] = { id = g[1], qty = g[2], price = p, tag = tag }
@@ -481,8 +712,8 @@ function FG:EvalRecipe(r)
     local trust
     if ahUnit then
         trust = self:PriceTrust(itemId, cost / math.max(yield, 1))
-        -- a price that is not a market price is not what the item will sell for: the vendor price is
-        sell = trust and vend or ahUnit * yield * (1 - self.AH_CUT)
+        -- (a price that may be manipulated is kept and marked in the lists: the player judges)
+        sell = ahUnit * yield * (1 - self.AH_CUT)
         profit = sell - cost
         margin = cost > 0 and (profit / cost * 100) or 0
     end
@@ -507,10 +738,7 @@ function FG:EvalMob(m)
         local p, tag = self:GetPrice(d[1])
         if p then
             local trust = self:PriceTrust(d[1], nil)
-            if trust then                                   -- a parked or manipulated price: the vendor price is what it is worth
-                anyTrust = trust
-                p = self:VendorSellPrice(d[1], nil) or 0
-            end
+            if trust then anyTrust = trust end              -- (kept, and marked in the list)
             local v = d[2] * d[3] * p * (1 - self.AH_CUT)
             ev = ev + v
             if self.SCARCE[d[1]] then scarce = scarce + v end
@@ -546,17 +774,9 @@ function FG:EvalGather(entry)
         end
     end
     local price, tag = self:GetPrice(id)
-    local trust, rawPrice
-    if price then
-        trust = self:PriceTrust(id, nil)
-        if trust then
-            rawPrice = price
-            local vendor = self:VendorSellPrice(id, nil) or 0
-            if vendor > 0 then price = vendor end           -- ranked by what it is really worth, flagged in the list
-        end
-    end
+    local trust = price and self:PriceTrust(id, nil)       -- (kept, and marked in the list)
     return {
-        id = id, objs = sorted, price = price, tag = tag, trust = trust, rawPrice = rawPrice,
+        id = id, objs = sorted, price = price, tag = tag, trust = trust,
         skill = minSkill or 0, bonus = (best and best[4] < 0.5) or false,
         zones = zones, listed = self:ListedQuantity(id),
     }
@@ -575,21 +795,29 @@ ev:RegisterEvent("AUCTION_HOUSE_CLOSED")
 for _, name in ipairs({
     "SKILL_LINES_CHANGED", "SPELLS_CHANGED", "GET_ITEM_INFO_RECEIVED",
     "REPLICATE_ITEM_LIST_UPDATE", "COMMODITY_SEARCH_RESULTS_UPDATED", "ITEM_SEARCH_RESULTS_UPDATED",
-    "AUCTION_ITEM_LIST_UPDATE",   -- only the old Classic auction house uses this one
 }) do
     pcall(ev.RegisterEvent, ev, name)
 end
 
 ev:SetScript("OnEvent", function(self, event, arg1, ...)
     if event == "ADDON_LOADED" and arg1 == ADDON then
-        -- the addon used to be called Capitalism: carry its saved settings and prices over once
+        -- the addon used to be called ForeverGold: carry its saved settings and prices over once, then drop the old copy
         if next(CapitalismDB or {}) == nil and type(ForeverGoldDB) == "table" then
             CapitalismDB = ForeverGoldDB
         end
+        ForeverGoldDB = nil
         CapitalismDB = CapitalismDB or {}
         CopyDefaults(CapitalismDB, defaults)
-        if CapitalismDB.source == "snapshot" then CapitalismDB.source = "auto" end   -- the snapshot no longer exists
+        CapitalismDB.source, CapitalismDB.noDataPopup = nil, nil   -- prices always come from your own scan; no "needs data" popup
         FG.db = CapitalismDB
+        if FG.ApplyLanguage then FG.ApplyLanguage(CapitalismDB.language) end       -- (before anything shows a text)
+        -- the reports of the developer commands (/cap guidecmp, perf, priceaudit, simall, selftest, the directory exports) are read
+        -- from the file after the /reload that wrote them: the next session does not carry them again
+        for _, k in ipairs({ "guideCmp", "simLog", "priceAudit", "perf", "selfTest", "dirDebug", "dirExport" }) do CapitalismDB[k] = nil end
+        -- (the guild recipe sharing of 2.3.0 test builds was removed: its lists go)
+        CapitalismDB.guildCrafters, CapitalismDB.crafterNames, CapitalismDB.shareCrafts = nil, nil, nil
+        if FG.Farm and FG.Farm.PruneStale then pcall(FG.Farm.PruneStale) end      -- routes priced by an older scan can never be used
+        if FG.PackHistory then pcall(FG.PackHistory, FG) end                       -- (old saves: the sales history as short strings)
     elseif event == "PLAYER_LOGIN" then
         FG:RefreshSkills()
         if FG.RegisterAuctionator then FG:RegisterAuctionator() end
@@ -605,8 +833,6 @@ ev:SetScript("OnEvent", function(self, event, arg1, ...)
         if FG.OnCommodityResults then FG:OnCommodityResults(arg1) end
     elseif event == "ITEM_SEARCH_RESULTS_UPDATED" then
         if FG.OnItemResults then FG:OnItemResults(arg1) end
-    elseif event == "AUCTION_ITEM_LIST_UPDATE" then
-        if FG.OnAuctionListUpdate then FG:OnAuctionListUpdate() end
     elseif event == "GET_ITEM_INFO_RECEIVED" then
         FG:OnItemNameArrived(arg1, ...)
         if FG.OnItemInfo then FG:OnItemInfo() end
@@ -622,41 +848,41 @@ SlashCmdList["CAPITALISM"] = function(msg)
     elseif msg:find("^spell") then
         -- /cap spell <spell id>: what the game's tooltip says about a recipe (tools, cast time) - for checking the data
         local sid = tonumber(msg:match("(%d+)"))
-        if not sid then FG:Print("Use /cap spell <spell id>, for example /cap spell 3501"); return end
+        if not sid then FG:Print(L["Use /cap spell <spell id>, for example /cap spell 3501"]); return end
         local lines = FG.SpellLines and FG.SpellLines(sid) or {}
-        if #lines == 0 then FG:Print("No tooltip for spell " .. sid .. " (it may not be loaded yet: try again).") return end
-        FG:Print("Spell " .. sid .. ":")
+        if #lines == 0 then FG:Print(L["No tooltip for spell "] .. sid .. L[" (it may not be loaded yet: try again)."]) return end
+        FG:Print(L["Spell "] .. sid .. ":")
         for _, l in ipairs(lines) do print("  " .. tostring(l)) end
         local tools = FG.ParseTools and FG.ParseTools(lines) or {}
-        FG:Print("Tools read: " .. (#tools > 0 and table.concat(tools, ", ") or "none"))
+        FG:Print(L["Tools read: "] .. (#tools > 0 and table.concat(tools, ", ") or "none"))
     elseif msg == "route" or msg == "route stop" then
         if FG.RouteActive and FG:RouteActive() then
             FG:RouteStop()
-            FG:Print("Route stopped.")
+            FG:Print(L["Route stopped."])
         else
-            FG:Print("No route is being followed. Open the Professions tab and press Follow.")
+            FG:Print(L["No route is being followed. Open the Professions tab and press Follow."])
         end
     elseif msg == "flights" then
         local k = FG.db.flightKnown and FG.db.flightKnown[(UnitGUID and UnitGUID("player")) or "player"] or {}
         local names = {}
         for name in pairs(k) do names[#names + 1] = name end
         table.sort(names)
-        FG:Print(("Flight points learned from your flight map: %d%s"):format(#names, #names > 0 and (": " .. table.concat(names, ", ")) or ". Open a flight map (talk to a flight master) to teach the addon."))
+        FG:Print((L["Flight points learned from your flight map: %d%s"]):format(#names, #names > 0 and (": " .. table.concat(names, ", ")) or ". Open a flight map (talk to a flight master) to teach the addon."))
     elseif msg:find("^npc") then
         -- /cap npc <npc id>: where we and QuestieDB (if installed) place an NPC - for checking the data
         local id = tonumber(msg:match("(%d+)"))
-        if not id then FG:Print("Use /cap npc <npc id>, for example /cap npc 11557"); return end
+        if not id then FG:Print(L["Use /cap npc <npc id>, for example /cap npc 11557"]); return end
         local function Show(label, list)
-            if not list or #list == 0 then FG:Print("  " .. label .. ": no coordinates"); return end
+            if not list or #list == 0 then FG:Print("  " .. label .. L[": no coordinates"]); return end
             for _, sp in ipairs(list) do
                 FG:Print(("  %s: %s (%s)  %.1f, %.1f"):format(label, FG:ZoneName(sp[1]) or "?", tostring(sp[1]), sp[3], sp[4]))
             end
         end
         local nm = rawget(_G, "NpcDB") and NpcDB.name and NpcDB.name(id)
-        FG:Print("NPC " .. id .. (nm and (" - " .. nm) or "") .. ":")
+        FG:Print(L["NPC "] .. id .. (nm and (" - " .. nm) or "") .. ":")
         Show("Capitalism!", D.npcSpots and D.npcSpots[id])
         Show("QuestieDB", FG.QuestieSpots and FG:QuestieSpots(id))
-        if not rawget(_G, "NpcDB") then FG:Print("  (QuestieDB is not installed or not loaded)") end
+        if not rawget(_G, "NpcDB") then FG:Print(L["  (QuestieDB is not installed or not loaded)"]) end
     elseif msg:find("^model") then
         local nums = {}
         for n in msg:gmatch("%-?[%d%.]+") do nums[#nums + 1] = tonumber(n) end
@@ -665,7 +891,7 @@ SlashCmdList["CAPITALISM"] = function(msg)
         if #nums == 0 then c.scale, c.x, c.y, c.z = nil, nil, nil, nil
         else c.scale, c.x, c.y, c.z = nums[1], nums[2], nums[3], nums[4] end
         if FG.ApplyPortraitCamera then FG:ApplyPortraitCamera() end
-        FG:Print(("Portrait camera: distance %s, x %s, y %s, z %s  (/cap model alone resets it)"):format(
+        FG:Print((L["Portrait camera: distance %s, x %s, y %s, z %s  (/cap model alone resets it)"]):format(
             tostring(c.scale or 1.55), tostring(c.x or 0), tostring(c.y or 0), tostring(c.z or 0)))
     elseif msg == "guidecmp" then
         -- our routes next to Wowhead's step-by-step guides (Data_Spawns.lua: FG.Data.guideCmp), priced with the same scan
@@ -727,15 +953,15 @@ SlashCmdList["CAPITALISM"] = function(msg)
             end
         end
         FG.db.guideCmp = out
-        FG:Print("guidecmp done: /reload to write CapitalismDB.guideCmp to disk.")
+        FG:Print(L["guidecmp done: /reload to write CapitalismDB.guideCmp to disk."])
     elseif msg == "planstats" or msg == "planstats debug" then
         -- how often the leveling plan was made again this session, and how long that took; "debug" prints every plan as it is made
         local s = FG.planStats or { made = 0, kept = 0, ms = 0, maxMs = 0 }
-        FG:Print(("Leveling plans this session: %d made (%.0f ms on average, longest %.0f ms), %d kept after a bag change."):format(
+        FG:Print((L["Leveling plans this session: %d made (%.0f ms on average, longest %.0f ms), %d kept after a bag change."]):format(
             s.made, s.made > 0 and s.ms / s.made or 0, s.maxMs, s.kept))
         if msg == "planstats debug" then
             FG.db.planDebug = not FG.db.planDebug or nil
-            FG:Print("Printing each plan as it is made: " .. (FG.db.planDebug and "on" or "off"))
+            FG:Print(L["Printing each plan as it is made: "] .. (FG.db.planDebug and "on" or "off"))
         end
     elseif msg == "perf" then
         -- how long the planner takes (milliseconds), cold and warm: written to CapitalismDB.perf (read it after /reload)
@@ -760,7 +986,7 @@ SlashCmdList["CAPITALISM"] = function(msg)
         end
         if FG.M and FG.M.Ensure then T("modern window build", function() FG.M.Ensure() end) end
         FG.db.perf = out
-        FG:Print("perf done: /reload to write CapitalismDB.perf to disk.")
+        FG:Print(L["perf done: /reload to write CapitalismDB.perf to disk."])
     elseif msg == "priceaudit" then
         -- where the costs of the leveling routes come from: written to CapitalismDB.priceAudit (read it after /reload)
         local out = { scanAgeHours = FG.db.scanTime and (time() - FG.db.scanTime) / 3600 or -1, source = FG.db.source, items = 0 }
@@ -794,7 +1020,7 @@ SlashCmdList["CAPITALISM"] = function(msg)
             out[key] = rec
         end
         FG.db.priceAudit = out
-        FG:Print("priceaudit done: /reload to write CapitalismDB.priceAudit to disk.")
+        FG:Print(L["priceaudit done: /reload to write CapitalismDB.priceAudit to disk."])
     elseif msg == "simall" then
         -- the gathering routes for every race, written to CapitalismDB.simLog (read it after /reload): for checking the starting zones
         local races = { "Human", "Dwarf", "Gnome", "NightElf", "Orc", "Troll", "Tauren", "Scourge", "SkyborneAlliance", "SkyborneHorde" }
@@ -822,19 +1048,19 @@ SlashCmdList["CAPITALISM"] = function(msg)
         end
         FG.testRace = nil
         FG.db.simLog = out
-        FG:Print("simall done: /reload to write CapitalismDB.simLog to disk.")
+        FG:Print(L["simall done: /reload to write CapitalismDB.simLog to disk."])
     elseif msg:find("^gather") then
         local key = msg:match("^gather%s+(%S+)") or "mining"
         local plan = FG.GatherPlan and FG:GatherPlan(key, 1, 300)
         local rows = FG.Data[key == "herbalism" and "herbs" or "ores"]
         local first = rows and rows[1] and rows[1][2] and rows[1][2][1]
-        FG:Print(("gather %s: nodes=%s steps=%d rows=%s first=%s req=%s rate=%s"):format(key, tostring(plan and plan.nodes), plan and #plan.steps or -1,
+        FG:Print((L["gather %s: nodes=%s steps=%d rows=%s first=%s req=%s rate=%s"]):format(key, tostring(plan and plan.nodes), plan and #plan.steps or -1,
             tostring(rows and #rows), tostring(first and first[1]), tostring(first and first[2]), tostring(first and first[4])))
     elseif msg == "selftest" then
         if FG.SelfTest then FG:SelfTest() end
     elseif msg == "legs" then
         FG.db.legsDebug = FG.FarmRun.DebugLegs()
-        FG:Print("Legs written to the saved variables (legsDebug).")
+        FG:Print(L["Legs written to the saved variables (legsDebug)."])
     elseif msg == "mask" then
         -- how much of each zone's map is the zone itself (the game's continent map decides)
         local out = {}
@@ -851,9 +1077,9 @@ SlashCmdList["CAPITALISM"] = function(msg)
         end
         table.sort(out)
         FG.db.maskDebug = table.concat(out, "; ")
-        FG:Print("Zone masks: " .. FG.db.maskDebug:sub(1, 240) .. " ... (written to the saved variables)")
+        FG:Print(L["Zone masks: "] .. FG.db.maskDebug:sub(1, 240) .. L[" ... (written to the saved variables)"])
     elseif msg == "dir export" then
-        if FG.Dir then FG:Print(("%d auctioneers written to the saved variables (reload to save them)."):format(FG.Dir.ExportAuctioneers())) end
+        if FG.Dir then FG:Print((L["%d auctioneers written to the saved variables (reload to save them)."]):format(FG.Dir.ExportAuctioneers())) end
     elseif msg == "dir" then
         if FG.Dir then FG:Print(FG.Dir.Stats()) end
     elseif msg == "ledger test" then
@@ -867,48 +1093,71 @@ SlashCmdList["CAPITALISM"] = function(msg)
         if want == "on" then
             if cur ~= "3" then FG.db.softInteractWas = cur end
             if SetCVar then SetCVar("SoftTargetInteract", "3") end
-            FG:Print("Node detection on: walking up to a vein or a herb of your route shows \"Node detected\" (the game's interact targeting is on for keyboard and mouse now; /cap detect off puts it back).")
+            FG:Print(L["Node detection on: walking up to a vein or a herb of your route shows \"Node detected\" (the game's interact targeting is on for keyboard and mouse now; /cap detect off puts it back)."])
         elseif want == "off" then
             if SetCVar then SetCVar("SoftTargetInteract", FG.db.softInteractWas or "1") end
             FG.db.softInteractWas = nil
-            FG:Print("Node detection off: the game's interact targeting is back to how it was.")
+            FG:Print(L["Node detection off: the game's interact targeting is back to how it was."])
         else
-            FG:Print(("Node detection is %s. Use /cap detect on or /cap detect off."):format((cur == "2" or cur == "3") and "on" or "off"))
+            FG:Print((L["Node detection is %s. Use /cap detect on or /cap detect off."]):format((cur == "2" or cur == "3") and "on" or "off"))
         end
     elseif msg:find("^terrain spread") then
         -- /cap terrain spread <yards>: how far round you the ground counts as walkable while you walk (0 = only the ground you walk on)
         local v = tonumber(msg:match("(%d+)"))
         if v then FG.db.terrainSpread = math.max(0, math.min(80, v)) end
         local now = FG.Terrain and FG.Terrain.SpreadYards and FG.Terrain.SpreadYards() or 0
-        FG:Print(("Map data: the ground within %d yards of you counts as walkable while you walk%s. Use /cap terrain spread <0-80>."):format(now,
+        FG:Print((L["Map data: the ground within %d yards of you counts as walkable while you walk%s. Use /cap terrain spread <0-80>."]):format(now,
             now == 0 and " (off: only the ground you walk on)" or ""))
     elseif msg == "terrain" or msg == "mapdata" then
         if FG.TerrainUI then FG.TerrainUI.Toggle() end
     elseif msg == "minimap" then
         FG.db.minimapButton = not (FG.db.minimapButton ~= false)
         if FG.UpdateMinimapButton then FG:UpdateMinimapButton() end
-        FG:Print("Minimap button " .. (FG.db.minimapButton and "shown." or "hidden. Type /cap minimap to show it again."))
+        FG:Print(L["Minimap button "] .. (FG.db.minimapButton and L["shown."] or L["hidden. Type /cap minimap to show it again."]))
+    elseif msg == "settings" or msg == "options" or msg == "config" then
+        if FG.M and FG.M.Ensure then
+            if not FG.M.Ensure():IsShown() then FG:ToggleUI(true) end
+            FG.M.Show("settings")
+        end
     elseif msg == "setup" or msg == "style" then
         if FG.ShowSetup then FG:ShowSetup() end
     elseif msg == "reset" then
         FG.db.pos = nil
         if FG.ResetPosition then FG:ResetPosition() end
-        FG:Print("Window position reset.")
+        FG:Print(L["Window position reset."])
     elseif msg == "clear" then
         FG.db.prices = {}
         FG.db.history, FG.db.historyTime = nil, nil
         FG.db.scanTime = nil
-        FG:Print("Stored scan data and sales history cleared; run a Full Scan to get prices again.")
+        FG:Print(L["Stored scan data and sales history cleared; run a Full Scan to get prices again."])
         if FG.RefreshUI then FG:RefreshUI() end
+    elseif msg == "errors" or msg == "errors clear" then
+        if msg == "errors clear" then FG.db.errors = {}; FG:Print(L["Error log cleared."])
+        elseif FG.ShowErrors then FG:ShowErrors() end
+    elseif msg == "locale" then
+        local n, list = 0, {}
+        for k in pairs(FG.LocaleMissing or {}) do n = n + 1; if #list < 15 then list[#list + 1] = k end end
+        FG:Print((L["Language %s: %d texts shown this session have no translation yet."]):format(FG.LOCALE, n))
+        for _, k in ipairs(list) do print("   " .. k) end
+    elseif msg == "fishing" or msg == "fish" then
+        if FG.PrintFishing then FG.PrintFishing() end
+    elseif msg == "cd" or msg == "cooldowns" then
+        if FG.Cooldowns then pcall(FG.Cooldowns.Update); FG.Cooldowns.Print() end
+    elseif msg == "tracker" then
+        if FG.ToggleTracker then FG:ToggleTracker() end
     elseif msg == "auto" then
         FG.db.autoShow = not FG.db.autoShow
-        FG:Print("Auto-open with the Auction House: " .. (FG.db.autoShow and "on" or "off"))
+        FG:Print(L["Auto-open with the Auction House: "] .. (FG.db.autoShow and "on" or "off"))
     elseif msg == "help" or msg == "?" then
-        FG:Print("/cap - open or close the window anywhere (scans and Purchase still need the Auction House)")
-        FG:Print("/cap scan - run a full Auction House scan")
-        FG:Print("/cap model <distance> <x> <y> <z> - adjust how the NPC head is framed in the recipe dialog")
-        FG:Print("/cap auto - toggle opening automatically with the Auction House")
-        FG:Print("/cap reset - reset window position;  /cap clear - forget stored scan data")
+        FG:Print(L["/cap - open or close the window anywhere (scans and Purchase still need the Auction House)"])
+        FG:Print(L["/cap scan - run a full Auction House scan"])
+        FG:Print(L["/cap model <distance> <x> <y> <z> - adjust how the NPC head is framed in the recipe dialog"])
+        FG:Print(L["/cap auto - toggle opening automatically with the Auction House"])
+        FG:Print(L["/cap reset - reset window position;  /cap clear - forget stored scan data"])
+        FG:Print(L["/cap tracker - start or stop the profit tracker;  /cap minimap - show or hide the minimap button"])
+        FG:Print(L["/cap settings - open the settings"])
+        FG:Print(L["/cap cd - profession cooldowns (Mooncloth, transmutes, Salt Shaker) of all your characters"])
+        FG:Print(L["/cap errors - copy the error log (for a bug report);  /cap errors clear - empty it"])
     else
         if FG.ToggleUI then FG:ToggleUI(true) end
     end

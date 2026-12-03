@@ -3,7 +3,7 @@
 --
 -- For every recipe of a profession the player has:
 --   * unit profit = what one craft sells for after the Auction House cut and a slippage haircut, minus the materials; a price that
---     is not a market price (see FG:PriceTrust) is replaced by the vendor price
+--     is plainly manipulated (see FG:PriceObvious) is replaced by the vendor price
 --   * how many to make = the units the market takes in a few days (from the player's own scans: sales per day, else a share of
 --     what is listed), never more than a sensible batch
 --   * total profit = crafts x unit profit; recipes with proven sales rank ahead of unproven ones
@@ -40,37 +40,24 @@ end
 local function ScanProfessionWindow()
     local known = KnownTable(true)
     if not known then return end
-    local n = 0
+    local n, added = 0, 0
     if C_TradeSkillUI and C_TradeSkillUI.GetAllRecipeIDs and C_TradeSkillUI.GetRecipeInfo then
         local ok, ids = pcall(C_TradeSkillUI.GetAllRecipeIDs)
         if ok and type(ids) == "table" then
             for _, id in ipairs(ids) do
                 local ok2, info = pcall(C_TradeSkillUI.GetRecipeInfo, id)
-                if ok2 and type(info) == "table" and info.learned then known[id] = true; n = n + 1 end
+                if ok2 and type(info) == "table" and info.learned then
+                    if not known[id] then known[id] = true; added = added + 1 end
+                    n = n + 1
+                end
             end
         end
     end
-    if n == 0 and GetNumTradeSkills and GetTradeSkillInfo and GetTradeSkillRecipeLink then
-        for i = 1, GetNumTradeSkills() do
-            local _, kind = GetTradeSkillInfo(i)
-            if kind and kind ~= "header" then
-                local link = GetTradeSkillRecipeLink(i)
-                local id = link and tonumber(link:match("enchant:(%d+)") or link:match("spell:(%d+)"))
-                if id then known[id] = true end
-            end
-        end
+    -- the window sends updates while it is open (after every craft): lists and costs are worked out again only when a recipe is new
+    if added > 0 then
+        FG.bestCache = nil
+        FG.craftGen = (FG.craftGen or 0) + 1      -- (reagent costs that craft what you know are worked out again)
     end
-    if GetNumCrafts and GetCraftInfo and GetCraftRecipeLink then          -- the Enchanting window of older clients
-        for i = 1, GetNumCrafts() do
-            local _, _, kind = GetCraftInfo(i)
-            if kind and kind ~= "header" then
-                local link = GetCraftRecipeLink(i)
-                local id = link and tonumber(link:match("enchant:(%d+)") or link:match("spell:(%d+)"))
-                if id then known[id] = true end
-            end
-        end
-    end
-    FG.bestCache = nil
 end
 
 function FG:IsRecipeKnown(sid)
@@ -78,6 +65,36 @@ function FG:IsRecipeKnown(sid)
     if k and k[sid] then return true end
     local ok, r = pcall(function() return (IsPlayerSpell and IsPlayerSpell(sid)) or (IsSpellKnown and IsSpellKnown(sid)) end)
     return ok and r and true or false
+end
+
+-- The rows of D.recipes carry Wowhead's recipe id, not the spell the profession window lists (and that IsRecipeKnown keeps). The spells
+-- come from D.leveling (spell ids), matched by the profession and the item made. A row with no match keeps its own id.
+local spellIndex
+local function RecipeSpells(r)
+    if not spellIndex then
+        spellIndex = {}
+        for key, rows in pairs(D.leveling or {}) do
+            for _, l in ipairs(rows) do
+                if l[8] and l[8] ~= 0 then
+                    local k = key .. ":" .. l[8]
+                    spellIndex[k] = spellIndex[k] or {}
+                    table.insert(spellIndex[k], l[1])
+                end
+            end
+        end
+    end
+    local prof = FG.PROF[r[2]]
+    return prof and spellIndex[(prof.key or prof.name:lower()) .. ":" .. r[4]] or { math.abs(r[1]) }
+end
+FG.RecipeSpells = RecipeSpells
+
+-- is the D.recipes row r known to the character? Returns the spell that is known (else the first spell of the recipe) too.
+function FG:IsCraftKnown(r)
+    local spells = RecipeSpells(r)
+    for _, sid in ipairs(spells) do
+        if self:IsRecipeKnown(sid) then return true, sid end
+    end
+    return false, spells[1]
 end
 
 local ev = CreateFrame("Frame")
@@ -101,9 +118,11 @@ function FG:MarketUnits(item, days)
     if perDay then k = math.ceil(perDay * days)
     elseif listed then k = math.floor(listed * 0.3)
     else k = 3 end
-    k = math.max(3, k)
+    -- measured sales decide (a slow seller gets one craft, not three: seen in game, "Craft 3 ... sells up to 0 a day"); a guess
+    -- from the listings or nothing at all gets a few. Only an item that does sell counts as proven.
+    k = math.max(perDay and 1 or 3, k)
     if listed then k = math.min(k, math.max(listed, 5)) end
-    return k, perDay ~= nil, perDay
+    return k, (perDay or 0) > 0, perDay
 end
 
 ---------------------------------------------------------------------------
@@ -118,13 +137,28 @@ local function FeeBySpell()
     return FG.feeIndex
 end
 
+-- spells with a shared cooldown (Mooncloth, transmutes): D.leveling column 13
+local cooldownSpells
+local function IsCooldownCraft(r)
+    if not cooldownSpells then
+        cooldownSpells = {}
+        for _, rows in pairs(D.leveling or {}) do
+            for _, l in ipairs(rows) do if l[13] == 1 then cooldownSpells[l[1]] = true end end
+        end
+    end
+    for _, sid in ipairs(RecipeSpells(r)) do if cooldownSpells[sid] then return true end end
+    return false
+end
+FG.IsCooldownCraft = IsCooldownCraft
+
 local function Evaluate(self, r, rank)
     local e = self:EvalRecipe(r)
     if not e then return nil end
     local yield = (r[5] and r[5] > 0) and r[5] or 1
     local vendor = e.vendor or 0
     local sellHair
-    if e.trust or not e.ahUnit then
+    local obvious = e.trust == "dear"                       -- (plainly manipulated: see FG:PriceObvious)
+    if obvious or not e.ahUnit then
         sellHair = vendor                                   -- not a market price (or no price): what the vendor pays
     else
         sellHair = math.max(vendor, e.ahUnit * yield * (1 - self.AH_CUT) * (1 - HAIRCUT))
@@ -132,10 +166,10 @@ local function Evaluate(self, r, rank)
     local unitProfit = sellHair - e.cost
     if unitProfit <= 0 then return nil end
     local units, proven, perDay = self:MarketUnits(r[4], CRAFT_DAYS)
-    if e.trust or not e.ahUnit then units, proven = 10, false end
+    if obvious or not e.ahUnit then units, proven = 10, false end
     local crafts = math.min(MAX_CRAFTS, math.max(1, math.ceil(units / yield)))
-    local mats = 0
-    for _, l in ipairs(e.lines) do mats = mats + 1 end
+    e.cooldown = IsCooldownCraft(r)
+    if e.cooldown then crafts = 1 end                   -- one craft per cooldown, however much the market takes
     -- how many crafts the materials in the bags already cover
     local covered
     for _, l in ipairs(e.lines) do
@@ -148,7 +182,8 @@ local function Evaluate(self, r, rank)
     e.proven, e.coveredCrafts = proven, covered or 0
     e.score = e.totalProfit * (proven and 1 or UNPROVEN)
     e.itemId, e.name = r[4], D.names[r[4]] or FG:ItemName(r[4])
-    local cast = D.castTime and D.castTime[r[1]]
+    local cast
+    for _, sid in ipairs(RecipeSpells(r)) do cast = cast or (D.castTime and D.castTime[sid]) end
     e.seconds = crafts * (math.max(cast or 3, 1.5) + 0.5)
     e.perDay = perDay
     e.margin = e.cost > 0 and (unitProfit / e.cost * 100) or 0
@@ -157,7 +192,7 @@ end
 
 -- returns { craft = { entries }, learn = { entries } }, cached until a scan, a price source change or a recipe learned
 function FG:BestCrafts()
-    local stamp = tostring(self.db and self.db.scanTime or 0) .. "|" .. (self.db and self.db.source or "")
+    local stamp = self:PriceGen()
     local c = self.bestCache
     if c and c.stamp == stamp then return c end
     c = { stamp = stamp, craft = {}, learn = {} }
@@ -168,7 +203,7 @@ function FG:BestCrafts()
         local prof = FG.PROF[r[2]]
         local rank = prof and self:SkillRank(prof.line)
         if rank and r[3] <= rank + LEARN_SOON then
-            local known = self:IsRecipeKnown(r[1])
+            local known, sid = self:IsCraftKnown(r)
             if known and r[3] <= rank then
                 local e = Evaluate(self, r, rank)
                 if e then e.known = true; c.craft[#c.craft + 1] = e end
@@ -178,7 +213,7 @@ function FG:BestCrafts()
                     e.known = false
                     e.soon = r[3] > rank
                     local data = D.recipeSrc and D.recipeSrc[r[1]]
-                    local f = fees[r[1]]
+                    local f = fees[sid]
                     if data then
                         local ordered = self.OrderedSources and self:OrderedSources(data)
                         e.first = ordered and ordered[1] and ordered[1].s or nil

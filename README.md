@@ -10,6 +10,8 @@ Every number is priced from your own server's Auction House.
 
 Open it with `/cap`, the minimap button, or automatically beside the Auction House.
 
+**Not sure what to do with your next hour?** The **Next Hour** page ranks every way to make gold the addon knows (crafts, gathering and combat routes, elite hunts, dungeon runs, writs, fishing, flips and selling your bags) by gold an hour, and plans the best mix for the next 60 minutes.
+
 ---
 
 ## 📊 Auction House intelligence
@@ -17,14 +19,18 @@ Open it with `/cap`, the minimap button, or automatically beside the Auction Hou
 A price on its own doesn't tell you much. Capitalism! turns your scans into **market data you can act on**.
 
 - **One-click Full Scan** reads the entire Auction House in a single request. A live cooldown timer and progress bar sit on the button, and Auctionator prices are used automatically if you have it.
-- **Sales per day, from your own scans.** Capitalism! compares each scan with the last one, counts the listings that disappeared, and leaves out the ones that simply expired. Averaged over two weeks, that gives a real estimate of **how fast an item sells**, not just what it's listed for.
+- **Prices that one stray listing can't fake.** An item's price is the average of its 5 cheapest units, not a single lucky auction. The cheapest listing is still shown beside it.
+- **Sales per day, from your own scans.** Capitalism! compares each scan with the last one and counts the listings that disappeared near the market price. Listings that simply expired, and pricey ones that were cancelled or reposted, are left out. Averaged over two weeks, that gives an estimate of **how fast an item sells**, shown as an upper limit.
 - **Listings and vendor value** for every item you've scanned. Browse them all in the built-in item list.
-- **Price warnings ⚠** mark items whose price might not hold:
-  - only one or two are listed;
-  - the price is far above what a vendor pays;
+- **Price warnings ⚠** mark items whose price might not hold. Hover the mark to see why, with the numbers behind it:
+  - only a few are listed;
+  - the price is far above what it costs to make or what a vendor pays;
+  - the price is far above the item's own usual price, so the cheap ones were likely bought out;
   - you'd bring more to market than it sells in a session.
+
+  Lists keep the price and show the mark, so you decide. Routes and automatic picks leave out only a price that is plainly manipulated.
 - **Never stale.** No market prices ship with the addon. Everything comes from **your server, right now**.
-- **Prices in every tooltip**, so you know what an item is worth the moment you loot it.
+- **Prices in every tooltip**, so you know what an item is worth the moment you loot it, plus what it costs to craft, how fast it sells, whether it's cheap or dear against its last 10 days, and what it disenchants into. Each part can be switched off.
 
 All of this feeds every other feature: profit, leveling costs, farming routes and crate costs all use the same live prices.
 
@@ -39,6 +45,12 @@ All of this feeds every other feature: profit, leveling costs, farming routes an
   - how many sell per day.
 
   Sort by profit to see what's worth crafting today, and by sales per day to see what will actually sell.
+- **Every profession that makes something to sell:** Alchemy, Blacksmithing, Cooking, Enchanting (wands, oils, rods), Engineering, First Aid, Leatherworking, Smelting and Tailoring, including Forever's new gear sets.
+- **Craft or buy:** a material you know how to make (bars, bolts, cured hides) is costed at its crafting price when that's clearly cheaper than buying it. You can switch this off in Settings.
+- **Vendor prices learned as you play:** every merchant you visit teaches Capitalism! what it sells, so thread, vials, dyes and flux are costed at the vendor price.
+- **Cooldown crafts** such as Mooncloth and transmutes are suggested once per cooldown, never as "make 20". A **cooldown tracker** shows when each of your characters can craft them again and tells you when one is ready.
+- **Disenchanting:** what every green, blue and purple item disenchants into, and an Economy page that says the best use of everything in your bags: disenchant, auction, vendor or keep.
+- **Alts and banks:** what your other characters hold, right in the item tooltip.
 - **Vendor flips:** recipes whose materials a vendor sells. Buy, craft and sell on the AH, with no farming needed.
 - **Recipes worth farming:** what every pattern, plan and recipe sells for, how fast it sells, and exactly where to get it.
 - **Craft Queue:** queue as many crafts as you like and get **one combined shopping list**:
@@ -141,19 +153,24 @@ Capitalism! takes you there with a **GPS arrow**: to any NPC, recipe source or f
   - a 14-day chart and your best earners;
   - gold across all your characters.
 - **Live gold per hour** while you farm. Every looted item counts at its market value.
-- **Manual tracker** for anything else, such as questing or your own routes. It survives /reload, logouts and disconnects.
+- **Manual tracker** for anything else, such as questing or your own routes. It survives /reload, logouts and disconnects, and swapping gear or equipment sets doesn't count as loot.
+- **Stacked auctions that sell a few at a time** are booked piece by piece, from the sale mail.
 
 ## 🛠️ And more
 
+- **In your language:** English, German, French, Spanish and Russian.
 - **Modern and Classic windows:** pick your style the first time you open the addon and switch anytime.
 - **Minimap button:** move it anywhere around the minimap.
 - **Window placement:** the window opens beside the Auction House, or you can lock it in place.
+- **Options > AddOns entry** and **key bindings** to open the window and to start or stop the profit tracker.
+- **Routes keep up with the market:** after a new scan your saved routes are re-priced instantly instead of being worked out again.
 
 ---
 
 ## Install
 
-1. Copy the **`Capitalism`** folder into `World of Warcraft\_forever_\Interface\AddOns\`. The game expects `AddOns\Capitalism\Capitalism.toc`.
+1. Copy both folders, **`Capitalism`** and **`Capitalism_Routes`**, into `World of Warcraft\_forever_\Interface\AddOns\`. The game expects `AddOns\Capitalism\Capitalism.toc`.
+   `Capitalism_Routes` holds the spawn points and combat data for routes. It is only loaded when a route needs it, so it costs no memory until then. Keep it enabled in the AddOns list.
 2. Start the game and open the Auction House, or type `/cap`.
 3. Run a **Full Scan** once to fill in every price.
 
@@ -161,6 +178,9 @@ Commands:
 - `/cap` opens the window.
 - `/cap reset` moves the window back to the center.
 - `/cap setup` lets you choose the window style again.
+- `/cap tracker` starts or stops the profit tracker.
+- `/cap errors` opens the error log, ready to copy into a bug report.
+- `/cap help` lists every command.
 
 Game data (spawns, drop rates, recipes, trainers and NPCs) comes from Wowhead's WoW Forever pages, as of November 2026.
 

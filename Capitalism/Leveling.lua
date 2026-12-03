@@ -10,6 +10,7 @@
 -- Orange recipes get a small bonus (yellow ones count 15% more expensive), so yellow recipes are only chosen where
 -- they are clearly cheaper or where no orange recipe exists - the "crunch" levels.
 local ADDON, FG = ...
+local LT = FG.L
 local D = FG.Data
 
 local YELLOW_PENALTY = 1.15
@@ -75,11 +76,30 @@ end
 
 function FG:LevelRecipes(key) return Prepare(key) end
 
+-- WoW Forever's Legacy Tree talent "Working Overtime" (spell 1225451): "Increases your chance to gain a skill increase from using any
+-- primary, secondary, or class-based tradeskill by 10%". Taken as 10 points more on any chance below certain (an orange craft is
+-- certain already; a gray one stays at nothing). db.workingOvertime: nil = read from the character, true / false = set by hand.
+FG.OVERTIME_SPELL, FG.OVERTIME_BONUS = 1225451, 0.10
+local overtime, overtimeT
+function FG.SkillUpBonus()
+    local set = FG.db and FG.db.workingOvertime
+    if set ~= nil then return set and FG.OVERTIME_BONUS or 0 end
+    if overtime == nil or (GetTime and GetTime() - (overtimeT or 0) > 30) then
+        local ok, has = pcall(function() return IsPlayerSpell and IsPlayerSpell(FG.OVERTIME_SPELL) end)
+        overtime, overtimeT = (ok and has) and true or false, GetTime and GetTime() or 0
+    end
+    return overtime and FG.OVERTIME_BONUS or 0
+end
+local function WithBonus(c)
+    if c <= 0 or c >= 1 then return c end
+    return math.min(1, c + FG.SkillUpBonus())
+end
+
 -- chance that one craft at skill s raises the skill
 function FG.LevelChance(rec, s)
     if s < rec.L or s >= rec.Z then return 0 end
     if s < rec.Y then return 1 end
-    return (rec.Z - s) / (rec.Z - rec.Y)
+    return WithBonus((rec.Z - s) / (rec.Z - rec.Y))
 end
 
 -- "orange" / "yellow" / "green" / "gray" at skill s
@@ -165,7 +185,7 @@ function FG:LevelMarket(rec, unitCost)
     local price = self:GetPrice(item)
     if not price then return nil, 0 end
     local listed = self:ListedQuantity(item)
-    if self:PriceTrust(item, unitCost) then return nil, 0 end          -- thin or spiking: not a market (see Core.lua)
+    if self:PriceObvious(item, unitCost) then return nil, 0 end        -- plainly manipulated: not a market (see Core.lua)
     local perDay = self.SoldPerDay and self:SoldPerDay(item)
     local k
     if perDay then k = math.ceil(perDay * AH_SELL_DAYS)
@@ -236,10 +256,6 @@ function FG:LevelCraftSeconds(rec)
         local ok, info = pcall(C_Spell.GetSpellInfo, rec.sid)
         ms = ok and type(info) == "table" and info.castTime or nil
     end
-    if not ms and GetSpellInfo then
-        local ok, _, _, _, cast = pcall(GetSpellInfo, rec.sid)
-        ms = ok and cast or nil
-    end
     local secs = math.max((ms and ms > 0) and ms / 1000 or 0, 1.5) + 0.5
     if ms then rec.secs = secs end            -- (not remembered while the game has not loaded the spell yet)
     return secs
@@ -258,10 +274,6 @@ local function OwnedCount(id)
     local n
     if C_Item and C_Item.GetItemCount then
         local ok, c = pcall(C_Item.GetItemCount, id, true)
-        if ok and c then n = c end
-    end
-    if not n and GetItemCount then
-        local ok, c = pcall(GetItemCount, id, true)
         if ok and c then n = c end
     end
     n = n or 0
@@ -484,6 +496,7 @@ function FG:PatternAvail(pat)
         elseif k == "d" or k == "o" then a.drop = true end
     end
     local bind
+    local GetItemInfo = C_Item and C_Item.GetItemInfo
     if pat.item and GetItemInfo then
         local ok, b = pcall(function() return select(14, GetItemInfo(pat.item)) end)
         bind = ok and tonumber(self.Plain and self.Plain(b) or b) or nil
@@ -518,7 +531,7 @@ function FG:QuestInfo(id)
 end
 
 function FG:QuestDone(id)
-    local f = (C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted) or IsQuestFlaggedCompleted
+    local f = C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted
     if not f then return false end
     local ok, done = pcall(f, id)
     return ok and self.Plain(done) == true
@@ -614,7 +627,8 @@ function FG:QuestText(q)
         lines[#lines + 1] = ("Needs %s %d"):format(SKILL_NAMES[q.skill[1]] or "skill", q.skill[2] or 0)
     end
     if q.rep then
-        local fname = GetFactionInfoByID and self.Plain((GetFactionInfoByID(q.rep[1]))) or nil
+        local data = C_Reputation and C_Reputation.GetFactionDataByID and C_Reputation.GetFactionDataByID(q.rep[1])
+        local fname = type(data) == "table" and self.Plain(data.name) or nil
         local stand = "Neutral"
         for _, s in ipairs(STANDINGS) do if (q.rep[2] or 0) >= s[1] then stand = s[2] break end end
         lines[#lines + 1] = ("Needs %s with %s"):format(stand, fname or ("faction " .. q.rep[1]))
@@ -636,19 +650,19 @@ function FG:NavToQuest(id)
     if not q then return false end
     local st = q.starter or {}
     if st[1] == "i" then
-        self:Print(("%s starts from the item %s."):format(q.name, st[3] or "?"))
+        self:Print((LT["%s starts from the item %s."]):format(q.name, st[3] or "?"))
         return false
     end
     local s = self:QuestSpots(q)[1]
     if not s then
-        self:Print(("No position known for %s (%s)."):format(st[3] or "the quest giver", q.name))
+        self:Print((LT["No position known for %s (%s)."]):format(st[3] or "the quest giver", q.name))
         return false
     end
     local who = st[3] or q.name
     self:SetWaypoint(s.mapID, s.x, s.y, who)
     self:OpenMap(s.mapID)
     if self.NavSet then self:NavSet({ map = s.mapID, x = s.x, y = s.y, name = who, zone = s.zone }) end
-    self:Print(("Pick up %s from %s in %s (%.1f, %.1f)."):format(q.name, who, s.zone or "?", s.x, s.y))
+    self:Print((LT["Pick up %s from %s in %s (%.1f, %.1f)."]):format(q.name, who, s.zone or "?", s.x, s.y))
     return true
 end
 
@@ -1080,6 +1094,7 @@ function FG.IsGatherKey(key) return KINDS[key] ~= nil end
 -- skill and the highest skill the player's rank allows (75, 150...), or nil when the profession is not learned
 function FG:GatherRank(key)
     local k = KINDS[key]
+    if k and k.lock then return self:LockRank() end                       -- Lockpicking is a skill line, not a profession (Lockpicking.lua)
     if not (k and GetProfessions and GetProfessionInfo) then return nil end
     local ok, a, b, c, d, e = pcall(GetProfessions)
     if not ok then return nil end
@@ -1147,6 +1162,7 @@ end
 
 -- node list of one kind: { name, req, sample, zones, item, rate }
 local cache = {}
+FG.OnRouteData(function() for k in pairs(cache) do cache[k] = nil end end)   -- (node lists made without the spawns)
 -- skinning: one "node" per kind of beast. The skill needed to skin a beast depends on its level (FG.SkinSkillFor)
 local function MobNodes(k)
     local list = {}
@@ -1271,7 +1287,7 @@ function FG.GatherChance(node, s)
     if s < R then return 0 end
     if s < R + 25 then return 1 end
     if s >= R + 100 then return 0 end
-    return (R + 100 - s) / 75
+    return WithBonus((R + 100 - s) / 75)
 end
 
 function FG.GatherColor(node, s)
@@ -1322,6 +1338,11 @@ end
 function FG:GatherPlan(key, from, to, opts)
     opts = opts or {}
     local k = KINDS[key]
+    if k and k.lock then return self:LockPlan(from, to, opts) end           -- (Lockpicking.lua)
+    if k and k.fish then return self:FishPlan(from, to, opts) end           -- (FishingGuide.lua)
+    -- the spawns of each node decide the zones (Capitalism_Routes, loaded the first time). The overview cards only count nodes and pass
+    -- noLoad: without spawns every zone counts, which gives the same count.
+    if not opts.noLoad then FG.NeedRouteData() end
     local nodes = Nodes(key)
     from = math.max(1, math.floor(from or 1))
     to = math.min(300, math.floor(to or 300))
@@ -1540,7 +1561,7 @@ FG.planStats = { made = 0, kept = 0, ms = 0, maxMs = 0 }
 
 function FG:LevelPlanCached(key, from, to, opts)
     opts = opts or {}
-    local stamp = tostring(self.db and self.db.scanTime or 0) .. "|" .. tostring(self.db and self.db.source or "")
+    local stamp = tostring(self.db and self.db.scanTime or 0) .. "|" .. tostring(self.db and self.db.source or "") .. "|" .. FG.SkillUpBonus()
     if stamp ~= planCacheStamp then planCache, planCacheStamp = {}, stamp end
     local k = ("%s:%d:%d:%d%d%d"):format(key, from or 1, to or 300, opts.vendor and 1 or 0, opts.drops and 1 or 0, opts.ah and 1 or 0)
     local hit = planCache[k]
@@ -1565,7 +1586,7 @@ function FG:LevelPlanCached(key, from, to, opts)
         local ms = debugprofilestop() - t0
         local s = self.planStats
         s.made, s.ms, s.maxMs = s.made + 1, s.ms + ms, math.max(s.maxMs, ms)
-        if FG.db and FG.db.planDebug then FG:Print(("plan %s %d-%d made in %.0f ms"):format(key, from or 1, to or 300, ms)) end
+        if FG.db and FG.db.planDebug then FG:Print((LT["plan %s %d-%d made in %.0f ms"]):format(key, from or 1, to or 300, ms)) end
     end
     planCache[k] = { plan = plan, t = GetTime(), bags = bags, watch = watch }
     return plan

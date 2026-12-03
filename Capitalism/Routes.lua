@@ -9,6 +9,7 @@
 -- discovered on the same continent are treated as connected (a flight's path is taken as a quarter longer than the straight line): the
 -- flight map of the game is the final word. Nobody walks across the sea: an island (Teldrassil, Zephras Isle) is only left by boat or flight.
 local ADDON, FG = ...
+local L = FG.L
 local D = FG.Data
 
 local HOP_SECONDS = { ship = 330, zeppelin = 300, ferry = 150 }
@@ -197,7 +198,7 @@ function FG:PlanTravel(dest)
     local tc, tex, tsy = self:NavPoint(dest.map, dest.x / 100, dest.y / 100)
     if not (pc and tc) then return nil end
     local S = { kind = "start", cont = pc, ex = pex, sy = psy, label = "you", island = Island(pmap) }
-    local T = { kind = "dest", cont = tc, ex = tex, sy = tsy, label = dest.name or "the destination", map = dest.map, x = dest.x, y = dest.y,
+    local T = { kind = "dest", cont = tc, ex = tex, sy = tsy, label = dest.name or L["the destination"], map = dest.map, x = dest.x, y = dest.y,
                 island = Island(dest.map) }
     local nodes = BuildNodes()
     local all = { S, T }
@@ -261,22 +262,22 @@ function FG:PlanTravel(dest)
         local n, nextp = p.node, path[i + 1]
         if p.how == "walk" and n.kind == "flight" and nextp and nextp.how == "fly" then
             legs[#legs + 1] = { kind = "fly", target = n, secs = p.secs + nextp.secs, toLabel = nextp.node.label,
-                text = ("Fly from %s to %s"):format(n.label, nextp.node.label) }
+                text = (L["Fly from %s to %s"]):format(n.label, nextp.node.label) }
             i = i + 2
         elseif p.how == "walk" and HOP_SECONDS[n.kind] and nextp and nextp.how == n.kind then
             legs[#legs + 1] = { kind = n.kind, target = n, secs = p.secs + nextp.secs, toLabel = n.to,
-                text = ("Take the %s from %s to %s"):format(DOCK_NAMES[n.kind], n.from, n.to) }
+                text = (L["Take the %s from %s to %s"]):format(DOCK_NAMES[n.kind], n.from, n.to) }
             i = i + 2
         elseif p.how == "walk" then
-            legs[#legs + 1] = { kind = "walk", target = n, secs = p.secs, text = n.kind == "dest" and ("Walk to " .. n.label) or ("Walk to " .. n.label) }
+            legs[#legs + 1] = { kind = "walk", target = n, secs = p.secs, text = n.kind == "dest" and (L["Walk to "] .. n.label) or (L["Walk to "] .. n.label) }
             i = i + 1
         elseif p.how == "fly" then                                   -- already at the flight master
             legs[#legs + 1] = { kind = "fly", target = p.from, secs = p.secs, toLabel = n.label,
-                text = ("Fly from %s to %s"):format(p.from.label, n.label) }
+                text = (L["Fly from %s to %s"]):format(p.from.label, n.label) }
             i = i + 1
         elseif HOP_SECONDS[p.how] then                               -- already at the dock
             legs[#legs + 1] = { kind = p.how, target = p.from, secs = p.secs, toLabel = p.from.to,
-                text = ("Take the %s from %s to %s"):format(DOCK_NAMES[p.how], p.from.from, p.from.to) }
+                text = (L["Take the %s from %s to %s"]):format(DOCK_NAMES[p.how], p.from.from, p.from.to) }
             i = i + 1
         else
             i = i + 1

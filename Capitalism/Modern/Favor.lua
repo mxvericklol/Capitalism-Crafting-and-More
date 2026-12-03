@@ -9,6 +9,7 @@
 -- for vendor items, or queues the craft when crafting is cheaper. Away from the Auction House it navigates to the nearest one.
 -- The numbers come from Favor.lua.
 local ADDON, FG = ...
+local LT = FG.L
 local M = FG.M
 local F = FG.Favor
 
@@ -107,7 +108,7 @@ local function ItemTip(owner, id)
 end
 
 local function BuyButton(row, w)
-    local b = M.Button(row, "Buy", w or 64, 22)
+    local b = M.Button(row, LT["Buy"], w or 64, 22)
     b:SetScript("OnEnter", function(s)
         s.Paint("hover")
         GameTooltip:SetOwner(s, "ANCHOR_LEFT")
@@ -187,12 +188,12 @@ local function CrateTip(row)
     if not e then return end
     ItemTip(row, e.id)
     GameTooltip:AddLine(" ")
-    GameTooltip:AddLine(("%s crate - level %d - %d Merchant's Favor%s"):format(F.TIER_NAMES[e.tier] or "?", e.lvl, e.favor,
+    GameTooltip:AddLine((LT["%s crate - level %d - %d Merchant's Favor%s"]):format(F.TIER_NAMES[e.tier] or "?", e.lvl, e.favor,
         e.sure and "" or " (estimate)"), 0.8, 0.8, 0.8)
-    if e.owned > 0 then GameTooltip:AddLine(("You have %d."):format(e.owned), 0.3, 0.82, 0.54) end
-    GameTooltip:AddDoubleLine("Crate on the Auction House:", Money(e.crate))
+    if e.owned > 0 then GameTooltip:AddLine((LT["You have %d."]):format(e.owned), 0.3, 0.82, 0.54) end
+    GameTooltip:AddDoubleLine(LT["Crate on the Auction House:"], Money(e.crate))
     GameTooltip:AddLine(" ")
-    GameTooltip:AddLine("Fill it with ONE of these" .. (e.owned > 1 and (" (for all %d)"):format(e.owned) or "") .. ":", 1, 0.82, 0)
+    GameTooltip:AddLine(LT["Fill it with ONE of these"] .. (e.owned > 1 and (LT[" (for all %d)"]):format(e.owned) or "") .. ":", 1, 0.82, 0)
     for _, b in ipairs(e.bundles) do
         local left = ("%dx %s"):format(b.need, FG:ItemName(b.id))
         if b.have > 0 then left = left .. (" (have %d)"):format(b.have) end
@@ -203,10 +204,10 @@ local function CrateTip(row)
     end
     if e.total then
         GameTooltip:AddLine(" ")
-        GameTooltip:AddDoubleLine("Crate + cheapest bundle:", Money(e.total))
-        GameTooltip:AddDoubleLine("Per Merchant's Favor:", Money(math.floor(e.per)))
+        GameTooltip:AddDoubleLine(LT["Crate + cheapest bundle:"], Money(e.total))
+        GameTooltip:AddDoubleLine(LT["Per Merchant's Favor:"], Money(math.floor(e.per)))
     end
-    if not e.sure then GameTooltip:AddLine("Expert and Artisan Favor follows the pattern of the lower tiers: not confirmed yet.", 0.6, 0.6, 0.6, true) end
+    if not e.sure then GameTooltip:AddLine(LT["Expert and Artisan Favor follows the pattern of the lower tiers: not confirmed yet."], 0.6, 0.6, 0.6, true) end
     GameTooltip:Show()
 end
 
@@ -246,8 +247,8 @@ local function FillOwnCrate(r, e)
     r.bar:SetColor(done and "green" or "gold")
     if P.fading then r.bar:SetProgress(0, true) end           -- the bars fill from empty only when the page opens
     r.bar:SetProgress(e.progress or 0)
-    r.barText:SetText(b and (done and "|cff4dd08aready to hand in|r" or ("%d / %d"):format(b.have, b.need)) or "")
-    r.c[4]:SetText(done and "|cff4dd08adone|r" or Money(e.toComplete))
+    r.barText:SetText(b and (done and LT["|cff4dd08aready to hand in|r"] or ("%d / %d"):format(b.have, b.need)) or "")
+    r.c[4]:SetText(done and LT["|cff4dd08adone|r"] or Money(e.toComplete))
     if b and not done then
         r.b[1]:Arm(b.id, b.missing, b.missHow, b.recipe, ("%dx %s"):format(b.missing, FG:ItemName(b.id)))
     else
@@ -259,11 +260,11 @@ local function FillMarketCrate(r, e)
     r.e, r.Tip = e, CrateTip
     r.icon:SetTexture(FG:ItemIcon(e.id))
     r.count:SetText(e.owned > 0 and e.owned or "")
-    r.c[1]:SetText(Hex(TIER_COLOR[e.tier]) .. e.name .. "|r" .. (e.usable and "" or " |cffed5c54(lvl " .. e.lvl .. ")|r"))
+    r.c[1]:SetText(Hex(TIER_COLOR[e.tier]) .. e.name .. "|r" .. (e.usable and "" or LT[" |cffed5c54(lvl "] .. e.lvl .. ")|r"))
     r.c[2]:SetText(Money(e.crate))
-    r.c[3]:SetText(e.best and (("%dx %s |cff8890a0%s|r"):format(e.best.qty, FG:ItemName(e.best.id), HOW[e.best.how] or "")) or "|cff8890a0?|r")
+    r.c[3]:SetText(e.best and ((LT["%dx %s |cff8890a0%s|r"]):format(e.best.qty, FG:ItemName(e.best.id), HOW[e.best.how] or "")) or LT["|cff8890a0?|r"])
     r.c[4]:SetText(Money(e.best and e.best.full))
-    r.c[5]:SetText(e.per and ("|cffffd24d" .. FG.FormatMoney(math.floor(e.per), true) .. "|r") or "|cff8890a0?|r")
+    r.c[5]:SetText(e.per and ("|cffffd24d" .. FG.FormatMoney(math.floor(e.per), true) .. "|r") or LT["|cff8890a0?|r"])
     local b = e.best
     Pair(r, e.crate and e.id or nil, "1x " .. e.name, "Crate",
         b and b.id, b and b.qty, b and b.how, b and b.recipe, b and ("%dx %s"):format(b.qty, FG:ItemName(b.id)), "Bundle")
@@ -282,27 +283,27 @@ local function WritTip(row)
     if not e then return end
     ItemTip(row, e.id)
     GameTooltip:AddLine(" ")
-    GameTooltip:AddLine(("%s - %s writ%s"):format(e.prof, F.WRIT_TIERS[e.tier] or "?", e.mine and "" or " |cffed5c54(not your profession)|r"), 0.8, 0.8, 0.8)
-    if e.owned > 0 then GameTooltip:AddLine(("You have %d."):format(e.owned), 0.3, 0.82, 0.54) end
-    GameTooltip:AddDoubleLine("Writ on the Auction House:", Money(e.price))
+    GameTooltip:AddLine((LT["%s - %s writ%s"]):format(e.prof, F.WRIT_TIERS[e.tier] or "?", e.mine and "" or " |cffed5c54(not your profession)|r"), 0.8, 0.8, 0.8)
+    if e.owned > 0 then GameTooltip:AddLine((LT["You have %d."]):format(e.owned), 0.3, 0.82, 0.54) end
+    GameTooltip:AddDoubleLine(LT["Writ on the Auction House:"], Money(e.price))
     if e.craftId then
         local it = e.item or {}
-        GameTooltip:AddDoubleLine("Item: " .. FG:ItemName(e.craftId), Money(e.itemCost) .. " |cff8890a0" .. (HOW[it.how] or "") .. "|r")
-        if it.ah then GameTooltip:AddDoubleLine("   bought at the Auction House", Money(it.ah), 0.7, 0.7, 0.7) end
-        if it.craft then GameTooltip:AddDoubleLine("   crafted" .. (it.known and "" or " (recipe not known)"), Money(it.craft), 0.7, 0.7, 0.7) end
-        if (e.haveItem or 0) > 0 then GameTooltip:AddLine(("You have %d of the item."):format(e.haveItem), 0.3, 0.82, 0.54) end
+        GameTooltip:AddDoubleLine(LT["Item: "] .. FG:ItemName(e.craftId), Money(e.itemCost) .. LT[" |cff8890a0"] .. (HOW[it.how] or "") .. "|r")
+        if it.ah then GameTooltip:AddDoubleLine(LT["   bought at the Auction House"], Money(it.ah), 0.7, 0.7, 0.7) end
+        if it.craft then GameTooltip:AddDoubleLine(LT["   crafted"] .. (it.known and "" or LT[" (recipe not known)"]), Money(it.craft), 0.7, 0.7, 0.7) end
+        if (e.haveItem or 0) > 0 then GameTooltip:AddLine((LT["You have %d of the item."]):format(e.haveItem), 0.3, 0.82, 0.54) end
     else
-        GameTooltip:AddLine("The item this writ asks for is not known yet.", 0.7, 0.7, 0.7)
+        GameTooltip:AddLine(LT["The item this writ asks for is not known yet."], 0.7, 0.7, 0.7)
     end
-    GameTooltip:AddDoubleLine("Coin pouch (average):", Money(e.pouch))
-    GameTooltip:AddDoubleLine("Reputation:", "+" .. e.rep)
-    if e.net then GameTooltip:AddDoubleLine("Buy the writ and do it:", Signed(e.net)) end
+    GameTooltip:AddDoubleLine(LT["Coin pouch (average):"], Money(e.pouch))
+    GameTooltip:AddDoubleLine(LT["Reputation:"], "+" .. e.rep)
+    if e.net then GameTooltip:AddDoubleLine(LT["Buy the writ and do it:"], Signed(e.net)) end
     if e.npc and e.npc ~= "" then
         GameTooltip:AddLine(" ")
-        GameTooltip:AddDoubleLine("Hand in to:", e.npc .. " - " .. (e.zone ~= "" and e.zone or "?"))
-        GameTooltip:AddLine("Right-click: show the zone on the map", 0.5, 1, 0.5)
+        GameTooltip:AddDoubleLine(LT["Hand in to:"], e.npc .. " - " .. (e.zone ~= "" and e.zone or "?"))
+        GameTooltip:AddLine(LT["Right-click: show the zone on the map"], 0.5, 1, 0.5)
     end
-    GameTooltip:AddLine("The item must stay tradeable to be handed in. Pouch values are estimates from player reports.", 0.6, 0.6, 0.6, true)
+    GameTooltip:AddLine(LT["The item must stay tradeable to be handed in. Pouch values are estimates from player reports."], 0.6, 0.6, 0.6, true)
     GameTooltip:Show()
 end
 
@@ -327,12 +328,12 @@ local function FillOwnWrit(r, e)
     r.c[1]:SetText(Hex(WRIT_COLOR[e.tier] or "text") .. e.name .. "|r")
     if e.craftId then
         local have, need = math.min(e.haveItem or 0, e.owned), e.owned
-        r.c[2]:SetText(FG:ItemName(e.craftId) .. (have >= need and " |cff4dd08a(have it)|r" or (" |cff8890a0(%d/%d)|r"):format(have, need)))
+        r.c[2]:SetText(FG:ItemName(e.craftId) .. (have >= need and LT[" |cff4dd08a(have it)|r"] or (LT[" |cff8890a0(%d/%d)|r"]):format(have, need)))
     else
-        r.c[2]:SetText("|cff8890a0not known yet|r")
+        r.c[2]:SetText(LT["|cff8890a0not known yet|r"])
     end
-    r.c[3]:SetText(e.npc ~= "" and (e.npc .. " |cff8890a0" .. (e.zone or "") .. "|r") or "|cff8890a0?|r")
-    r.c[4]:SetText(e.toComplete == 0 and "|cff4dd08adone|r" or Money(e.toComplete))
+    r.c[3]:SetText(e.npc ~= "" and (e.npc .. LT[" |cff8890a0"] .. (e.zone or "") .. "|r") or LT["|cff8890a0?|r"])
+    r.c[4]:SetText(e.toComplete == 0 and LT["|cff4dd08adone|r"] or Money(e.toComplete))
     r.c[5]:SetText(Signed(e.netOwned))
     ItemGet(r.b[1], e, e.missing or 0)
 end
@@ -344,7 +345,7 @@ local function FillMarketWrit(r, e)
     r.c[1]:SetText(Hex(WRIT_COLOR[e.tier] or "text") .. e.name .. "|r")
     r.c[2]:SetText((e.mine and "|cffe8e6dc" or "|cff8890a0") .. e.prof .. "|r")
     r.c[3]:SetText(Money(e.price))
-    r.c[4]:SetText(e.itemCost and (Money(e.itemCost)) or "|cff8890a0?|r")
+    r.c[4]:SetText(e.itemCost and (Money(e.itemCost)) or LT["|cff8890a0?|r"])
     r.c[5]:SetText(Money(e.pouch))
     r.c[6]:SetText(Signed(e.net))
     local it = e.craftId and e.item and e.item.unit and e.item
@@ -356,15 +357,16 @@ end
 -- The page
 ---------------------------------------------------------------------------
 local TIER_OPTS = {
-    crates = { { 0, "All" }, { 1, "Appr." }, { 2, "Journ." }, { 3, "Expert" }, { 4, "Artisan" } },
-    writs = { { 0, "All" }, { 1, "Journ." }, { 2, "Expert" }, { 3, "Artisan" } },
+    crates = { { 0, LT["All"] }, { 1, LT["Appr."] }, { 2, LT["Journ."] }, { 3, LT["Expert"] }, { 4, LT["Artisan"] } },
+    writs = { { 0, LT["All"] }, { 1, LT["Journ."] }, { 2, LT["Expert"] }, { 3, LT["Artisan"] } },
 }
+FG.LocalizeLater(TIER_OPTS, { [2] = true })
 
 local function Build(p)
     local root = p
     P.root = root
-    M.Heading(p, "Crates & Writs", "What you have, what it costs to finish, and the cheapest to buy.")
-    local tabs = M.Segments(p, { { "crates", "Waylaid Crates" }, { "writs", "Craftsman's Writs" } },
+    M.Heading(p, LT["Crates & Writs"], LT["What you have, what it costs to finish, and the cheapest to buy."])
+    local tabs = M.Segments(p, { { "crates", LT["Waylaid Crates"] }, { "writs", LT["Craftsman's Writs"] } },
         function() return P.tab end, function(k) P.tab = k; P.tier = 0; P.Refresh(true) end, 290)
     tabs:SetPoint("TOPRIGHT", p, "TOPRIGHT", -48, -36)                 -- clear of the window's close button
     P.tabs = tabs
@@ -389,7 +391,8 @@ local function Build(p)
     P.mk = mk
     mk.filters = {}
     for _, key in ipairs({ "crates", "writs" }) do
-        local opts = TIER_OPTS[key]
+        local opts = {}
+        for i, o in ipairs(TIER_OPTS[key]) do opts[i] = { o[1], o[2] } end
         local seg = M.Segments(mk, opts, function() return P.tier end, function(k) P.tier = k; P.Refresh() end, 56 * #opts)
         seg:SetPoint("TOPRIGHT", mk, "TOPRIGHT", -150, -3)
         mk.filters[key] = seg
@@ -454,49 +457,49 @@ function P.Refresh(fade, quiet)
     if key == "crates" then
         owned = F.OwnedCrates()
         market = F.CheapestCrates({ tier = P.tier ~= 0 and P.tier or nil, usable = P.usable })
-        P.mk.title:SetText("CHEAPEST MERCHANT'S FAVOR")
-        P.mk.switchLabel:SetText("Usable only")
-        P.own.empty:SetText("No Waylaid Crates in your bags. Buy one from the list below, or pick them up as you play: this shows what each needs.")
+        P.mk.title:SetText(LT["CHEAPEST MERCHANT'S FAVOR"])
+        P.mk.switchLabel:SetText(LT["Usable only"])
+        P.own.empty:SetText(LT["No Waylaid Crates in your bags. Buy one from the list below, or pick them up as you play: this shows what each needs."])
         local n, cost, favor, unknown = 0, 0, 0, false
         for _, e in ipairs(owned) do
             n, favor = n + e.owned, favor + e.favor * e.owned
             if e.toComplete then cost = cost + e.toComplete else unknown = true end
         end
         t[1]:Set("Crates in your bags", "Waylaid Crates in your bags and bank (the bank counts once you have opened it).", "gold")
-        t[1].value:SetText(n); t[1].note:SetText(#owned .. " kind" .. (#owned == 1 and "" or "s"))
+        t[1].value:SetText(n); t[1].note:SetText(#owned .. LT[" kind"] .. (#owned == 1 and "" or "s"))
         t[2]:Set("To complete them", "What the missing items cost, the cheapest way, counting what you already have.", "blue")
-        M.CountMoney(t[2].value, cost); t[2].note:SetText(unknown and "some unpriced" or "")
+        M.CountMoney(t[2].value, cost); t[2].note:SetText(unknown and LT["some unpriced"] or "")
         t[3]:Set("Favor waiting", "The Merchant's Favor your crates give when you hand them in.", "green")
-        t[3].value:SetText(favor); t[3].note:SetText(favor > 0 and "on hand-in" or "")
+        t[3].value:SetText(favor); t[3].note:SetText(favor > 0 and LT["on hand-in"] or "")
         local best = market[1]
         t[4]:Set("Cheapest favor", "The crate (and its cheapest bundle) that gives Merchant's Favor for the least gold, with these filters.", { 0.75, 0.45, 1 })
         if best and best.per then
             M.CountMoney(t[4].value, math.floor(best.per)); t[4].note:SetText(best.name)
-        else t[4].value:SetText("|cff8890a0?|r"); t[4].note:SetText("scan for prices") end
-        P.own.sum:SetText(n > 0 and ("%d crate%s, %s to complete"):format(n, n == 1 and "" or "s", FG.FormatMoney(cost, true)) or "")
+        else t[4].value:SetText(LT["|cff8890a0?|r"]); t[4].note:SetText(LT["scan for prices"]) end
+        P.own.sum:SetText(n > 0 and (LT["%d crate%s, %s to complete"]):format(n, n == 1 and "" or "s", FG.FormatMoney(cost, true)) or "")
     else
         owned = F.OwnedWrits()
         market = F.BestWrits({ tier = P.tier ~= 0 and P.tier or nil, mine = P.mine })
-        P.mk.title:SetText("BEST WRITS TO BUY")
-        P.mk.switchLabel:SetText("My professions")
-        P.own.empty:SetText("No Craftsman's Writs in your bags. Buy one from the list below: this shows the item it asks for and where to hand it in.")
+        P.mk.title:SetText(LT["BEST WRITS TO BUY"])
+        P.mk.switchLabel:SetText(LT["My professions"])
+        P.own.empty:SetText(LT["No Craftsman's Writs in your bags. Buy one from the list below: this shows the item it asks for and where to hand it in."])
         local n, cost, pays, unknown = 0, 0, 0, false
         for _, e in ipairs(owned) do
             n, pays = n + e.owned, pays + e.pouch * e.owned
             if e.toComplete then cost = cost + e.toComplete else unknown = true end
         end
         t[1]:Set("Writs in your bags", "Craftsman's Writs in your bags and bank.", "gold")
-        t[1].value:SetText(n); t[1].note:SetText(#owned .. " kind" .. (#owned == 1 and "" or "s"))
+        t[1].value:SetText(n); t[1].note:SetText(#owned .. LT[" kind"] .. (#owned == 1 and "" or "s"))
         t[2]:Set("To complete them", "What the items they ask for still cost (bought or crafted, whichever is cheaper), counting what you have.", "blue")
-        M.CountMoney(t[2].value, cost); t[2].note:SetText(unknown and "some unknown" or "")
+        M.CountMoney(t[2].value, cost); t[2].note:SetText(unknown and LT["some unknown"] or "")
         t[3]:Set("They pay", "The coin pouches of your writs (averages from player reports), before the cost of the items.", "green")
-        M.CountMoney(t[3].value, pays); t[3].note:SetText(n > 0 and ("nets " .. FG.FormatMoney(pays - cost, true)) or "")
+        M.CountMoney(t[3].value, pays); t[3].note:SetText(n > 0 and (LT["nets "] .. FG.FormatMoney(pays - cost, true)) or "")
         local best = market[1]
         t[4]:Set("Best writ to buy", "The writ that nets the most coin when you buy it and its item, with these filters.", { 0.75, 0.45, 1 })
         if best and best.net then
             M.CountMoney(t[4].value, best.net, nil, true); t[4].note:SetText(best.name)
-        else t[4].value:SetText("|cff8890a0?|r"); t[4].note:SetText("scan for prices") end
-        P.own.sum:SetText(n > 0 and ("%d writ%s, %s to complete"):format(n, n == 1 and "" or "s", FG.FormatMoney(cost, true)) or "")
+        else t[4].value:SetText(LT["|cff8890a0?|r"]); t[4].note:SetText(LT["scan for prices"]) end
+        P.own.sum:SetText(n > 0 and (LT["%d writ%s, %s to complete"]):format(n, n == 1 and "" or "s", FG.FormatMoney(cost, true)) or "")
     end
     P.own.empty:SetShown(#owned == 0)
     P.fading = not quiet
@@ -512,7 +515,7 @@ end
 -- a page of its own, just before Settings
 local at
 for i, k in ipairs(M.order) do if k == "settings" then at = i end end
-M.AddPage("favor", "Crates & Writs", "Interface\\Icons\\INV_Crate_03", function(p)
+M.AddPage("favor", LT["Crates & Writs"], "Interface\\Icons\\INV_Crate_03", function(p)
     local obj = Build(p)
     -- opening the page plays the fade; a redraw because item names came in (why = "names") is quiet
     return { Refresh = function(_, why) if why == "names" then P.Refresh(false, true) else P.Refresh(true) end end }

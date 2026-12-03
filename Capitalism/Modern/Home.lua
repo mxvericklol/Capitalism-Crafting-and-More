@@ -1,12 +1,14 @@
 -- Capitalism!: Modern GUI - Home, the dashboard.
 --   top    : a greeting, and the gold on this character (what it gained today, and all your characters on this realm together)
 --   tiles  : profit today, this week, lifetime, and what your crafted stock is worth (unsold + listed)
---   middle : profit of the last 14 days as a bar chart, and how fresh your Auction House prices are
+--   middle : profit of the last 14 days as a bar chart, and today's picks (4 crafts worth making now, 2 recipes you are missing out on)
+--   header : under the greeting, how fresh your Auction House prices are
 --   bottom : your professions with their skill bars, what is running now (the tracker or a route, live) and your crates and writs
 -- Everything animates in when the page opens: the tiles fade in one after another, the amounts count up, the bars of the chart grow and
 -- the skill bars fill. Clicking a card opens the page it comes from.
 -- Gold per character is noted here (db.gold): the money on login and whenever it changes, and what it was when the day began.
 local ADDON, FG = ...
+local L = FG.L
 local M = FG.M
 
 local CW = 766
@@ -64,7 +66,7 @@ end)
 ---------------------------------------------------------------------------
 local function Card(parent, x, y, w, h, title, page)
     local c = CreateFrame("Button", nil, parent, BackdropTemplateMixin and "BackdropTemplate" or nil)
-    c:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1 })
+    M.Skin(c)
     c:SetBackdropColor(M.RGB("panel")); c:SetBackdropBorderColor(M.RGB("border"))
     c:SetSize(w, h)
     c:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
@@ -76,7 +78,7 @@ local function Card(parent, x, y, w, h, title, page)
     if page then
         c.go = M.Text(c, 10, "dim", "RIGHT")
         c.go:SetPoint("TOPRIGHT", -12, -10)
-        c.go:SetText("open  >")
+        c.go:SetText(L["open  >"])
         c:SetScript("OnEnter", function(s) s:SetBackdropBorderColor(M.RGB("gold")); s.go:SetTextColor(M.RGB("gold")) end)
         c:SetScript("OnLeave", function(s) s:SetBackdropBorderColor(M.RGB("border")); s.go:SetTextColor(M.RGB("dim")) end)
         c:SetScript("OnClick", function() M.Show(page) end)
@@ -118,23 +120,29 @@ local KIND = { craft = "Crafting", route = "Routes", tracker = "Tracker", quest 
 local function Build(p)
     H.root = p
     -- greeting and gold
-    H.hello = M.Text(p, 22, "text"); H.hello:SetPoint("TOPLEFT", 28, -24)
+    H.hello = M.Text(p, 22, M.classic and "gold" or "text"); H.hello:SetPoint("TOPLEFT", 28, -24)
     H.sub = M.Text(p, 12, "mute"); H.sub:SetPoint("TOPLEFT", H.hello, "BOTTOMLEFT", 0, -6)
+    -- how fresh the prices are, after the date (hover: the details)
+    H.prices = M.Text(p, 12, "mute"); H.prices:SetPoint("LEFT", H.sub, "RIGHT", 14, 0)
+    local ph = CreateFrame("Frame", nil, p)
+    ph:SetAllPoints(H.prices); ph:EnableMouse(true)
+    ph:SetScript("OnEnter", function(s) if H.PricesTip then H.PricesTip(s) end end)
+    ph:SetScript("OnLeave", function() GameTooltip:Hide() end)
     local goldLabel = M.Text(p, 10, "mute", "RIGHT"); goldLabel:SetPoint("TOPRIGHT", p, "TOPRIGHT", -48, -22)
-    goldLabel:SetText("GOLD ON HAND")
+    goldLabel:SetText(L["GOLD ON HAND"])
     H.gold = M.Text(p, 18, "text", "RIGHT"); H.gold:SetPoint("TOPRIGHT", goldLabel, "BOTTOMRIGHT", 0, -4)
     H.goldNote = M.Text(p, 10, "dim", "RIGHT"); H.goldNote:SetPoint("TOPRIGHT", H.gold, "BOTTOMRIGHT", 0, -4)
     local goldHit = CreateFrame("Frame", nil, p)
     goldHit:SetPoint("TOPRIGHT", p, "TOPRIGHT", -48, -18); goldHit:SetSize(220, 56); goldHit:EnableMouse(true)
     goldHit:SetScript("OnEnter", function(s)
         GameTooltip:SetOwner(s, "ANCHOR_BOTTOM")
-        GameTooltip:AddLine("Gold on your characters", 1, 0.82, 0.25)
+        GameTooltip:AddLine(L["Gold on your characters"], 1, 0.82, 0.25)
         local realm = "-" .. (GetRealmName and GetRealmName() or "?")
         local rows = {}
         for k, v in pairs(FG.db.gold or {}) do if k:sub(-#realm) == realm and v.money then rows[#rows + 1] = { k:sub(1, -#realm - 1), v.money } end end
         table.sort(rows, function(a, b) return a[2] > b[2] end)
         for _, r in ipairs(rows) do GameTooltip:AddDoubleLine(r[1], Money(r[2]), 1, 1, 1) end
-        GameTooltip:AddLine("A character is added the first time it logs in with Capitalism! on.", 0.6, 0.6, 0.6, true)
+        GameTooltip:AddLine(L["A character is added the first time it logs in with Capitalism! on."], 0.6, 0.6, 0.6, true)
         GameTooltip:Show()
     end)
     goldHit:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -142,15 +150,15 @@ local function Build(p)
     -- tiles
     local tw = (CW - 3 * 8) / 4
     H.kpi = {
-        Kpi(p, 28, tw, "Profit today", "Everything booked today: crafting sales, routes, the tracker and quest gold.", "gold", "profit"),
-        Kpi(p, 28 + (tw + 8), tw, "This week", "The last 7 days, against the 7 before.", "green", "profit"),
-        Kpi(p, 28 + 2 * (tw + 8), tw, "Lifetime profit", "Everything the ledger has booked since you started.", "blue", "profit"),
-        Kpi(p, 28 + 3 * (tw + 8), tw, "Stock value", "What your crafted pieces would fetch: unsold at today's prices, and listed at their price after the cut.",
+        Kpi(p, 28, tw, L["Profit today"], L["Everything booked today: crafting sales, routes, the tracker and quest gold."], "gold", "profit"),
+        Kpi(p, 28 + (tw + 8), tw, L["This week"], L["The last 7 days, against the 7 before."], "green", "profit"),
+        Kpi(p, 28 + 2 * (tw + 8), tw, L["Lifetime profit"], L["Everything the ledger has booked since you started."], "blue", "profit"),
+        Kpi(p, 28 + 3 * (tw + 8), tw, L["Stock value"], L["What your crafted pieces would fetch: unsold at today's prices, and listed at their price after the cut."],
             { 0.75, 0.45, 1 }, "profit"),
     }
 
     -- the chart
-    local chart = Card(p, 28, -160, LEFT_W, 168, "PROFIT, LAST 14 DAYS", "profit")
+    local chart = Card(p, 28, -160, LEFT_W, 168, L["PROFIT, LAST 14 DAYS"], "profit")
     H.chart = chart
     chart.max = M.Text(chart, 9, "dim"); chart.max:SetPoint("TOPLEFT", 12, -26)
     chart.bars = {}
@@ -181,7 +189,7 @@ local function Build(p)
             if not d then return end
             GameTooltip:SetOwner(s, "ANCHOR_TOP")
             GameTooltip:AddLine(d.key, 1, 1, 1)
-            GameTooltip:AddLine("Total: " .. Signed(d.copper), 1, 1, 1)
+            GameTooltip:AddLine(L["Total: "] .. Signed(d.copper), 1, 1, 1)
             for _, k in ipairs({ "craft", "route", "tracker", "quest" }) do
                 if (d.d[k] or 0) ~= 0 then GameTooltip:AddLine(KIND[k] .. ": " .. Signed(d.d[k]), 0.8, 0.8, 0.8) end
             end
@@ -191,20 +199,34 @@ local function Build(p)
         chart.bars[i] = b
     end
     chart.empty = M.Text(chart, 11, "dim", "CENTER"); chart.empty:SetPoint("CENTER", 0, 4); chart.empty:SetWidth(380); chart.empty:SetWordWrap(true)
-    chart.empty:SetText("Nothing booked in the last two weeks. Run the tracker, a route, or sell a craft, and your days show up here.")
+    chart.empty:SetText(L["Nothing booked in the last two weeks. Run the tracker, a route, or sell a craft, and your days show up here."])
 
-    -- market data
-    local mk = Card(p, 28 + LEFT_W + 8, -160, RIGHT_W, 168, "AUCTION HOUSE PRICES", "economy")
-    H.market = mk
-    mk.state = Line(mk, 15, "text", 12, -30)
-    mk.bar = M.Bar(mk, RIGHT_W - 24, 8, "green"); mk.bar:SetPoint("TOPLEFT", 12, -56)
-    mk.age = Line(mk, 11, "mute", 12, -72, RIGHT_W - 24)
-    mk.items = Line(mk, 11, "mute", 12, -92, RIGHT_W - 24)
-    mk.atr = Line(mk, 11, "mute", 12, -110, RIGHT_W - 24)
-    mk.hint = Line(mk, 10, "dim", 12, -132, RIGHT_W - 24); mk.hint:SetWordWrap(true); mk.hint:SetHeight(28); mk.hint:SetJustifyV("TOP")
+    -- today's picks: the best crafts to make now and the recipes you are missing out on (the news of the day, kept short)
+    local pk = Card(p, 28 + LEFT_W + 8, -160, RIGHT_W, 168, L["TODAY'S PICKS"], "economy")
+    H.picks = pk
+    pk.rows = {}
+    for i = 1, 6 do
+        local r = CreateFrame("Button", nil, pk)
+        r:SetSize(RIGHT_W - 20, 21)
+        -- four crafts, then the label of the recipes to learn in its own gap, then the two recipes
+        r:SetPoint("TOPLEFT", 10, -24 - (i - 1) * 20 - (i > 4 and 15 or 0))
+        r:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        r.icon = r:CreateTexture(nil, "ARTWORK")
+        r.icon:SetSize(16, 16); r.icon:SetPoint("LEFT", 2, 0); r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+        r.val = M.Text(r, 10, "green", "RIGHT"); r.val:SetPoint("RIGHT", -2, 0)
+        r.name = M.Text(r, 11, "text"); r.name:SetPoint("LEFT", r.icon, "RIGHT", 6, 0); r.name:SetPoint("RIGHT", r.val, "LEFT", -6, 0)
+        r.hl = r:CreateTexture(nil, "HIGHLIGHT"); r.hl:SetAllPoints(); r.hl:SetColorTexture(1, 1, 1, 0.06)
+        r:SetScript("OnEnter", function(s) if s.e then H.PickTip(s, s.e) end end)
+        r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        r:SetScript("OnClick", function(s) if s.e and FG.ShowRowMenu then FG:ShowRowMenu(s, s.e) end end)
+        pk.rows[i] = r
+    end
+    pk.missed = M.Text(pk, 9, "dim"); pk.missed:SetPoint("TOPLEFT", 12, -24 - 4 * 20 - 3)
+    pk.missed:SetText(L["LEARN RECIPES"])
+    pk.empty = M.Text(pk, 11, "dim", "CENTER"); pk.empty:SetPoint("CENTER", 0, -6); pk.empty:SetWidth(RIGHT_W - 30); pk.empty:SetWordWrap(true)
 
     -- professions
-    local pr = Card(p, 28, -336, LEFT_W, 232, "YOUR PROFESSIONS", "professions")
+    local pr = Card(p, 28, -336, LEFT_W, 232, L["YOUR PROFESSIONS"], "professions")
     H.prof = pr
     pr.rows = {}
     for i = 1, 5 do
@@ -217,11 +239,12 @@ local function Build(p)
         r.bar = M.Bar(r, LEFT_W - 24 - 40, 9, "gold"); r.bar:SetPoint("BOTTOMLEFT", 40, 4)
         pr.rows[i] = r
     end
+    pr.cd = M.Text(pr, 11, "mute"); pr.cd:SetPoint("BOTTOMLEFT", 12, 10); pr.cd:SetWidth(LEFT_W - 24); pr.cd:SetWordWrap(false)
     pr.empty = M.Text(pr, 12, "dim", "CENTER"); pr.empty:SetPoint("CENTER", 0, 0); pr.empty:SetWidth(380); pr.empty:SetWordWrap(true)
-    pr.empty:SetText("No professions yet. The Professions page plans the cheapest way to level any of them.")
+    pr.empty:SetText(L["No professions yet. The Professions page plans the cheapest way to level any of them."])
 
     -- live
-    local live = Card(p, 28 + LEFT_W + 8, -336, RIGHT_W, 112, "LIVE NOW", "profit")
+    local live = Card(p, 28 + LEFT_W + 8, -336, RIGHT_W, 112, L["LIVE NOW"], "profit")
     H.live = live
     live.dot = live:CreateTexture(nil, "OVERLAY")
     live.dot:SetSize(8, 8); live.dot:SetPoint("LEFT", live.title, "RIGHT", 6, 0)
@@ -230,7 +253,7 @@ local function Build(p)
     live.what = Line(live, 13, "text", 12, -30, RIGHT_W - 24)
     live.made = Line(live, 17, "gold", 12, -50, RIGHT_W - 24)
     live.rate = Line(live, 11, "mute", 12, -74, RIGHT_W - 24)
-    live.btn = M.Button(live, "Start tracker", 112, 22, true)
+    live.btn = M.Button(live, L["Start tracker"], 112, 22, true)
     live.btn:SetPoint("BOTTOMRIGHT", -10, 10)
     live.btn:SetScript("OnClick", function()
         local T = FG.Tracker
@@ -239,7 +262,7 @@ local function Build(p)
     end)
 
     -- crates & writs
-    local fv = Card(p, 28 + LEFT_W + 8, -456, RIGHT_W, 112, "CRATES & WRITS", "favor")
+    local fv = Card(p, 28 + LEFT_W + 8, -456, RIGHT_W, 112, L["CRATES & WRITS"], "favor")
     H.favor = fv
     fv.have = Line(fv, 13, "text", 12, -30, RIGHT_W - 24)
     fv.cost = Line(fv, 11, "mute", 12, -52, RIGHT_W - 24)
@@ -272,37 +295,122 @@ end
 
 local function Ago(secs)
     if secs < 90 then return "just now" end
-    if secs < 3600 then return math.floor(secs / 60) .. " min ago" end
-    if secs < 172800 then return math.floor(secs / 3600) .. " h ago" end
-    return math.floor(secs / 86400) .. " days ago"
+    if secs < 3600 then return L["%d min ago"]:format(math.floor(secs / 60)) end
+    if secs < 172800 then return L["%d h ago"]:format(math.floor(secs / 3600)) end
+    return L["%d days ago"]:format(math.floor(secs / 86400))
 end
 
-local function RefreshMarket(anim)
-    local mk = H.market
-    local db = FG.db
-    local n = 0
-    for _ in pairs(db.prices or {}) do n = n + 1 end
-    local atr = FG.AuctionatorAvailable and FG:AuctionatorAvailable()
-    local atrAge = atr and FG.AuctionatorAgeDays and FG:AuctionatorAgeDays()
-    local age = db.scanTime and (time() - db.scanTime) or nil
-    -- freshness: full at a scan this hour, empty after 3 days
-    local fresh = age and math.max(0, 1 - age / (3 * 86400)) or 0
-    if atrAge and (not age or atrAge * 86400 < age) then fresh = math.max(fresh, 1 - atrAge / 3) end
-    local col = fresh > 0.85 and "green" or (fresh > 0.5 and "gold" or "red")
-    mk.bar:SetColor(col)
-    if anim then mk.bar:SetProgress(0, true) end
-    mk.bar:SetProgress(fresh)
-    if not age and not atr then
-        mk.state:SetText("|cffed5c54No prices yet|r")
-        mk.age:SetText("No Full Scan has been made.")
-        mk.hint:SetText("Open the Auction House and press Scan Now: every profit on every page comes from it.")
-    else
-        mk.state:SetText(fresh > 0.85 and "|cff4dd08aFresh|r" or (fresh > 0.5 and "|cffffd24dA little old|r" or "|cffed5c54Stale|r"))
-        mk.age:SetText(age and ("Last Full Scan: " .. Ago(age)) or "No Full Scan of your own yet.")
-        mk.hint:SetText(fresh > 0.85 and "Prices are current." or "Scan again at the Auction House for current prices (a Full Scan is allowed every 15 minutes).")
+-- the prices line in the header: fresh (scanned this day), a little old, stale (3 days), or none yet
+local function RefreshMarket()
+    local age = FG.db.scanTime and (time() - FG.db.scanTime) or nil
+    if not age then
+        H.prices:SetText(FG.UsingAuctionator and FG:UsingAuctionator() and L["|cffffd24dPrices: Auctionator until your first Full Scan|r"]
+            or L["|cffed5c54Scan for data...|r"])
+        return
     end
-    mk.items:SetText(("%s items priced from your scans"):format(n > 0 and n or "No"))
-    mk.atr:SetText(atr and ("Auctionator: on" .. (atrAge and (", data " .. (atrAge < 1 and "from today" or (math.floor(atrAge) .. " days old"))) or "")) or "Auctionator: not installed")
+    local col = age < 86400 and "|cff4dd08a" or (age < 3 * 86400 and "|cffffd24d" or "|cffed5c54")
+    H.prices:SetText((L["%sPrices: scanned %s|r"]):format(col, Ago(age)))
+end
+
+function H.PricesTip(owner)
+    local n = 0
+    for _ in pairs(FG.db.prices or {}) do n = n + 1 end
+    GameTooltip:SetOwner(owner, "ANCHOR_BOTTOM")
+    GameTooltip:AddLine(L["Auction House prices"], 1, 0.82, 0.25)
+    if FG.db.scanTime then
+        GameTooltip:AddLine(L["Last Full Scan: "] .. Ago(time() - FG.db.scanTime), 1, 1, 1)
+        GameTooltip:AddLine(n .. L[" items priced from your scan."], 0.8, 0.8, 0.8)
+        GameTooltip:AddLine(L["Every price comes from your own scan. Scan again at the Auction House (once every 15 minutes) to keep them current."], 0.7, 0.7, 0.7, true)
+    else
+        GameTooltip:AddLine(L["No Full Scan yet: open the Auction House and click Full Scan."], 1, 1, 1, true)
+        if FG.UsingAuctionator and FG:UsingAuctionator() then
+            GameTooltip:AddLine(L["Until then, Auctionator's prices fill in."], 0.7, 0.7, 0.7, true)
+        end
+    end
+    GameTooltip:Show()
+end
+
+---------------------------------------------------------------------------
+-- Today's picks
+---------------------------------------------------------------------------
+-- A pick is a good flip, not just the biggest number: profit per craft, how much of it there is (margin), and whether it sells.
+local function PickScore(e)
+    local margin = math.max(0.25, math.min(3, (e.margin or 0) / 100))
+    local sells = e.perDay and math.min(1.5, 0.6 + e.perDay / 10) or 0.6
+    return (e.unitProfit or 0) * math.sqrt(margin) * sells * (e.proven and 1 or 0.75)
+end
+
+local function Top(list, n)
+    local out, seen = {}, {}
+    local sorted = {}
+    for _, e in ipairs(list or {}) do sorted[#sorted + 1] = e end
+    for _, e in ipairs(sorted) do e.pick = PickScore(e) end
+    table.sort(sorted, function(a, b) return a.pick > b.pick end)
+    for _, e in ipairs(sorted) do
+        if #out >= n then break end
+        if not seen[e.itemId] then seen[e.itemId] = true; out[#out + 1] = e end
+    end
+    return out
+end
+
+local function Short(name, n)
+    name = name or "?"
+    if #name <= n then return name end
+    return name:sub(1, n - 1) .. "."
+end
+
+local function RefreshPicks()
+    local pk = H.picks
+    local best = FG:HasLiveData() and FG.BestCrafts and FG:BestCrafts() or nil
+    local crafts = best and Top(best.craft, 4) or {}
+    local learn = best and Top(best.learn, 2) or {}
+    local rows = {}
+    for i = 1, 4 do rows[i] = crafts[i] or false end
+    for i = 1, 2 do rows[4 + i] = learn[i] or false end
+    for i, r in ipairs(pk.rows) do
+        local e = rows[i]
+        r.e = e or nil
+        if e then
+            r.icon:SetTexture(FG:ItemIcon(e.itemId))
+            r.name:SetText(Short(e.name, 24))
+            r.name:SetTextColor(M.RGB(i > 4 and "mute" or "text"))
+            r.val:SetText((L["+%s  |cff%s%d%%|r"]):format(FG.FormatMoney(math.floor(e.unitProfit), true), i > 4 and "8890a0" or "c8c8c8", math.floor(e.margin + 0.5)))
+            r:Show()
+        else
+            r:Hide()
+        end
+    end
+    pk.missed:SetShown(learn[1] ~= nil)
+    if not FG:HasLiveData() then
+        pk.empty:SetText(L["Scan for data...  Open the Auction House and click Full Scan."])
+    elseif #crafts == 0 and #learn == 0 then
+        pk.empty:SetText(L["Nothing yet: open your profession window once so Capitalism! knows your recipes."])
+    else
+        pk.empty:SetText("")
+    end
+    pk.empty:SetShown(#crafts == 0 and #learn == 0)
+end
+
+-- the tooltip of a pick: short and to the point
+function H.PickTip(owner, e)
+    GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
+    GameTooltip:AddLine(e.name, 1, 1, 1)
+    GameTooltip:AddLine(e.known and L["Craft today"] or L["A recipe worth learning"], 1, 0.82, 0.25)
+    GameTooltip:AddDoubleLine(L["Profit / craft:"], FG.FormatMoney(math.floor(e.unitProfit)), 0.8, 0.8, 0.8)
+    GameTooltip:AddDoubleLine(L["Margin:"], math.floor(e.margin + 0.5) .. "%", 0.8, 0.8, 0.8, 1, 1, 1)
+    GameTooltip:AddDoubleLine(L["Sells / day (up to):"], e.perDay and FG.FormatPerDay(e.perDay) or L["not known yet"], 0.8, 0.8, 0.8, 1, 1, 1)
+    if e.known then
+        GameTooltip:AddDoubleLine(L["Make:"], e.crafts .. "  (" .. FG.FormatMoney(math.floor(e.totalProfit), true) .. ")", 0.8, 0.8, 0.8, 1, 1, 1)
+        if e.cooldown then GameTooltip:AddLine(L["Cooldown craft: one per cooldown."], 1, 0.6, 0.2) end
+    else
+        if e.first and FG.SourceBrief then GameTooltip:AddLine(L["From: "] .. FG.SourceBrief(e.first), 1, 1, 1, true)
+        elseif e.trainer then GameTooltip:AddLine(L["From: your profession trainer"], 1, 1, 1, true) end
+        if e.learnCost then GameTooltip:AddDoubleLine(L["To learn:"], FG.FormatMoney(e.learnCost), 0.8, 0.8, 0.8) end
+        if e.payback then GameTooltip:AddLine(L["Pays for itself after "] .. e.payback .. L[" crafts."], 0.6, 0.9, 0.6) end
+        if e.soon then GameTooltip:AddLine(L["Needs skill "] .. e.r[3] .. L[": a little above yours."], 1, 0.6, 0.2) end
+    end
+    GameTooltip:AddLine(L["Click: add to the Craft Queue, or where to learn it."], 0.6, 0.6, 0.6)
+    GameTooltip:Show()
 end
 
 local function RefreshChart(anim)
@@ -311,7 +419,7 @@ local function RefreshChart(anim)
     local top = 0
     for _, d in ipairs(days) do top = math.max(top, math.abs(d.copper)) end
     chart.empty:SetShown(top == 0)
-    chart.max:SetText(top > 0 and ("best day " .. FG.FormatMoney(top, true)) or "")
+    chart.max:SetText(top > 0 and (L["best day "] .. FG.FormatMoney(top, true)) or "")
     local maxH = chart.area:GetHeight()
     if not maxH or maxH < 10 then maxH = 106 end
     local targets = {}
@@ -374,17 +482,20 @@ local CAPS = { 75, 150, 225, 300 }
 local function RefreshProfessions(anim)
     local pr = H.prof
     local list = Professions()
+    local cd = FG.Cooldowns and FG.Cooldowns.Summary(3)
+    pr.cd:SetText(cd and (L["Cooldowns:  "] .. cd) or "")
+    if #list >= 5 then pr.cd:SetText("") end                       -- (five professions fill the card)
     pr.empty:SetShown(#list == 0)
     for i, r in ipairs(pr.rows) do
         local e = list[i]
         r:SetShown(e ~= nil)
         if e then
             r.icon:SetIcon(e.icon)
-            r.name:SetText(e.name)
+            r.name:SetText(L[e.name])
             local capped = e.rank >= e.max
             local nextCap
             for _, c in ipairs(CAPS) do if c > e.max then nextCap = c break end end
-            r.rank:SetText(("%d / %d"):format(e.rank, e.max) .. (capped and nextCap and "  |cffffd24dtrain the next rank|r" or ""))
+            r.rank:SetText(("%d / %d"):format(e.rank, e.max) .. (capped and nextCap and L["  |cffffd24dtrain the next rank|r"] or ""))
             r.bar:SetColor(capped and (nextCap and "gold" or "green") or "blue")
             r.icon:SetAccent(capped and "gold" or "border")
             if anim then r.bar:SetProgress(0, true) end
@@ -416,18 +527,18 @@ function H.RefreshLive()
     if made then
         live.dot:Show(); live.pulse:Show()
         live.dot:SetVertexColor(M.RGB(paused and "gold" or "green"))
-        live.what:SetText(label .. (paused and "  |cffffd24d(paused)|r" or ""))
+        live.what:SetText(label .. (paused and L["  |cffffd24d(paused)|r"] or ""))
         live.made:SetText(FG.FormatMoney(made))
         local gph = secs > 30 and made / secs * 3600 or nil
-        live.rate:SetText(Clock(secs) .. (gph and ("   |cffe8e6dc" .. FG.FormatMoney(math.floor(gph), true) .. "|r an hour") or "")
-            .. (estimate and ("   |cff8890a0est. " .. FG.FormatMoney(math.floor(estimate), true) .. "|r") or ""))
+        live.rate:SetText(Clock(secs) .. (gph and (L["   |cffe8e6dc"] .. FG.FormatMoney(math.floor(gph), true) .. L["|r an hour"]) or "")
+            .. (estimate and (L["   |cff8890a0est. "] .. FG.FormatMoney(math.floor(estimate), true) .. "|r") or ""))
         live.btn:Hide()
         live.rate:ClearAllPoints(); live.rate:SetPoint("TOPLEFT", 12, -74)
     else
         live.dot:Hide(); live.pulse:Hide()
-        live.what:SetText("Nothing running")
+        live.what:SetText(L["Nothing running"])
         live.made:SetText("")
-        live.rate:SetText("Start the tracker, or a route on the Gather page.")
+        live.rate:SetText(L["Start the tracker, or a route on the Gather page."])
         live.rate:ClearAllPoints(); live.rate:SetPoint("TOPLEFT", 12, -52)       -- up under the title, clear of the button
         live.btn:SetShown(T ~= nil)
     end
@@ -438,18 +549,18 @@ local function RefreshFavor()
     local F = FG.Favor
     if not F then return end
     local ok, s = pcall(F.Summary)
-    if not ok or not s then fv.have:SetText("|cff8890a0Not available|r") return end
+    if not ok or not s then fv.have:SetText(L["|cff8890a0Not available|r"]) return end
     if s.crates + s.writs > 0 then
-        fv.have:SetText(("%d crate%s, %d writ%s in your bags"):format(s.crates, s.crates == 1 and "" or "s", s.writs, s.writs == 1 and "" or "s"))
-        fv.cost:SetText("To complete: " .. FG.FormatMoney(s.toComplete, true) .. (s.unknown and " |cff8890a0(some unpriced)|r" or ""))
+        fv.have:SetText((L["%d crate%s, %d writ%s in your bags"]):format(s.crates, s.crates == 1 and "" or "s", s.writs, s.writs == 1 and "" or "s"))
+        fv.cost:SetText(L["To complete: "] .. FG.FormatMoney(s.toComplete, true) .. (s.unknown and L[" |cff8890a0(some unpriced)|r"] or ""))
     else
-        fv.have:SetText("None in your bags")
+        fv.have:SetText(L["None in your bags"])
         fv.cost:SetText("")
     end
-    fv.best:SetText(s.bestCrate and ("Cheapest favor: |cffffd24d%s|r (%s)"):format(FG.FormatMoney(math.floor(s.bestCrate.per), true), s.bestCrate.name)
-        or "Cheapest favor: |cff8890a0scan for prices|r")
-    fv.writ:SetText(s.bestWrit and ("Best writ: %s (%s)"):format(Signed(s.bestWrit.net), s.bestWrit.name)
-        or "Best writ: |cff8890a0none priced for your professions|r")
+    fv.best:SetText(s.bestCrate and (L["Cheapest favor: |cffffd24d%s|r (%s)"]):format(FG.FormatMoney(math.floor(s.bestCrate.per), true), s.bestCrate.name)
+        or L["Cheapest favor: |cff8890a0scan for prices|r"])
+    fv.writ:SetText(s.bestWrit and (L["Best writ: %s (%s)"]):format(Signed(s.bestWrit.net), s.bestWrit.name)
+        or L["Best writ: |cff8890a0none priced for your professions|r"])
 end
 
 local function RefreshKpi(anim)
@@ -464,19 +575,19 @@ local function RefreshKpi(anim)
     local k = H.kpi
     local from = anim and 0 or nil
     M.CountMoney(k[1].value, today, from, true)
-    k[1].note:SetText(("yesterday %s"):format(FG.FormatMoney(yday, true)))
+    k[1].note:SetText((L["yesterday %s"]):format(FG.FormatMoney(yday, true)))
     M.CountMoney(k[2].value, week, from, true)
     local diff = week - prev
-    k[2].note:SetText(prev ~= 0 and ((diff >= 0 and "|cff4dd08a^ " or "|cffed5c54v ") .. FG.FormatMoney(math.abs(diff), true) .. "|r vs the week before")
-        or "no week before to compare")
+    k[2].note:SetText(prev ~= 0 and ((diff >= 0 and L["|cff4dd08a^ "] or L["|cffed5c54v "]) .. FG.FormatMoney(math.abs(diff), true) .. L["|r vs the week before"])
+        or L["no week before to compare"])
     M.CountMoney(k[3].value, t.lifetime or 0, from)
-    k[3].note:SetText(("crafting %s"):format(FG.FormatMoney(t.craft or 0, true)))
+    k[3].note:SetText((L["crafting %s"]):format(FG.FormatMoney(t.craft or 0, true)))
     k[3].extra = {
         { "Crafting", Signed(t.craft) }, { "Routes", Signed(t.route) }, { "Tracker", Signed(t.tracker) }, { "Quests", Signed(t.quest) },
     }
     local stock = (t.unsoldValue or 0) + (t.listedValue or 0)
     M.CountMoney(k[4].value, stock, from)
-    k[4].note:SetText(("%d unsold, %d listed"):format(t.unsold or 0, t.listed or 0))
+    k[4].note:SetText((L["%d unsold, %d listed"]):format(t.unsold or 0, t.listed or 0))
 end
 
 local function Greeting()
@@ -495,14 +606,14 @@ end
 function H.Refresh(anim)
     if not H.root then return end
     Greeting()
-    local steps = { RefreshKpi, RefreshChart, RefreshMarket, RefreshProfessions, H.RefreshLive, RefreshFavor }
+    local steps = { RefreshKpi, RefreshChart, RefreshMarket, RefreshPicks, RefreshProfessions, H.RefreshLive, RefreshFavor }
     for _, fn in ipairs(steps) do
         local ok, err = pcall(fn, anim)
         if not ok then geterrorhandler()(err) end
     end
     H.RefreshGold(anim)
     if anim then
-        local cards = { H.kpi[1], H.kpi[2], H.kpi[3], H.kpi[4], H.chart, H.market, H.prof, H.live, H.favor }
+        local cards = { H.kpi[1], H.kpi[2], H.kpi[3], H.kpi[4], H.chart, H.picks, H.prof, H.live, H.favor }
         for i, c in ipairs(cards) do M.FadeIn(c, (i - 1) * 0.045, 0.3) end
     end
 end

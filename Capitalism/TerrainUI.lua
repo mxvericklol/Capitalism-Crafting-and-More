@@ -4,6 +4,7 @@
 --   * the world map button: draws the known ground of the zone on the map (green: yours, blue: shipped with the add-on) and marks every
 --     spawn point that still has no known ground near it in red, so you can see where to walk
 local ADDON, FG = ...
+local L = FG.L
 local T = FG.Terrain
 local UI = {}
 FG.TerrainUI = UI
@@ -50,9 +51,9 @@ local function TextWindow()
     sf:EnableMouse(true)
     sf:SetScript("OnMouseDown", function() eb:SetFocus() end)
     f.edit = eb
-    f.go = m.Button(f, "Import", 110, 26, true)
+    f.go = m.Button(f, L["Import"], 110, 26, true)
     f.go:SetPoint("BOTTOMLEFT", 14, 12)
-    f.close = m.Button(f, "Close", 90, 26)
+    f.close = m.Button(f, L["Close"], 90, 26)
     f.close:SetPoint("BOTTOMRIGHT", -14, 12)
     f.close:SetScript("OnClick", function() f:Hide() end)
     f.status = m.Text(f, 11, "mute")
@@ -67,9 +68,9 @@ end
 function UI.ShowExport()
     local f = TextWindow()
     local code, zones = T.Export()
-    f.title:SetText("Export the map data")
-    f.help:SetText(zones > 0 and ("The code of %d zone%s. Click in the box, press Ctrl+A and Ctrl+C, and send it (Discord, a file). It holds only what you recorded."):format(zones, zones == 1 and "" or "s")
-        or "Nothing recorded yet: walk around with the add-on on, and come back.")
+    f.title:SetText(L["Export the map data"])
+    f.help:SetText(zones > 0 and (L["The code of %d zone%s. Click in the box, press Ctrl+A and Ctrl+C, and send it (Discord, a file). It holds only what you recorded."]):format(zones, zones == 1 and "" or "s")
+        or L["Nothing recorded yet: walk around with the add-on on, and come back."])
     f.edit:SetText(code)
     f.edit:HighlightText()
     f.go:Hide()
@@ -80,14 +81,14 @@ end
 
 function UI.ShowImport()
     local f = TextWindow()
-    f.title:SetText("Import map data")
-    f.help:SetText("Paste a code (Ctrl+V) from another player, then click Import. It is merged with what you have; nothing is overwritten.")
+    f.title:SetText(L["Import map data"])
+    f.help:SetText(L["Paste a code (Ctrl+V) from another player, then click Import. It is merged with what you have; nothing is overwritten."])
     f.edit:SetText("")
     f.go:Show()
     f.go:SetScript("OnClick", function()
         local merged, extra = T.Import(f.edit:GetText())
         if merged then
-            f.status:SetText(("|cff4dd08aMerged %d zone%s, %d new cells.|r"):format(merged, merged == 1 and "" or "s", extra or 0))
+            f.status:SetText((L["|cff4dd08aMerged %d zone%s, %d new cells.|r"]):format(merged, merged == 1 and "" or "s", extra or 0))
             if UI.Refresh then UI.Refresh() end
             if UI.HeatRefresh then UI.HeatRefresh() end
         else
@@ -120,7 +121,7 @@ local function Build()
     f:SetClampedToScreen(true)
     f.title = m.Text(f, 18, "text")
     f.title:SetPoint("TOPLEFT", 20, -16)
-    f.title:SetText("Map data")
+    f.title:SetText(L["Map data"])
     f.sub = m.Text(f, 11, "mute")
     f.sub:SetPoint("TOPLEFT", 20, -42)
     f.sub:SetWidth(560)
@@ -133,12 +134,12 @@ local function Build()
     f.rec:SetPoint("TOPLEFT", 20, -68)
     local rt = m.Text(f, 12, "text")
     rt:SetPoint("LEFT", f.rec, "RIGHT", 8, 0)
-    rt:SetText("Record the ground I walk (in the background, always)")
+    rt:SetText(L["Record the ground I walk (in the background, always)"])
     f.heat = m.Switch(f, function() return FG.db.terrainHeat ~= false end, function(v) FG.db.terrainHeat = v; if UI.HeatRefresh then UI.HeatRefresh() end end)
     f.heat:SetPoint("TOPLEFT", 20, -96)
     local ht = m.Text(f, 12, "text")
     ht:SetPoint("LEFT", f.heat, "RIGHT", 8, 0)
-    ht:SetText("Show the known ground on the world map")
+    ht:SetText(L["Show the known ground on the world map"])
 
     -- the list
     local header = CreateFrame("Frame", nil, f)
@@ -150,7 +151,7 @@ local function Build()
         local fs = m.Text(header, 10, "mute", just)
         fs:SetPoint("LEFT", x, 0); fs:SetWidth(w); fs:SetText(text)
     end
-    Head("ZONE (the ones that need data most first)", 8, 260)
+    Head(L["ZONE (the ones that need data most first)"], 8, 260)
     Head("SPAWNS", 270, 70, "RIGHT")
     Head("COVERED", 346, 120, "RIGHT")
     Head("CELLS", 474, 70, "RIGHT")
@@ -168,21 +169,21 @@ local function Build()
         r.pts:SetText(c.points)
         local frac = c.covered / math.max(c.points, 1)
         local col = frac >= 0.8 and "|cff4dd08a" or (frac >= 0.4 and "|cfff2c14e" or "|cffed5c54")
-        r.cov:SetText(("%s%d%%|r  |cff8890a0(%d)|r"):format(col, math.floor(frac * 100 + 0.5), c.covered))
+        r.cov:SetText((L["%s%d%%|r  |cff8890a0(%d)|r"]):format(col, math.floor(frac * 100 + 0.5), c.covered))
         r.cells:SetText(c.cells + c.shipped)
     end)
     f.list:SetPoint("TOPLEFT", 20, -150)
 
-    f.export = m.Button(f, "Export", 110, 28, true)
+    f.export = m.Button(f, L["Export"], 110, 28, true)
     f.export:SetPoint("BOTTOMLEFT", 20, 14)
     f.export:SetScript("OnClick", UI.ShowExport)
-    f.import = m.Button(f, "Import", 110, 28)
+    f.import = m.Button(f, L["Import"], 110, 28)
     f.import:SetPoint("LEFT", f.export, "RIGHT", 8, 0)
     f.import:SetScript("OnClick", UI.ShowImport)
     f.note = m.Text(f, 10, "mute")
     f.note:SetPoint("LEFT", f.import, "RIGHT", 14, 0)
     f.note:SetWidth(330); f.note:SetWordWrap(true); f.note:SetHeight(28); f.note:SetJustifyV("MIDDLE")
-    f.note:SetText("Routes get smoother with every zone: known ground is cheap to walk, unknown ground is avoided when there is another way.")
+    f.note:SetText(L["Routes get smoother with every zone: known ground is cheap to walk, unknown ground is avoided when there is another way."])
     f:Hide()
     _G["CapitalismTerrainWindow"] = f
     if UISpecialFrames then tinsert(UISpecialFrames, "CapitalismTerrainWindow") end
@@ -194,7 +195,7 @@ function UI.Refresh()
     if not (win and win:IsShown()) then return end
     local cov = T.Coverage()
     local cells, zones = T.OwnCount()
-    win.sub:SetText(("%s  |  your own data: %s cells in %d zone%s"):format(T.IsRecording() and "|cff4dd08aRecording now|r" or "Recording", cells, zones, zones == 1 and "" or "s"))
+    win.sub:SetText((L["%s  |  your own data: %s cells in %d zone%s"]):format(T.IsRecording() and "|cff4dd08aRecording now|r" or "Recording", cells, zones, zones == 1 and "" or "s"))
     win.list:SetData(cov, true)
     win.rec:Refresh(true)
     win.heat:Refresh(true)
@@ -334,7 +335,8 @@ function UI.HeatRefresh()
     for _ in pairs(own) do own_n = own_n + 1 end
     for _ in pairs(shipped) do ship_n = ship_n + 1 end
     local needs = total > 0 and (" |cffff4030" .. d .. " of " .. total .. " spawn points need data (red)|r") or " |cff9aa0b0(no farm spawn points here)|r"
-    legend:SetText(("|cff33e066Map data|r  your ground: %d cells (green)   shipped: %d (blue)  %s"):format(own_n, ship_n, needs))
+    if not FG.RouteDataLoaded() then needs = L["  |cff9aa0b0(spawn points: shown once a route has loaded the route data)|r"] end
+    legend:SetText((L["|cff33e066Map data|r  your ground: %d cells (green)   shipped: %d (blue)  %s"]):format(own_n, ship_n, needs))
     legend:Show()
     dbg.runs, dbg.dots, dbg.own, dbg.legend = n, d, own_n, legend:GetText()
 end
@@ -342,11 +344,11 @@ end
 local function MakeButton()
     if button or not WorldMapFrame then return end
     local m = M()
-    button = m.Button(WorldMapFrame, "Map data", 84, 22)
+    button = m.Button(WorldMapFrame, L["Map data"], 84, 22)
     button:SetFrameStrata("FULLSCREEN")
     button:ClearAllPoints()
     button:SetPoint("TOPRIGHT", WorldMapFrame, "TOPRIGHT", -200, -4)
-    button.tip = "Show or hide the ground the add-on knows (green: yours, blue: shipped) and the spawn points that still need data (red). Shift-click: the map data window."
+    button.tip = L["Show or hide the ground the add-on knows (green: yours, blue: shipped) and the spawn points that still need data (red). Shift-click: the map data window."]
     button:SetScript("OnClick", function()
         if IsShiftKeyDown() then UI.Open() return end
         FG.db.terrainHeat = not (FG.db.terrainHeat ~= false)

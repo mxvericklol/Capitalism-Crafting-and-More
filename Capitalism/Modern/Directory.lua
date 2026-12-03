@@ -6,6 +6,7 @@
 -- (vendors that sell it, trainers that teach the craft that makes it, the nearest auctioneers). Right-click any NPC to navigate to it.
 -- The data is in Directory.lua.
 local ADDON, FG = ...
+local L = FG.L
 local M = FG.M
 
 local ROW_H = 24
@@ -47,14 +48,37 @@ end
 
 local function Kind(e)
     if e.auctioneer then return "auctioneer" end
-    if e.trainer and not e.vendor then return "trainer" end
+    if (e.trainer or e.recipeTrainer) and not (e.vendor or e.recipeVendor) then return "trainer" end
     return "vendor"
+end
+
+local NPC_ICON = { trainer = "Interface\\Icons\\INV_Misc_Book_09", vendor = "Interface\\Icons\\INV_Misc_Bag_10",
+    auctioneer = "Interface\\Icons\\INV_Misc_Coin_01" }
+
+-- the NPC search: show a list of NPCs (the ones of a name, or every match), one of them picked when asked
+function P.ShowNPCs(label, list, pick)
+    P.npcs = { label = label, list = list }
+    P.item, P.cat = nil, nil
+    P.sel, P.selKind = pick, nil
+    P.Refresh()
+end
+
+-- the NPCs that share a name (an NPC can be in the databases more than once, one for each place it stands)
+function P.SameName(e)
+    local out = {}
+    for _, x in pairs(FG.Dir.byId) do if x.name == e.name then out[#out + 1] = x end end
+    table.sort(out, function(a, b)
+        local ua, ub = FG.Dir.Usable(a), FG.Dir.Usable(b)
+        if ua ~= ub then return ua end
+        return a.id < b.id
+    end)
+    return out
 end
 
 local function NavMenu(owner, e)
     FG:ShowMenu(owner, e.name, {
-        { text = "Navigate to this " .. Kind(e), func = function() FG.Dir.NavigateTo(e); P.RefreshNav() end },
-        { text = "Show on the map", func = function() if not FG:ShowNPC(e.id, e.name) then FG:Print(("No coordinates are known for %s."):format(e.name)) end end },
+        { text = L["Navigate to this "] .. Kind(e), func = function() FG.Dir.NavigateTo(e); P.RefreshNav() end },
+        { text = L["Show on the map"], func = function() if not FG:ShowNPC(e.id, e.name) then FG:Print((L["No coordinates are known for %s."]):format(e.name)) end end },
     })
 end
 
@@ -79,9 +103,12 @@ local function ClassOf(e)
 end
 
 local function Build(p)
-    M.Heading(p, "Trainers & Vendors", "Every trainer, vendor and auctioneer, by what they do. Search an item to see who provides it.")
+    M.Heading(p, L["Trainers & Vendors"], L["Every trainer, vendor and auctioneer, by what they do. Search an NPC by name, or an item to see who provides it."])
     P.root = p
     local Dir = FG.Dir
+    -- both panels in the look's own panel colours, like every other page (the blue and green of earlier versions stood out)
+    local FILTER = { fill = M.C.panel, line = M.C.border, pick = M.C.gold }
+    local RESULT = { fill = M.C.panel, line = M.C.border }
 
     -------------------------------------------------------------- the left panel: search and categories
     local fp = M.Panel(p, FILTER.fill, FILTER.line)
@@ -90,6 +117,7 @@ local function Build(p)
     local fstrip = fp:CreateTexture(nil, "ARTWORK")
     fstrip:SetColorTexture(FILTER.line[1], FILTER.line[2], FILTER.line[3], 1)
     fstrip:SetPoint("TOPLEFT", 0, 0); fstrip:SetPoint("BOTTOMLEFT", 0, 0); fstrip:SetWidth(4)
+    fstrip:SetShown(not M.classic)
     P.fp = fp
 
     local sbox = M.Panel(fp, "track", "border")
@@ -102,7 +130,7 @@ local function Build(p)
     eb:SetAutoFocus(false)
     local hint = M.Text(sbox, 12, "dim")
     hint:SetPoint("LEFT", 10, 0)
-    hint:SetText("Search any item...")
+    hint:SetText(L["Search an NPC or an item..."])
     P.search = eb
 
     P.faction = M.Switch(fp, function() return P.other end, function(v) P.other = v; P.Refresh() end)
@@ -111,19 +139,20 @@ local function Build(p)
     ft:SetPoint("LEFT", P.faction, "RIGHT", 8, 0)
     -- the other faction: Horde for an Alliance player, Alliance for a Horde one
     local mine = UnitFactionGroup and UnitFactionGroup("player")
-    ft:SetText("Show " .. (mine == "Horde" and "Alliance" or "Horde"))
+    ft:SetText(L["Show "] .. (mine == "Horde" and L["Alliance"] or L["Horde"]))
 
     P.catList = M.List(fp, LEFT_W - 22, 17 * 22, 22, function(list, i)
         local r = CreateFrame("Button", nil, list)
         r.bg = r:CreateTexture(nil, "BACKGROUND")
-        r.bg:SetAllPoints(); r.bg:SetColorTexture(FILTER.line[1], FILTER.line[2], FILTER.line[3]); r.bg:SetAlpha(0)
+        local pick = FILTER.pick or FILTER.line
+        r.bg:SetAllPoints(); r.bg:SetColorTexture(pick[1], pick[2], pick[3]); r.bg:SetAlpha(0)
         r.text = M.Text(r, 12, "text"); r.text:SetPoint("LEFT", 10, 0); r.text:SetWidth(140)
         r.count = M.Text(r, 10, "dim", "RIGHT"); r.count:SetPoint("RIGHT", -4, 0); r.count:SetWidth(40)
         r:SetScript("OnEnter", function(s) if s.cat then s.bg:SetAlpha(0.22) end end)
         r:SetScript("OnLeave", function(s) s.bg:SetAlpha(s.cat == P.cat and 0.4 or 0) end)
         r:SetScript("OnClick", function(s)
             if not s.cat then return end
-            P.cat, P.item = s.cat, nil
+            P.cat, P.item, P.npcs = s.cat, nil, nil
             P.sel, P.selKind = nil, nil
             P.Refresh()
         end)
@@ -131,12 +160,12 @@ local function Build(p)
     end, function(r, d)
         if d.header then
             r.cat = nil
-            r.text:SetText(d.label:upper()); r.text:SetTextColor(M.RGB("gold")); r.text:SetFont(M.FONT, 10, "")
+            r.text:SetText(FG.Upper(d.label)); r.text:SetTextColor(M.RGB("gold")); r.text:SetFont(M.FONT, 10, "")
             r.count:SetText("")
             r.bg:SetAlpha(0)
         else
             r.cat = d.cat
-            r.text:SetText(d.cat.label); r.text:SetTextColor(M.RGB("text")); r.text:SetFont(M.FONT, 12, "")
+            r.text:SetText(L[d.cat.label]); r.text:SetTextColor(M.RGB("text")); r.text:SetFont(M.FONT, 12, "")
             r.count:SetText(d.n)
             r.bg:SetAlpha(d.cat == P.cat and 0.4 or 0)
         end
@@ -150,6 +179,7 @@ local function Build(p)
     local rstrip = rp:CreateTexture(nil, "ARTWORK")
     rstrip:SetColorTexture(RESULT.line[1], RESULT.line[2], RESULT.line[3], 1)
     rstrip:SetPoint("TOPLEFT", 0, 0); rstrip:SetPoint("BOTTOMLEFT", 0, 0); rstrip:SetWidth(4)
+    rstrip:SetShown(not M.classic)
     P.rp = rp
 
     P.status = M.Text(rp, 10, "mute", "RIGHT")
@@ -169,8 +199,8 @@ local function Build(p)
     P.itemBox.name:SetPoint("LEFT", P.itemBox.icon, "RIGHT", 8, 0); P.itemBox.name:SetWidth(380)
     P.itemBox.clear = M.Button(P.itemBox, "x", 22, 22)
     P.itemBox.clear:SetPoint("RIGHT", -4, 0)
-    P.itemBox.clear.tip = "Back to the categories"
-    P.itemBox.clear:SetScript("OnClick", function() P.item = nil; P.sel, P.selKind = nil, nil; eb:SetText(""); P.Refresh() end)
+    P.itemBox.clear.tip = L["Back to the categories"]
+    P.itemBox.clear:SetScript("OnClick", function() P.item, P.npcs = nil, nil; P.sel, P.selKind = nil, nil; eb:SetText(""); P.Refresh() end)
     P.itemBox:Hide()
 
     P.head = {}
@@ -217,22 +247,22 @@ local function Build(p)
             if s.note and s.note ~= "" then GameTooltip:AddLine(s.note, 0.5, 1, 0.5) end
             local z = Zone(e)
             if z ~= "" then GameTooltip:AddLine(z, 0.9, 0.8, 0.4) end
-            if e.fac == "A" then GameTooltip:AddLine("Alliance", 0.4, 0.6, 1) elseif e.fac == "H" then GameTooltip:AddLine("Horde", 1, 0.4, 0.4) end
+            if e.fac == "A" then GameTooltip:AddLine(L["Alliance"], 0.4, 0.6, 1) elseif e.fac == "H" then GameTooltip:AddLine(L["Horde"], 1, 0.4, 0.4) end
             if e.ranks then
                 GameTooltip:AddLine(" ")
                 table.sort(e.ranks, function(a, b) return a.rank < b.rank end)
                 for _, rk in ipairs(e.ranks) do
-                    GameTooltip:AddLine(("%s: skill %d - %d, character level %d, %s"):format(FG.Dir.TIER_NAMES[rk.rank] or "?", rk.skill, rk.rank * 75, rk.level, FG.FormatMoney(rk.cost or 0, true)), 0.8, 0.8, 0.8)
+                    GameTooltip:AddLine((L["%s: skill %d - %d, character level %d, %s"]):format(FG.Dir.TIER_NAMES[rk.rank] or "?", rk.skill, rk.rank * 75, rk.level, FG.FormatMoney(rk.cost or 0, true)), 0.8, 0.8, 0.8)
                 end
             end
             local sold = FG.Dir.Sold(e.id, 12)
             if #sold > 0 then
                 GameTooltip:AddLine(" ")
-                GameTooltip:AddLine("Sells (some of it):", 1, 0.82, 0.25)
+                GameTooltip:AddLine(L["Sells (some of it):"], 1, 0.82, 0.25)
                 for _, id in ipairs(sold) do GameTooltip:AddLine(ItemLabel(id), 1, 1, 1) end
             end
             GameTooltip:AddLine(" ")
-            GameTooltip:AddLine(P.sel == e and "Click to unselect. Right-click to navigate." or "Click to select. Right-click to navigate.", 0.6, 0.6, 0.6)
+            GameTooltip:AddLine(P.sel == e and L["Click to unselect. Right-click to navigate."] or L["Click to select. Right-click to navigate."], 0.6, 0.6, 0.6)
             GameTooltip:Show()
         end)
         r:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -249,7 +279,7 @@ local function Build(p)
             r.skill:SetText("")
         else
             local tier, skill = Dir.Tiers(e)
-            r.tier:SetText(tier or (d.note == "sells the recipe" and "recipe vendor") or "")
+            r.tier:SetText(tier or (d.note == "sells the recipe" and L["recipe vendor"]) or (P.npcs and d.note) or "")
             r.skill:SetText(skill or "")
         end
         r.zone:SetText(Zone(e))
@@ -260,7 +290,7 @@ local function Build(p)
     P.empty:SetWidth(420); P.empty:SetWordWrap(true)
 
     -- the button: navigate to the nearest of the list, or stop navigating
-    P.navBtn = M.Button(rp, "Navigate to closest trainer", 230, 30, true)
+    P.navBtn = M.Button(rp, L["Navigate to closest trainer"], 230, 30, true)
     P.navBtn:SetPoint("BOTTOMRIGHT", rp, "BOTTOMRIGHT", -14, 12)
     P.navBtn:SetScript("OnClick", function()
         if FG.NavActive and FG:NavActive() then
@@ -274,7 +304,7 @@ local function Build(p)
     end)
 
     -- bottom left: the nearest auction house
-    P.aucBtn = M.Button(rp, "Navigate to closest auctioneer", 230, 30)
+    P.aucBtn = M.Button(rp, L["Navigate to closest auctioneer"], 230, 30)
     P.aucBtn:SetPoint("BOTTOMLEFT", rp, "BOTTOMLEFT", 14, 12)
     P.aucBtn:SetScript("OnClick", function()
         FG.Dir.NavigateClosestAuctioneer()
@@ -296,8 +326,16 @@ local function Build(p)
         r.icon:SetSize(18, 18); r.icon:SetPoint("LEFT", 6, 0); r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
         r.text = M.Text(r, 12, "text"); r.text:SetPoint("LEFT", 30, 0); r.text:SetWidth(280)
         r:SetScript("OnClick", function(s)
+            if s.npc then
+                local e = s.npc
+                dd:Hide()
+                eb:ClearFocus()
+                eb:SetText(e.name)
+                P.ShowNPCs(e.name, P.SameName(e), e)
+                return
+            end
             if not s.it then return end
-            P.item = s.it
+            P.item, P.npcs = s.it, nil
             P.cat = nil
             P.sel, P.selKind = nil, nil
             dd:Hide()
@@ -305,11 +343,34 @@ local function Build(p)
             eb:SetText(s.it.name)
             P.Refresh()
         end)
-        r:SetScript("OnEnter", function(s) if s.it and ItemTip(s, s.it.id) then GameTooltip:Show() end end)
+        r:SetScript("OnEnter", function(s)
+            if s.npc then
+                local e = s.npc
+                GameTooltip:SetOwner(s, "ANCHOR_RIGHT")
+                GameTooltip:AddLine(e.name, 1, 1, 1)
+                local role = FG.Dir.Role(e)
+                if role ~= "" then GameTooltip:AddLine(role, 0.7, 0.7, 0.7) end
+                local z = Zone(e)
+                if z ~= "" then GameTooltip:AddLine(z, 0.9, 0.8, 0.4) end
+                if e.fac == "A" then GameTooltip:AddLine(L["Alliance"], 0.4, 0.6, 1) elseif e.fac == "H" then GameTooltip:AddLine(L["Horde"], 1, 0.4, 0.4) end
+                GameTooltip:Show()
+                return
+            end
+            if s.it and ItemTip(s, s.it.id) then GameTooltip:Show() end
+        end)
         r:SetScript("OnLeave", function() GameTooltip:Hide() end)
         return r
     end, function(r, it)
-        r.it = it
+        if it.npc then
+            local e = it.npc
+            r.it, r.npc = nil, e
+            r.icon:SetTexture(NPC_ICON[Kind(e)])
+            local role, z = FG.Dir.Role(e), Zone(e)
+            local extra = role .. ((role ~= "" and z ~= "") and ", " or "") .. z
+            r.text:SetText((FG.Dir.Usable(e) and e.name or ("|cff8890a0" .. e.name .. "|r")) .. (extra ~= "" and (L["  |cff8890a0"] .. extra .. "|r") or ""))
+            return
+        end
+        r.it, r.npc = it, nil
         r.icon:SetTexture(FG:ItemIcon(it.id))
         r.text:SetText(ItemLabel(it.id, it.name))
     end)
@@ -323,7 +384,9 @@ local function Build(p)
         pending = true
         C_Timer.After(0.2, function()
             pending = false
-            local res = FG.Dir.Search(eb:GetText(), 40)
+            local res = {}
+            for _, e in ipairs(FG.Dir.SearchNPCs(eb:GetText(), 12)) do res[#res + 1] = { npc = e } end
+            for _, it in ipairs(FG.Dir.Search(eb:GetText(), 40 - #res)) do res[#res + 1] = it end
             if #res == 0 then dd:Hide() return end
             dd.list.data = res
             dd.list.offset = 0
@@ -333,6 +396,23 @@ local function Build(p)
         end)
     end)
     eb:SetScript("OnEscapePressed", function(s) s:ClearFocus(); dd:Hide() end)
+    -- Enter: every NPC whose name has the text (or the first item when no NPC has it)
+    eb:SetScript("OnEnterPressed", function(s)
+        local text = s:GetText() or ""
+        local list = FG.Dir.SearchNPCs(text, 300)
+        s:ClearFocus(); dd:Hide()
+        if #list > 0 then
+            P.ShowNPCs(('"%s"'):format(text), list)
+        else
+            local items = FG.Dir.Search(text, 1)
+            if items[1] then
+                P.item, P.npcs, P.cat = items[1], nil, nil
+                P.sel, P.selKind = nil, nil
+                s:SetText(items[1].name)
+                P.Refresh()
+            end
+        end
+    end)
     eb:SetScript("OnEditFocusGained", function() sbox:SetBackdropBorderColor(M.RGB("gold")) end)
     eb:SetScript("OnEditFocusLost", function() sbox:SetBackdropBorderColor(M.RGB("border")); C_Timer.After(0.15, function() if not dd:IsMouseOver() then dd:Hide() end end) end)
 
@@ -381,7 +461,7 @@ function P.RefreshNav()
     P.aucBtn:Show()
     P.aucBtn:SetEnabled(#FG.Dir.auctioneers > 0)
     if navigating then
-        P.navBtn:SetLabel("Stop Navigating")
+        P.navBtn:SetLabel(L["Stop Navigating"])
         P.navBtn:SetEnabled(true)
         return
     end
@@ -392,7 +472,7 @@ function P.RefreshNav()
         if P.item then word = P.selKind or Kind(P.sel)
         elseif P.cat then word = (P.cat.group == "Trainers") and "trainer" or ((P.cat.group == "Services") and "auctioneer" or "vendor")
         else word = Kind(P.sel) end
-        P.navBtn:SetLabel("Navigate to selected " .. word)
+        P.navBtn:SetLabel(L["Navigate to selected "] .. word)
         P.navBtn:SetEnabled(true)
         return
     end
@@ -401,13 +481,16 @@ function P.RefreshNav()
         if P.item then
             local onlyTrainers = true
             for _, r in ipairs(rows) do if (r.kind or Kind(r.e)) ~= "trainer" then onlyTrainers = false break end end
-            text = onlyTrainers and "Navigate to closest trainer" or "Navigate to closest"
+            text = onlyTrainers and L["Navigate to closest trainer"] or L["Navigate to closest"]
         elseif P.cat then
-            text = "Navigate to closest " .. ((P.cat.group == "Trainers") and "trainer" or ((P.cat.label == "Auctioneers") and "auctioneer" or "vendor"))
+            text = (P.cat.group == "Trainers") and L["Navigate to closest trainer"]
+                or ((P.cat.label == "Auctioneers") and L["Navigate to closest auctioneer"] or L["Navigate to closest vendor"])
         end
     end
     P.navBtn:SetLabel(text)
     P.navBtn:SetEnabled(#rows > 0)
+    -- on the Auctioneers list both buttons would say the same: the main one is enough
+    if P.aucBtn then P.aucBtn:SetShown(not (P.cat and P.cat.label == "Auctioneers")) end
 end
 
 function P.Refresh()
@@ -418,25 +501,42 @@ function P.Refresh()
         Dir.Load(function() if P.root and P.root:IsVisible() then P.Refresh() end end)
     end
     if Dir.Loading() then
-        P.status:SetText(("Loading vendors and items... %d%%"):format(math.floor(Dir.progress * 100)))
+        P.status:SetText((L["Loading vendors and items... %d%%"]):format(math.floor(Dir.progress * 100)))
         P.status:SetTextColor(M.RGB("mute"))
         if not P.polling then
             P.polling = true
             C_Timer.After(0.5, function() P.polling = false; if P.root and P.root:IsVisible() then P.Refresh() end end)
         end
     else
-        P.status:SetText(Dir.HasQuestie() and "" or "The complete list needs the QuestieDB addon: only the vendors of the crafting staples are known without it.")
+        P.status:SetText(Dir.HasQuestie() and "" or L["The complete list needs the QuestieDB addon: only the vendors of the crafting staples are known without it."])
         P.status:SetTextColor(M.RGB("gold"))
     end
     local rows = CatRows()
-    if not P.cat and not P.item and rows[2] then P.cat = rows[2].cat end
+    if not P.cat and not P.item and not P.npcs and rows[2] then P.cat = rows[2].cat end
     P.catList.data = rows
     P.catList:Update()
     -- the Class trainers category: a CLASS column where the others show the tier and the skill
-    P.classMode = (not P.item) and P.cat ~= nil and P.cat.label == "Class trainers"
+    P.classMode = (not P.item) and (not P.npcs) and P.cat ~= nil and P.cat.label == "Class trainers"
     P.head[2]:SetText(P.classMode and "CLASS" or COLS[2][1]:upper())
     P.head[3]:SetText(P.classMode and "" or COLS[3][1]:upper())
-    if P.item then
+    if P.npcs then
+        -- the NPCs of a search: all of them (a name searched is wanted whatever its faction), the other faction dimmed
+        P.itemBox:Show()
+        P.title:Hide()
+        P.itemBox.icon:SetIcon(NPC_ICON[P.sel and Kind(P.sel) or "vendor"])
+        P.itemBox.name:SetText((L["NPCs: %s  |cff8890a0%d|r"]):format(P.npcs.label, #P.npcs.list))
+        local shown, usable = {}, {}
+        for _, e in ipairs(P.npcs.list) do
+            shown[#shown + 1] = { e = e, note = Dir.Role(e) }
+            if Dir.Usable(e) then usable[#usable + 1] = shown[#shown] end
+        end
+        P.rows = #usable > 0 and usable or shown
+        P.npcList.data = shown
+        P.npcList.offset = 0
+        P.npcList:Update()
+        P.empty:SetShown(#shown == 0)
+        P.empty:SetText(L["No NPC by that name."])
+    elseif P.item then
         -- who provides the item
         P.itemBox:Show()
         P.title:Hide()
@@ -453,7 +553,7 @@ function P.Refresh()
         P.npcList.offset = 0
         P.npcList:Update()
         P.empty:SetShown(#shown == 0)
-        P.empty:SetText(Dir.Loading() and "Still reading the databases..." or "No vendor, trainer or auctioneer is known for this item.")
+        P.empty:SetText(Dir.Loading() and L["Still reading the databases..."] or L["No vendor, trainer or auctioneer is known for this item."])
     else
         P.itemBox:Hide()
         P.title:Show()
@@ -464,7 +564,7 @@ function P.Refresh()
                 if Dir.Usable(e) then usable[#usable + 1] = { e = e } end
                 if P.other or Dir.Usable(e) then data[#data + 1] = { e = e } end
             end
-            P.title:SetText(("%s  |cff8890a0%d|r"):format(c.label, #data))
+            P.title:SetText((L["%s  |cff8890a0%d|r"]):format(c.label, #data))
         else
             P.title:SetText("")
         end
@@ -473,7 +573,7 @@ function P.Refresh()
         P.npcList.offset = 0
         P.npcList:Update()
         P.empty:SetShown(#data == 0)
-        P.empty:SetText(Dir.Loading() and "Loading..." or "Nothing in this category for your faction.")
+        P.empty:SetText(Dir.Loading() and L["Loading..."] or L["Nothing in this category for your faction."])
     end
     -- the selected NPC stays selected while it is in the list (a filter can take it out)
     if P.sel then
@@ -487,17 +587,17 @@ end
 -- replaces the page the window held for Trainers (it keeps its place in the rail)
 local page = M.pages.train
 if page then
-    page.label = "Trainers & Vendors"
+    page.label = L["Trainers & Vendors"]
     page.build = function(p)
         local ok, err = pcall(Build, p)
         if not ok then
             geterrorhandler()(err)
             local t = M.Text(p, 14, "mute", "CENTER")
             t:SetPoint("CENTER", 0, 20)
-            t:SetText("The Trainers & Vendors page could not be built.")
-            local b = M.Button(p, "Use the Classic window for this", 240, 30, true)
+            t:SetText(L["The Trainers & Vendors page could not be built."])
+            local b = M.Button(p, L["Reload the interface"], 240, 30, true)
             b:SetPoint("CENTER", 0, -20)
-            b:SetScript("OnClick", M.OpenClassic)
+            b:SetScript("OnClick", function() ReloadUI() end)
             return {}
         end
         return { Refresh = P.Refresh }

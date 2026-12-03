@@ -3,6 +3,7 @@
 -- sections: Unsold, Auctioned, Sold) and Manual Profit Tracker (the manual realtime profit tracker).
 -- The numbers come from the ledger (Ledger.lua) and the tracker (Tracker.lua).
 local ADDON, FG = ...
+local L = FG.L
 local M = FG.M
 
 local CW = 766
@@ -39,7 +40,7 @@ local function Tile(parent, x, y, w, h, label, tip)
     b:SetPoint("TOPLEFT", parent, "TOPLEFT", x, y)
     b.label = M.Text(b, 10, "mute")
     b.label:SetPoint("TOPLEFT", 10, -8)
-    b.label:SetText(label:upper())
+    b.label:SetText(label)
     b.value = M.Text(b, 15, "text")
     b.value:SetPoint("BOTTOMLEFT", 10, 7)
     if tip then
@@ -62,20 +63,20 @@ FG.TrackerTick = function() if P.sub == "tracker" and P.root and P.root:IsVisibl
 ---------------------------------------------------------------------------
 local function BuildOverview(v)
     local labels = {
-        { "Lifetime profit", "Crafting + routes + tracker + quests. Items you sold that you did not craft are not added again: they were counted when you gathered them." },
-        { "Crafting", "Profit of crafted items that were sold: what they fetched after the Auction House cut, minus the cost of their materials." },
-        { "Routes", "The value of what your gathering routes brought in (items at their sale value, coin)." },
-        { "Tracker", "What the manual profit tracker counted: items into your bags, coin looted." },
-        { "Quests", "Gold quests gave you while the manual tracker was running." },
+        { L["LIFETIME PROFIT"], L["Crafting + routes + tracker + quests. Items you sold that you did not craft are not added again: they were counted when you gathered them."] },
+        { L["CRAFTING"], L["Profit of crafted items that were sold: what they fetched after the Auction House cut, minus the cost of their materials."] },
+        { L["ROUTES"], L["The value of what your gathering routes brought in (items at their sale value, coin)."] },
+        { L["TRACKER"], L["What the manual profit tracker counted: items into your bags, coin looted."] },
+        { L["QUESTS"], L["Gold quests gave you while the manual tracker was running."] },
     }
     P.tiles = {}
     local tw = (CW - 4 * 8) / 5
     for i, l in ipairs(labels) do P.tiles[i] = Tile(v, 28 + (i - 1) * (tw + 8), 0, tw, 46, l[1], l[2]) end
     P.tiles[1].value:SetTextColor(M.RGB("gold"))
     local stock = {
-        { "Unsold", "Crafted pieces that are not listed or sold yet, and what they would fetch." },
-        { "Auctioned", "Pieces listed at the Auction House and still waiting, and what they will fetch after the cut." },
-        { "Sold", "Pieces sold at the Auction House or to a vendor." },
+        { L["UNSOLD"], L["Crafted pieces that are not listed or sold yet, and what they would fetch."] },
+        { L["AUCTIONED"], L["Pieces listed at the Auction House and still waiting, and what they will fetch after the cut."] },
+        { L["SOLD"], L["Pieces sold at the Auction House or to a vendor."] },
     }
     P.stock = {}
     local sw = (CW - 2 * 8) / 3
@@ -86,7 +87,7 @@ local function BuildOverview(v)
     chart:SetSize(CW, 132)
     chart.title = M.Text(chart, 10, "mute")
     chart.title:SetPoint("TOPLEFT", 10, -8)
-    chart.title:SetText("PROFIT, LAST 14 DAYS")
+    chart.title:SetText(L["PROFIT, LAST 14 DAYS"])
     chart.max = M.Text(chart, 10, "dim", "RIGHT")
     chart.max:SetPoint("TOPRIGHT", -10, -8)
     chart.bars = {}
@@ -107,7 +108,7 @@ local function BuildOverview(v)
             if not d then return end
             GameTooltip:SetOwner(s, "ANCHOR_TOP")
             GameTooltip:AddLine(d.key, 1, 1, 1)
-            GameTooltip:AddLine("Total: " .. Signed(d.copper), 1, 1, 1)
+            GameTooltip:AddLine(L["Total: "] .. Signed(d.copper), 1, 1, 1)
             for _, k in ipairs({ "craft", "route", "tracker", "quest" }) do
                 if (d.d[k] or 0) ~= 0 then GameTooltip:AddLine(KIND[k][1] .. ": " .. Signed(d.d[k]), 0.8, 0.8, 0.8) end
             end
@@ -121,7 +122,7 @@ local function BuildOverview(v)
     -- the best earners: only the top few, all kinds together
     local rec = M.Text(v, 10, "mute")
     rec:SetPoint("TOPLEFT", v, "TOPLEFT", 28, -256)
-    rec:SetText("BEST EARNERS")
+    rec:SetText(L["BEST EARNERS"])
     P.best = {}
     for i = 1, 5 do
         local r = CreateFrame("Button", nil, v)
@@ -145,7 +146,7 @@ local function BuildOverview(v)
     P.empty = M.Text(v, 12, "mute", "CENTER")
     P.empty:SetPoint("TOP", v, "TOP", 0, -310)
     P.empty:SetWidth(600); P.empty:SetWordWrap(true)
-    P.empty:SetText("Nothing earned yet. Sell something you crafted, finish a route or run the tracker, and your best earners show up here.")
+    P.empty:SetText(L["Nothing earned yet. Sell something you crafted, finish a route or run the tracker, and your best earners show up here."])
 end
 
 ---------------------------------------------------------------------------
@@ -158,16 +159,18 @@ local SEC_COLOR = {
     sold = { fill = { 0.07, 0.135, 0.10 }, line = { 0.25, 0.65, 0.45 }, text = { 0.30, 0.82, 0.54 } },
 }
 local SEC = {
-    { key = "unsold", title = "Unsold", cols = { { "Pieces", 330, 70 }, { "Cost", 410, 110 }, { "Would fetch", 530, 220 } } },
-    { key = "auctioned", title = "Auctioned", cols = { { "Pieces", 330, 70 }, { "Price each", 410, 110 }, { "Listed", 530, 220 } } },
-    { key = "sold", title = "Sold", cols = { { "Pieces", 330, 70 }, { "Cost", 410, 110 }, { "Profit", 530, 220 } } },
+    { key = "unsold", title = L["Unsold"], cols = { { "Pieces", 330, 70 }, { "Cost", 410, 110 }, { "Would fetch", 530, 220 } } },
+    { key = "auctioned", title = L["Auctioned"], cols = { { "Pieces", 330, 70 }, { "Price each", 410, 110 }, { "Listed", 530, 220 } } },
+    { key = "sold", title = L["Sold"], cols = { { "Pieces", 330, 70 }, { "Cost", 410, 110 }, { "Profit", 530, 220 } } },
 }
+FG.LocalizeLater(SEC, { title = true })
 local SECTION_ROWS = 4
 local EMPTY = {
-    unsold = "Nothing waiting. Items you craft show up here until you list or sell them.",
-    auctioned = "Nothing listed. Items you post at the Auction House show up here until they sell.",
-    sold = "Nothing sold yet.",
+    unsold = L["Nothing waiting. Items you craft show up here until you list or sell them."],
+    auctioned = L["Nothing listed. Items you post at the Auction House show up here until they sell."],
+    sold = L["Nothing sold yet."],
 }
+FG.LocalizeLater(EMPTY, { unsold = true, auctioned = true, sold = true })
 
 local function BuildCrafts(v)
     P.sec = {}
@@ -211,9 +214,9 @@ local function BuildCrafts(v)
                     local ls = FG:LedgerListings(s.id)
                     if #ls > 0 then
                         GameTooltip:AddLine(" ")
-                        GameTooltip:AddLine("Auctioned:", 1, 0.82, 0.25)
+                        GameTooltip:AddLine(L["Auctioned:"], 1, 0.82, 0.25)
                         for _, a in ipairs(ls) do
-                            GameTooltip:AddLine(("%dx at %s each, listed %s"):format(a.qty, FG.FormatMoney(a.unit, true), date("%d %b %H:%M", a.t)), 0.8, 0.8, 0.8)
+                            GameTooltip:AddLine((L["%dx at %s each, listed %s"]):format(a.qty, FG.FormatMoney(a.unit, true), date("%d %b %H:%M", a.t)), 0.8, 0.8, 0.8)
                         end
                     end
                     GameTooltip:Show()
@@ -229,12 +232,12 @@ local function BuildCrafts(v)
                 r.c[1]:SetText("|cffffd24d" .. d.unsold .. "|r")
                 r.c[2]:SetText(Money(math.floor(d.cost * d.unsold / math.max(1, d.made))))
                 local w = FG.ProfitUnitValue and FG:ProfitUnitValue(d.id) or 0
-                r.c[3]:SetText(w > 0 and Money(math.floor(w * d.unsold)) or "|cff8890a0no price|r")
+                r.c[3]:SetText(w > 0 and Money(math.floor(w * d.unsold)) or L["|cff8890a0no price|r"])
             elseif sec.key == "auctioned" then
                 r.c[1]:SetText("|cff6fa8ff" .. d.listed .. "|r")
                 local unit, when = 0, 0
                 for _, a in ipairs(FG:LedgerListings(d.id)) do unit, when = math.max(unit, a.unit), math.max(when, a.t) end
-                r.c[2]:SetText(unit > 0 and Money(unit) or "|cff8890a0?|r")
+                r.c[2]:SetText(unit > 0 and Money(unit) or L["|cff8890a0?|r"])
                 r.c[3]:SetText(when > 0 and date("%d %b %H:%M", when) or "")
             else
                 r.c[1]:SetText(d.sold)
@@ -259,27 +262,27 @@ local function BuildTracker(v)
     local d = M.Text(v, 12, "mute")
     d:SetPoint("TOPLEFT", v, "TOPLEFT", 28, 0)
     d:SetWidth(CW); d:SetWordWrap(true); d:SetHeight(34); d:SetJustifyV("TOP")
-    d:SetText("Run your own route, quest, or farm anything: start the tracker and it counts what comes into your bags (at what it sells for), the coin you loot and the gold quests give you.")
-    P.trackBtn = M.Button(v, "Start Tracker", 190, 34, true)
+    d:SetText(L["Run your own route, quest, or farm anything: start the tracker and it counts what comes into your bags (at what it sells for), the coin you loot and the gold quests give you."])
+    P.trackBtn = M.Button(v, L["Start Tracker"], 190, 34, true)
     P.trackBtn:SetPoint("TOPLEFT", v, "TOPLEFT", 28, -44)
     P.trackBtn:SetScript("OnClick", function()
         local T = FG.Tracker
         if T.Active() then T.Stop() else T.Start() end
         P.RefreshTracker()
     end)
-    P.trackPause = M.Button(v, "Pause", 90, 34)
+    P.trackPause = M.Button(v, L["Pause"], 90, 34)
     P.trackPause:SetPoint("LEFT", P.trackBtn, "RIGHT", 8, 0)
     P.trackPause:SetScript("OnClick", function() FG.Tracker.Pause(); P.RefreshTracker() end)
-    P.trackShow = M.Button(v, "Show window", 120, 34)
+    P.trackShow = M.Button(v, L["Show window"], 120, 34)
     P.trackShow:SetPoint("LEFT", P.trackPause, "RIGHT", 8, 0)
     P.trackShow:SetScript("OnClick", function() FG.Tracker.Show() end)
     P.tt = {}
-    local tl = { "Time", "Profit so far", "Gold / hour", "Quest gold" }
+    local tl = { L["TIME"], L["PROFIT SO FAR"], L["GOLD / HOUR"], L["QUEST GOLD"] }
     local ttw = (CW - 3 * 8) / 4
     for i, l in ipairs(tl) do P.tt[i] = Tile(v, 28 + (i - 1) * (ttw + 8), -96, ttw, 46, l) end
     local st = M.Text(v, 10, "mute")
     st:SetPoint("TOPLEFT", v, "TOPLEFT", 28, -156)
-    st:SetText("PAST SESSIONS AND ROUTE RUNS")
+    st:SetText(L["PAST SESSIONS AND ROUTE RUNS"])
     P.sessions = {}
     for i = 1, 7 do
         local r = CreateFrame("Frame", nil, v)
@@ -296,13 +299,13 @@ local function BuildTracker(v)
     P.sessEmpty = M.Text(v, 12, "mute", "CENTER")
     P.sessEmpty:SetPoint("TOP", v, "TOP", 0, -200)
     P.sessEmpty:SetWidth(560)
-    P.sessEmpty:SetText("No sessions yet.")
+    P.sessEmpty:SetText(L["No sessions yet."])
 end
 
 local function Build(p)
-    M.Heading(p, "Profit", "What your crafts, routes and quests have made, and what is still waiting to sell.")
+    M.Heading(p, L["Profit"], L["What your crafts, routes and quests have made, and what is still waiting to sell."])
     P.root = p
-    local subs = M.Segments(p, { { "overview", "Overview" }, { "crafts", "Crafts" }, { "tracker", "Manual Profit Tracker" } },
+    local subs = M.Segments(p, { { "overview", L["Overview"] }, { "crafts", L["Crafts"] }, { "tracker", L["Manual Profit Tracker"] } },
         function() return P.sub end,
         function(k) P.sub = k; P.Refresh() end, 560)
     subs:SetPoint("TOPLEFT", p, "TOPLEFT", 28, -88)
@@ -318,9 +321,9 @@ local function Build(p)
     BuildCrafts(P.views.crafts)
     BuildTracker(P.views.tracker)
 
-    local clear = M.Button(p, "Clear profit data", 140, 22)
+    local clear = M.Button(p, L["Clear profit data"], 140, 22)
     clear:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -32, 12)
-    clear.tip = "Forget the ledger: crafts, auctions, bookings, sessions. Cannot be undone."
+    clear.tip = L["Forget the ledger: crafts, auctions, bookings, sessions. Cannot be undone."]
     -- a confirmation box: the page is dimmed and nothing is cleared until "Clear everything" is pressed
     local dim = CreateFrame("Frame", nil, p)
     dim:SetAllPoints(p)
@@ -333,15 +336,15 @@ local function Build(p)
     box:SetPoint("CENTER", dim, "CENTER", 0, 10)
     local bt = M.Text(box, 15, "text")
     bt:SetPoint("TOPLEFT", 20, -18)
-    bt:SetText("Clear all profit data?")
+    bt:SetText(L["Clear all profit data?"])
     local bd = M.Text(box, 12, "mute")
     bd:SetPoint("TOPLEFT", bt, "BOTTOMLEFT", 0, -10)
     bd:SetWidth(380); bd:SetWordWrap(true); bd:SetHeight(48); bd:SetJustifyV("TOP")
-    bd:SetText("This forgets your crafts, auctions, earnings, best earners and tracker sessions. It cannot be undone.")
-    local yes = M.Button(box, "Clear everything", 150, 28, true)
+    bd:SetText(L["This forgets your crafts, auctions, earnings, best earners and tracker sessions. It cannot be undone."])
+    local yes = M.Button(box, L["Clear everything"], 150, 28, true)
     yes:SetPoint("BOTTOMLEFT", 20, 16)
     yes:SetScript("OnClick", function() dim:Hide(); FG:LedgerClear() end)
-    local no = M.Button(box, "Cancel", 110, 28)
+    local no = M.Button(box, L["Cancel"], 110, 28)
     no:SetPoint("LEFT", yes, "RIGHT", 10, 0)
     no:SetScript("OnClick", function() dim:Hide() end)
     dim:Hide()
@@ -367,9 +370,9 @@ function P.RefreshOverview()
     P.tiles[3].value:SetText(Signed(t.route))
     P.tiles[4].value:SetText(Signed(t.tracker))
     P.tiles[5].value:SetText(Signed(t.quest))
-    P.stock[1].value:SetText(("%d  |cff8890a0worth|r %s"):format(t.unsold, Money(math.floor(t.unsoldValue))))
-    P.stock[2].value:SetText(("%d  |cff8890a0worth|r %s"):format(t.listed, Money(math.floor(t.listedValue))))
-    P.stock[3].value:SetText(("%d  |cff8890a0pieces|r"):format(t.soldPieces))
+    P.stock[1].value:SetText((L["%d  |cff8890a0worth|r %s"]):format(t.unsold, Money(math.floor(t.unsoldValue))))
+    P.stock[2].value:SetText((L["%d  |cff8890a0worth|r %s"]):format(t.listed, Money(math.floor(t.listedValue))))
+    P.stock[3].value:SetText((L["%d  |cff8890a0pieces|r"]):format(t.soldPieces))
     local days = FG:LedgerDays(14)
     local mx = 1
     for _, d in ipairs(days) do mx = math.max(mx, math.abs(d.copper)) end
@@ -380,7 +383,7 @@ function P.RefreshOverview()
         b.fill:SetHeight(math.max(1, 90 * math.abs(d.copper) / mx))
         if d.copper < 0 then b.fill:SetColorTexture(M.RGB("red")) else b.fill:SetColorTexture(M.RGB("gold")) end
     end
-    P.chart.max:SetText("top day " .. FG.FormatMoney(mx, true))
+    P.chart.max:SetText(L["top day "] .. FG.FormatMoney(mx, true))
     local top = FG:LedgerEarners("all")
     local best = math.max(1, top[1] and top[1].copper or 1)
     for i, r in ipairs(P.best) do
@@ -411,18 +414,18 @@ function P.RefreshCrafts()
         sec.list.data = data
         sec.list:Update()
         sec.empty:SetShown(#data == 0)
-        if sec.key == "unsold" then sec.sum:SetText(("%d pieces, would fetch %s"):format(t.unsold, FG.FormatMoney(math.floor(t.unsoldValue), true)))
-        elseif sec.key == "auctioned" then sec.sum:SetText(("%d pieces, will fetch %s"):format(t.listed, FG.FormatMoney(math.floor(t.listedValue), true)))
-        else sec.sum:SetText(("%d pieces, %s profit"):format(t.soldPieces, FG.FormatMoney(t.craft, true))) end
+        if sec.key == "unsold" then sec.sum:SetText((L["%d pieces, would fetch %s"]):format(t.unsold, FG.FormatMoney(math.floor(t.unsoldValue), true)))
+        elseif sec.key == "auctioned" then sec.sum:SetText((L["%d pieces, will fetch %s"]):format(t.listed, FG.FormatMoney(math.floor(t.listedValue), true)))
+        else sec.sum:SetText((L["%d pieces, %s profit"]):format(t.soldPieces, FG.FormatMoney(t.craft, true))) end
     end
 end
 
 function P.RefreshTracker()
     local T = FG.Tracker
     local s = T.State()
-    P.trackBtn:SetLabel(s and "Stop Tracker" or "Start Tracker")
+    P.trackBtn:SetLabel(s and L["Stop Tracker"] or L["Start Tracker"])
     P.trackPause:SetEnabled(s ~= nil)
-    P.trackPause:SetLabel(s and s.paused and "Resume" or "Pause")
+    P.trackPause:SetLabel(s and s.paused and L["Resume"] or L["Pause"])
     P.trackShow:SetEnabled(s ~= nil)
     if s then
         local total = T.Total()
@@ -431,13 +434,13 @@ function P.RefreshTracker()
         P.tt[3].value:SetText(s.active > 60 and Money(total * 3600 / s.active) or "...")
         P.tt[4].value:SetText(Money(s.quest))
     else
-        for _, t in ipairs(P.tt) do t.value:SetText("|cff6b7280-|r") end
+        for _, t in ipairs(P.tt) do t.value:SetText(L["|cff6b7280-|r"]) end
     end
     local L = FG:Ledger()
     for i, r in ipairs(P.sessions) do
         local e = L.sessions[i]
         if e then
-            r.label:SetText((e.kind == "route" and "Route: " or "") .. (e.label or "Session"))
+            r.label:SetText((e.kind == "route" and L["Route: "] or "") .. (e.label or L["Session"]))
             r.when:SetText(date("%d %b %H:%M", e.t))
             r.dur:SetText(Clock(e.secs))
             r.val:SetText(Signed(e.gold))
@@ -465,10 +468,10 @@ if page then
             geterrorhandler()(err)
             local t = M.Text(p, 14, "mute", "CENTER")
             t:SetPoint("CENTER", 0, 20)
-            t:SetText("The Profit page could not be built.")
-            local b = M.Button(p, "Use the Classic window for this", 240, 30, true)
+            t:SetText(L["The Profit page could not be built."])
+            local b = M.Button(p, L["Reload the interface"], 240, 30, true)
             b:SetPoint("CENTER", 0, -20)
-            b:SetScript("OnClick", M.OpenClassic)
+            b:SetScript("OnClick", function() ReloadUI() end)
             return {}
         end
         return { Refresh = P.Refresh }

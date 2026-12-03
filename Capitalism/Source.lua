@@ -7,6 +7,7 @@
 --         "t" taught by a trainer                       "w" world drop (zones only)
 --         "g" free text (name = text, headline = first line)
 local ADDON, FG = ...
+local L = FG.L
 local D = FG.Data
 
 local W, H = 470, 432
@@ -356,7 +357,7 @@ local function Build()
     f.div1 = Divider(content, y0 + 8)
     f.othersTitle = MakeText(content, "GameFontNormalSmall", cw)
     f.othersTitle:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 3, y0 - 2)
-    f.othersTitle:SetText(GOLD .. "All known sources|r " .. GRAY .. "(click one to look at it)|r")
+    f.othersTitle:SetText(GOLD .. L["All known sources|r "] .. GRAY .. L["(click one to look at it)|r"])
     f.rows = {}
     for i = 1, MAX_ROWS do
         local b = CreateFrame("Button", nil, f)
@@ -381,19 +382,19 @@ local function Build()
     f.div2 = Divider(content, ayDiv)
     f.ahLabel = MakeText(content, "GameFontNormalSmall", 100)
     f.ahLabel:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 3, ayDiv - 11)
-    f.ahLabel:SetText(GOLD .. "Auction House|r")
+    f.ahLabel:SetText(GOLD .. L["Auction House|r"])
     f.ahLine = MakeText(content, "GameFontHighlight", cw - 230)
     f.ahLine:SetPoint("LEFT", f.ahLabel, "RIGHT", 4, 0)
     f.ahLine:SetWordWrap(false)
     f.ahBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
     f.ahBtn:SetSize(104, 22)
     f.ahBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -PAD - 4, ayDiv - 6)
-    f.ahBtn:SetText("Check AH")
+    f.ahBtn:SetText(L["Check AH"])
     f.ahBtn:SetScript("OnClick", function() f:CheckAH() end)
     f.ahBtn:SetScript("OnEnter", function(s)
         GameTooltip:SetOwner(s, "ANCHOR_TOP")
-        GameTooltip:AddLine("Check the Auction House", 1, 0.82, 0)
-        GameTooltip:AddLine("Searches the Auction House for this recipe and updates the price. Needs the Auction House to be open.", 1, 1, 1, true)
+        GameTooltip:AddLine(L["Check the Auction House"], 1, 0.82, 0)
+        GameTooltip:AddLine(L["Searches the Auction House for this recipe and updates the price. Needs the Auction House to be open."], 1, 1, 1, true)
         GameTooltip:Show()
     end)
     f.ahBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -402,16 +403,16 @@ local function Build()
     f.locBtn = CreateFrame("Button", "CapitalismShowLocation", f, "UIPanelButtonTemplate")
     f.locBtn:SetSize(170, 28)
     f.locBtn:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", PAD + 3, 24)
-    f.locBtn:SetText("Show Location")
+    f.locBtn:SetText(L["Show Location"])
     f.locBtn:SetFrameLevel(panel:GetFrameLevel() + 5)
     f.locBtn:SetScript("OnClick", function() f:ShowLocation() end)
     f.locBtn:SetScript("OnEnter", function(s)
         GameTooltip:SetOwner(s, "ANCHOR_TOP")
-        GameTooltip:AddLine("Show Location", 1, 0.82, 0)
+        GameTooltip:AddLine(L["Show Location"], 1, 0.82, 0)
         if s:IsEnabled() then
-            GameTooltip:AddLine("Opens the world map at this location.", 1, 1, 1, true)
+            GameTooltip:AddLine(L["Opens the world map at this location."], 1, 1, 1, true)
         else
-            GameTooltip:AddLine("No location is recorded for this source.", 0.8, 0.8, 0.8, true)
+            GameTooltip:AddLine(L["No location is recorded for this source."], 0.8, 0.8, 0.8, true)
         end
         GameTooltip:Show()
     end)
@@ -419,7 +420,7 @@ local function Build()
     f.closeBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
     f.closeBtn:SetSize(110, 28)
     f.closeBtn:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -PAD - 4, 24)
-    f.closeBtn:SetText("Close")
+    f.closeBtn:SetText(L["Close"])
     f.closeBtn:SetFrameLevel(panel:GetFrameLevel() + 5)
     f.closeBtn:SetScript("OnClick", function() f:Hide() end)
 
@@ -475,17 +476,17 @@ local function Build()
         self:SetPortraitFor(s, self.recipe)
         for n = 1, 3 do self.labels[n]:SetText(""); self.values[n]:SetText("") end
         if not s then
-            self.headKind:SetText(GRAY .. "Source unknown|r")
+            self.headKind:SetText(GRAY .. L["Source unknown|r"])
             self.headName:SetText("")
             self.desc:SetText("")
             self.locBtn:Disable()
             return
         end
         local k = KIND[s[1]] or KIND.g
-        self.headKind:SetText(k.color .. ((s[10] and s[10] ~= "" and s[10]) or (s[1] == "q" and s[11] and "Quest reward" or k.head)) .. "|r")
+        self.headKind:SetText(k.color .. ((s[10] and s[10] ~= "" and s[10]) or (s[1] == "q" and s[11] and L["Quest reward"] or k.head)) .. "|r")
         local facts = {}
         if s[1] == "w" then
-            self.headName:SetText(ZoneText(s) or (WHITE .. "the world|r"))
+            self.headName:SetText(ZoneText(s) or (WHITE .. L["the world|r"]))
         elseif s[1] == "g" then
             self.headName:SetText(WHITE .. (s[3] or "") .. "|r")
         else
@@ -537,7 +538,7 @@ local function Build()
             local src = (tag == "own" and "your last scan") or "Auctionator"
             self.ahLine:SetText(FG.FormatMoney(p) .. " " .. GRAY .. "(" .. src .. ")|r")
         else
-            self.ahLine:SetText(GRAY .. "not in your last scan|r")
+            self.ahLine:SetText(GRAY .. L["not in your last scan|r"])
         end
         if FG.ahOpen and not FG.scan then self.ahBtn:Enable() else self.ahBtn:Disable() end
     end
@@ -545,7 +546,7 @@ local function Build()
     function f:CheckAH()
         local data = self.data
         if not data or data[1] == 0 then return end
-        if not FG.ahOpen then FG:Print("Open the Auction House first."); return end
+        if not FG.ahOpen then FG:Print(L["Open the Auction House first."]); return end
         D.names[data[1]] = data[2]
         FG:StartTargetedScan({ data[1] })
         self.waitingScan = true
@@ -566,15 +567,15 @@ function FG:ShowRecipeLocation(r)
     f.data = data
     f.srcs, f.srcFac = {}, {}
     f.index = nil
-    f.subtitle:SetText(GRAY .. (prof and prof.name or "") .. " - skill " .. r[3] .. "|r")
+    f.subtitle:SetText(GRAY .. (prof and prof.name or "") .. L[" - skill "] .. r[3] .. "|r")
 
     if not data then
         f.title:SetText(self:ColoredItemName(r[4], r[10]))
         f:SetPortraitFor(nil, r)
-        f.headKind:SetText(GRAY .. "No recipe item found|r")
+        f.headKind:SetText(GRAY .. L["No recipe item found|r"])
         f.headName:SetText("")
         for n = 1, 3 do f.labels[n]:SetText(""); f.values[n]:SetText("") end
-        f.desc:SetText("Wowhead lists no pattern, plan or recipe item for this craft. It is usually taught by a profession trainer, or learned automatically.")
+        f.desc:SetText(L["Wowhead lists no pattern, plan or recipe item for this craft. It is usually taught by a profession trainer, or learned automatically."])
         for _, row in ipairs(f.rows) do row:Hide() end
         f.othersTitle:Hide()
         f.div1:Hide()
@@ -590,8 +591,8 @@ function FG:ShowRecipeLocation(r)
         f.title:SetText(self:ColoredItemName(r[4], r[10]))
     else
         f.title:SetText(GOLD .. data[2] .. "|r")
-        f.subtitle:SetText(GRAY .. "Teaches |r" .. self:ColoredItemName(r[4], r[10]) ..
-            GRAY .. "  -  " .. (prof and prof.name or "") .. " skill " .. r[3] .. "|r")
+        f.subtitle:SetText(GRAY .. L["Teaches |r"] .. self:ColoredItemName(r[4], r[10]) ..
+            GRAY .. "  -  " .. (prof and prof.name or "") .. L[" skill "] .. r[3] .. "|r")
     end
     local ordered = self:OrderedSources(data)
     local srcs = {}

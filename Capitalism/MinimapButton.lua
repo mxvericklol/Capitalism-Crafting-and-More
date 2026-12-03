@@ -2,6 +2,7 @@
 -- not only at the Auction House), right-click opens it on Settings, and dragging moves it round the minimap. Where it sits is kept as an
 -- angle (db.minimapPos, degrees, 0 = right, counter-clockwise); Settings > "Minimap button" (db.minimapButton) shows or hides it.
 local ADDON, FG = ...
+local L = FG.L
 
 local BUTTON_SIZE = 31
 local EDGE = 10                    -- how far outside the minimap's edge the button's centre sits
@@ -57,12 +58,8 @@ end
 
 local function OpenSettings()
     local f = FG.M and FG.M.frame
-    if FG.db and FG.db.uiStyle == "modern" and FG.M then
-        if not (f and f:IsShown()) then FG:ToggleUI(true) end
-        if FG.M.Show then FG.M.Show("settings") end
-    elseif FG.ToggleUI then
-        FG:ToggleUI(true)
-    end
+    if not (f and f:IsShown()) then FG:ToggleUI(true) end
+    if FG.M and FG.M.Show then FG.M.Show("settings") end
 end
 
 local function Build()
@@ -115,10 +112,10 @@ local function Build()
     end)
     button:SetScript("OnEnter", function(s)
         GameTooltip:SetOwner(s, "ANCHOR_LEFT")
-        GameTooltip:AddLine("|cffffd100Capitalism!|r")
-        GameTooltip:AddLine("Left-click: open or close the window", 1, 1, 1)
-        GameTooltip:AddLine("Right-click: Settings", 1, 1, 1)
-        GameTooltip:AddLine("Drag: move round the minimap", 0.7, 0.7, 0.7)
+        GameTooltip:AddLine(L["|cffffd100Capitalism!|r"])
+        GameTooltip:AddLine(L["Left-click: open or close the window"], 1, 1, 1)
+        GameTooltip:AddLine(L["Right-click: Settings"], 1, 1, 1)
+        GameTooltip:AddLine(L["Drag: move round the minimap"], 0.7, 0.7, 0.7)
         GameTooltip:Show()
     end)
     button:SetScript("OnLeave", function() GameTooltip:Hide() end)

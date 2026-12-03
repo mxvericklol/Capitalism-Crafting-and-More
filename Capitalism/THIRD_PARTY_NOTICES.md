@@ -11,6 +11,7 @@ Most of the data files (`Data_*.lua`) were compiled from public pages of [Wowhea
 for WoW: Forever: item drop chances, NPC and node spawn locations, recipes and their sources, vendors, trainers, flight
 points and transport, crates and writs. The scripts in `tools/` that fetch or read those pages are tools for building the
 data, not copies of Wowhead content. Wowhead content is subject to Wowhead's own terms of use.
+The same goes for the route data shipped beside the addon in `Capitalism_Routes` (`Data_Farm.lua`, `Data_Combat.lua`, `Data_Spawns.lua`).
 
 ## QuestieDB / Questie
 

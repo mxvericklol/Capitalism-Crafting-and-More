@@ -272,6 +272,7 @@ local function CanRecord()
     return true
 end
 
+local isZoneMap = {}                -- map id -> true for a zone map (its type never changes: asked once, not 2.5 times a second)
 local function Tick()
     rec.live = false
     if not (Enabled() and FG.db and C_Map and C_Map.GetBestMapForUnit and C_Map.GetPlayerMapPosition) then return end
@@ -280,8 +281,13 @@ local function Tick()
     if not map then Break() return end
     -- zone maps only (3): not a continent, the world or a dungeon
     if C_Map.GetMapInfo and Enum and Enum.UIMapType then
-        local ok, info = pcall(C_Map.GetMapInfo, map)
-        if ok and info and info.mapType ~= Enum.UIMapType.Zone then Break() return end
+        local zone = isZoneMap[map]
+        if zone == nil then
+            local ok, info = pcall(C_Map.GetMapInfo, map)
+            zone = not (ok and info and info.mapType ~= Enum.UIMapType.Zone)
+            isZoneMap[map] = zone
+        end
+        if not zone then Break() return end
     end
     local pos = C_Map.GetPlayerMapPosition(map, "player")
     if not pos then Break() return end
@@ -402,9 +408,12 @@ end
 -- How much of what matters is known: the farm spawn points of a zone that have known ground next to them
 ---------------------------------------------------------------------------
 -- zone id -> map id and the spawn points ({x, y percent}) of that zone, nodes and beasts together
+-- Without the route data (Capitalism_Routes, loaded on demand) there are none yet: nothing here loads it, since the recorder and the map
+-- overlay ask all the time; what was worked out without them is made again when it arrives (the hook at the end of this file).
 local spawnCache
 local function SpawnPoints()
     if spawnCache then return spawnCache end
+    if not FG.RouteDataLoaded() then return {} end
     spawnCache = {}
     local function Add(tbl)
         for _, byZone in pairs(tbl or {}) do
@@ -1189,3 +1198,9 @@ function T.WallAt(map, cx, cy)
     end
     return false
 end
+
+-- the route data arrived (RouteData.lua): the spawn points, the zones found from them and the fields built without their evidence go
+FG.OnRouteData(function()
+    spawnCache, zoneOfMap = nil, nil
+    fields, fieldsByMap = {}, {}
+end)

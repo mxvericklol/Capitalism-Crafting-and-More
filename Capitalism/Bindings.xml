@@ -1,0 +1,8 @@
+<Bindings>
+    <Binding name="CAPITALISM_TOGGLE" header="CAPITALISM" category="ADDONS">
+        Capitalism_Binding("window")
+    </Binding>
+    <Binding name="CAPITALISM_TRACKER" category="ADDONS">
+        Capitalism_Binding("tracker")
+    </Binding>
+</Bindings>

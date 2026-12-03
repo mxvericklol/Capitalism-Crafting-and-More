@@ -11,6 +11,7 @@
 --                      time spent at each stop (cast and loot, or kill and skin)
 -- The estimates are starting values. The route runner (FarmRun.lua) measures the real thing, and your runs correct the estimates.
 local ADDON, FG = ...
+local L = FG.L
 local D = FG.Data
 
 local Farm = {}
@@ -186,13 +187,15 @@ Farm.ZoneYards = ZoneYards
 ---------------------------------------------------------------------------
 -- What things are worth
 ---------------------------------------------------------------------------
--- copper one unit sells for: the Auction House price after the cut, or the vendor price when the price is not a market price
+-- copper one unit sells for: the Auction House price after the cut
 -- Routes are valued at the lowest price an item is listed for (your Full Scan keeps the cheapest unit price; Auctionator gives its lowest
 -- buyout), after the cut. A price that may not hold (few listed, a spike, or more than the market takes: Farm.ItemRisk) is not cut: the route
--- keeps its value and is marked, so a good route is never hidden for want of sales data.
+-- keeps its value and is marked, so a good route is never hidden for want of sales data. A plainly manipulated price (FG:PriceObvious: far
+-- above the item's own usual price) is left out: the item counts at the vendor price (ItemValue).
 local function SellValue(id)
     local p = FG:GetPrice(id)
     if not p then return 0 end
+    if FG.PriceObvious and FG:PriceObvious(id, nil) then return 0 end
     return p * (1 - FG.AH_CUT)
 end
 Farm.SellValue = SellValue
@@ -206,13 +209,17 @@ local cache = {}
 -- (Farm.MODEL: raised whenever the way routes are worked out changes). Not on your bags, and not on your finished runs: what the runs teach is
 -- applied to the routes as they are handed out (Farm.Calibrate), without working them out again.
 Farm.MODEL = 38
-local function Stamp()
+-- what a route's shape depends on besides the prices: fight speed, the model, mount and run speed, the corridor width
+local function GeoStamp()
     local fs = FG.db.farm or {}
-    local db = FG.db
     local ms = FG.MountSpeedFor and FG:MountSpeedFor() or 0
     local rs = FG.RunSpeed and FG:RunSpeed() or 7
-    return tostring(db.scanTime or 0) .. "|" .. tostring(db.source or "") .. "|" .. (fs.dpsMul or 1) .. "|" .. Farm.MODEL .. "|" .. math.floor((ms or 0) * 2 + 0.5)
+    return (fs.dpsMul or 1) .. "|" .. Farm.MODEL .. "|" .. math.floor((ms or 0) * 2 + 0.5)
         .. "|" .. math.floor(rs * 2 + 0.5) .. "|" .. math.floor(Farm.CorridorYards() / 5 + 0.5)
+end
+local function Stamp()
+    local db = FG.db
+    return tostring(db.scanTime or 0) .. "|" .. tostring(db.source or "") .. "|" .. GeoStamp()
 end
 
 -- copper one item is worth: the Auction House (after the cut), or the vendor when it is not sold there (gray items)
@@ -307,10 +314,13 @@ local function MobValue(m)
         table.sort(parts, function(x, y) return x.rate * x.unit > y.rate * y.unit end)
     else
         local ev = FG:EvalMob(m)
-        value = ev.ev
+        value = 0
         for _, d in ipairs(ev.drops) do
-            parts[#parts + 1] = { id = d.id, rate = d.rate * (d.stack or 1), unit = d.price * (1 - FG.AH_CUT) }
-            if d.rate < 0.5 then chance = chance + d.value end
+            local unit = ItemValue(d.id)                        -- (a plainly manipulated price counts at the vendor price)
+            local v = d.rate * (d.stack or 1) * unit
+            value = value + v
+            parts[#parts + 1] = { id = d.id, rate = d.rate * (d.stack or 1), unit = unit }
+            if d.rate < 0.5 then chance = chance + v end
         end
     end
     return parts, chance, value
@@ -402,8 +412,45 @@ local function CombatParts(list)
     return parts, value, chance
 end
 
+-- Rogues pick a mob's pocket before the kill: with Pick Pocket known (and db.pickpocket not off), what a pick takes (Data_Pickpocket.lua)
+-- adds to every mob's value. A Junkbox is worth what it holds when its contents are known (D.boxContents), else what a vendor pays.
+local PICK_POCKET = 921
+local function PickOn()
+    if FG.db and FG.db.pickpocket == false then return false end
+    local ok, known = pcall(function() return IsPlayerSpell and IsPlayerSpell(PICK_POCKET) end)
+    return ok and known or false
+end
+Farm.PickOn = PickOn
+local function BoxValue(id)
+    local c = D.boxContents and D.boxContents[id]
+    if not c then return nil end
+    local v = 0
+    for i = 1, #c, 3 do
+        local u = SellValue(c[i])
+        if u <= 0 then u = FG:VendorSellPrice(c[i], nil) or 0 end
+        v = v + c[i + 1] * c[i + 2] * u
+    end
+    return v
+end
+Farm.BoxValue = BoxValue
+local function PickParts(name)
+    local list = D.pickpocket and D.pickpocket[name]
+    if not list then return nil, 0 end
+    local parts, value = {}, 0
+    for i = 1, #list, 3 do
+        local id, rate, stack = list[i], list[i + 1], list[i + 2]
+        local unit = BoxValue(id) or SellValue(id)
+        if unit <= 0 then unit = FG:VendorSellPrice(id, nil) or 0 end
+        value = value + rate * stack * unit
+        parts[#parts + 1] = { id = id, rate = rate * stack, unit = unit, pick = true }
+    end
+    return parts, value
+end
+Farm.PickParts = PickParts
+
 local function CombatTargets()
     local list = {}
+    local pickOn = PickOn()
     for _, m in ipairs(D.combatMobs or {}) do
         local name, lvl, hp, elite, ctype, sample, drops, other, skin, pts = m[1], m[2], m[3], m[4] == 1, m[5], m[6], m[7], m[8], m[9], m[10]
         local parts, value, chance = CombatParts(drops)
@@ -411,6 +458,14 @@ local function CombatTargets()
         local t = { kind = "combat", name = name, req = 1, level = lvl, levels = tostring(lvl), value = value, chance = chance, parts = parts,
                     other = other or 0, respawn = elite and Farm.ELITE_RESPAWN or Farm.RESPAWN.combat, points = pts, mob = true, sample = sample,
                     hp = hp > 0 and hp or nil, elite = elite or nil, ctype = ctype, icon = parts[1] and parts[1].id }
+        if pickOn then
+            local pp, pv = PickParts(name)
+            if pp and pv > 0 then
+                t.value, t.pick = t.value + pv, pv
+                for _, x in ipairs(pp) do t.parts[#t.parts + 1] = x end
+                table.sort(t.parts, function(x, y) return x.rate * x.unit > y.rate * y.unit end)
+            end
+        end
         if skin and #skin > 0 then
             local sp, sv = CombatParts(skin)
             if sv > 0 then t.skin = { parts = sp, value = sv, req = FG.SkinSkillFor and FG.SkinSkillFor(lvl) or lvl * 5 } end
@@ -453,6 +508,7 @@ function Farm.CombatItems()
 end
 
 function Farm.Targets(kind)
+    FG.NeedRouteData()                                  -- (the spawn points and mobs: Capitalism_Routes, loaded the first time)
     local stamp = Stamp()
     local c = cache[kind]
     if c and c.stamp == stamp then return c.list, c.dungeon end
@@ -483,6 +539,8 @@ end
 ---------------------------------------------------------------------------
 local POOL_R = 0.35                    -- percent of the zone map
 local poolCache = {}
+-- targets or pools worked out before the route data arrived are made again with it
+FG.OnRouteData(function() cache = {}; poolCache = {} end)
 
 function Farm.Pool(kind, zone)
     local key = kind .. ":" .. zone
@@ -1603,6 +1661,7 @@ Farm.VOLATILE_SHARE = 0.2                  -- a route is marked when at least th
 function Farm.ItemRisk(id, perHour)
     if not FG:GetPrice(id) then return nil end                         -- (vendor items: no market to move)
     local trust, listed = FG:PriceTrust(id, nil)
+    if trust == "dear" then return nil end                             -- (not counted at that price: see SellValue)
     if trust then return trust, listed end
     local perDay, days = FG:SoldPerDay(id)
     if perDay and (days or 0) < Farm.SAT_MIN_DAYS then perDay = nil end
@@ -1827,7 +1886,7 @@ local function DungeonRoute(kind, inst, beasts, opts, mount, level)
     local tc = {}
     for _, ty in ipairs(types) do tc[ty.name] = ty.count end
     local stop = { x = ent[3] / 100 * zy.w, y = ent[4] / 100 * zy.h, px = ent[3], py = ent[4], n = kills, value = value, work = work, types = tc,
-                   k = stopKey, pk = 0, label = ent[1] .. " entrance" }
+                   k = stopKey, pk = 0, label = ent[1] .. L[" entrance"] }
     return { kind = kind, zone = ent[2], dungeon = inst, dungeonName = ent[1], loop = true, lap = lap, run = run, travel = 0, work = work,
              yards = 0, value = value, fullValue = value, eff = 1, gph = value * 3600 / lap, order = { stop }, stops = 1, nodes = kills,
              covered = 0, types = types, mount = mount, respawn = lap, deaths = perRun * 3600 / lap, topLevel = top, names = names }
@@ -2113,6 +2172,7 @@ local function Slot(kind, opts)
         sk = "h3," .. table.concat(parts, ",")
     elseif kind == "combat" then
         sk = "c1," .. (opts.skinSkill and SkillKey("skinning", opts.skinSkill) or "noskin")      -- (what you can skin changes the routes)
+            .. (PickOn() and ",pp" or "")                                                          -- (and a Rogue's pockets)
     else
         sk = SkillKey(kind, opts.skill)
     end
@@ -2124,6 +2184,9 @@ end
 
 local function Key(kind, opts)
     return Slot(kind, opts) .. "|" .. (opts.level or 0) .. "|" .. Stamp()
+end
+local function GeoKey(kind, opts)
+    return Slot(kind, opts) .. "|" .. (opts.level or 0) .. "|" .. GeoStamp()
 end
 
 -- the routes as they are saved between sessions, with their stops (and the nodes each stop covers): making them again takes a search of the
@@ -2312,32 +2375,114 @@ local function Unpack(saved)
 end
 Farm.PackRoutes, Farm.UnpackRoutes = Pack, Unpack           -- (for tests)
 
--- the saved routes of a slot, ready to use: nil if there are none for this key
-local cleaned = false
-local function Saved(slot, key)
-    if not cleaned then                                                       -- saves in the old, unpacked form go (once a session)
-        cleaned = true
-        for k2, v in pairs(FG.db.farmCache) do
-            if type(v) ~= "table" or v.v ~= PACK_V then FG.db.farmCache[k2] = nil end
+-- Saved slots: a slot made by an older model, or one with other prices that cannot be priced again (saved before slots kept their
+-- geometry key), goes. Of the rest the MAX_SLOTS used last are kept (each is one profession with one set of settings).
+Farm.MAX_SLOTS = 4
+local function PruneStale()
+    local fc = FG.db and FG.db.farmCache
+    if not fc then return end
+    local db = FG.db
+    local want = "|" .. tostring(db.scanTime or 0) .. "|" .. tostring(db.source or "") .. "|"
+    local model = "|" .. Farm.MODEL .. "|"
+    local live = {}
+    for k2, v in pairs(fc) do
+        local key = type(v) == "table" and v.key
+        local current = type(key) == "string" and key:find(want, 1, true)
+        local reusable = type(v) == "table" and type(v.geo) == "string"
+        if type(key) ~= "string" or v.v ~= PACK_V or not key:find(model, 1, true) or not (current or reusable) then fc[k2] = nil
+        else live[#live + 1] = { k2, v.used or 0 } end
+    end
+    table.sort(live, function(a, b) return a[2] > b[2] end)
+    for i = Farm.MAX_SLOTS + 1, #live do fc[live[i][1]] = nil end
+end
+Farm.PruneStale = PruneStale
+
+-- After a new scan the saved routes are priced again instead of being searched for again (about 3 minutes for three professions): the
+-- stops, the path, the lap time and the share of the respawns do not depend on prices; only what each kind of node or beast is worth
+-- does. Every kind on the route takes today's value (Farm.Targets), the gold an hour scales with it, and the market's limits are
+-- checked again. When prices moved so far that other stops would win (a kind that makes a real part of the route's value is worth
+-- less than half or more than twice what it was) the routes are worked out again.
+Farm.RESCORE_SHIFT = 2
+local function Rescore(kind, routes)
+    local byName = {}
+    for _, t in ipairs(Farm.Targets(kind)) do byName[(t.kind or kind) .. "|" .. t.name] = t end
+    for _, t in pairs(Farm.DungeonTargets(kind)) do byName[kind .. "|" .. t.name] = byName[kind .. "|" .. t.name] or t end
+    local function Old(r)
+        local old = 0
+        for _, ty in ipairs(r.types or {}) do old = old + (ty.value or 0) * (ty.count or 0) end
+        return old
+    end
+    for _, r in ipairs(routes) do                       -- first: may they be priced again at all (nothing is changed before)
+        local old = Old(r)
+        for _, ty in ipairs(r.types or {}) do
+            local t = byName[(ty.kind or kind) .. "|" .. ty.name]
+            local was = ty.value or 0
+            local now = t and t.value or 0
+            local share = old > 0 and was * (ty.count or 0) / old or 0
+            if share > 0.25 and (now <= 0 or was <= 0 or now / was > Farm.RESCORE_SHIFT or was / now > Farm.RESCORE_SHIFT) then return nil end
         end
     end
+    for _, r in ipairs(routes) do
+        local old, new = Old(r), 0
+        for _, ty in ipairs(r.types or {}) do
+            local t = byName[(ty.kind or kind) .. "|" .. ty.name]
+            if t then
+                ty.value = t.value or 0
+                local parts = {}
+                for _, x in ipairs(t.parts or {}) do
+                    if #parts < 3 then parts[#parts + 1] = { id = x.id, rate = x.rate, unit = x.unit } end
+                end
+                ty.parts = parts
+            else
+                ty.value = 0
+            end
+            new = new + ty.value * (ty.count or 0)
+        end
+        local f = old > 0 and new / old or 1
+        r.gph = (r.rawGph or r.gph or 0) * f
+        if r.value then r.value = r.value * f end
+        if r.fullValue then r.fullValue = r.fullValue * f end
+        r.rescored = true
+        if r.lap and r.eff then Saturation(r) end
+        r.rawGph, r.score = r.gph, r.gph
+    end
+    return routes
+end
+Farm.Rescore = Rescore
+
+-- the saved routes of a slot, ready to use: nil if there are none for this key
+local cleaned = false
+local function Saved(slot, key, kind, geo)
+    if not cleaned then                                                       -- stale saves go (once a session)
+        cleaned = true
+        PruneStale()
+    end
     local saved = FG.db.farmCache[slot]
-    if not (saved and saved.key == key and saved.routes and #saved.routes > 0) then return nil end
+    if not (saved and saved.routes and #saved.routes > 0) then return nil end
+    if saved.key == key then
+        saved.used = time()
+        local ok, routes = pcall(Unpack, saved.routes)
+        return ok and routes or nil
+    end
+    if not (kind and geo and saved.geo == geo) then return nil end
+    -- other prices, same ground and settings: priced again, and kept under the new key
     local ok, routes = pcall(Unpack, saved.routes)
-    return ok and routes or nil
+    if not ok or not routes then return nil end
+    local ok2, priced = pcall(Rescore, kind, routes)
+    if not ok2 or not priced then return nil end
+    Farm.Calibrate(kind, priced)
+    for _, r in ipairs(priced) do r.zoneName = r.dungeonName or FG:ZoneName(r.zone) end
+    saved.key, saved.used = key, time()
+    local ok3, packed = pcall(Pack, priced)
+    if ok3 then saved.routes = packed end
+    return priced
 end
 
 -- keeps the routes of a slot, and forgets the other slots of the same kind that were made with other prices or an older model (their key
 -- can never match again)
-local function Save(kind, slot, key, routes)
-    local stamp = Stamp()
-    for k2, v in pairs(FG.db.farmCache) do
-        if k2 ~= slot and k2:sub(1, #kind + 1) == kind .. "|" and not (type(v) == "table" and v.v == PACK_V and type(v.key) == "string"
-            and v.key:sub(-#stamp) == stamp) then
-            FG.db.farmCache[k2] = nil
-        end
-    end
-    FG.db.farmCache[slot] = { key = key, routes = Pack(routes), v = PACK_V }
+local function Save(kind, slot, key, routes, geo)
+    FG.db.farmCache[slot] = { key = key, geo = geo, routes = Pack(routes), v = PACK_V, used = time() }
+    PruneStale()
 end
 
 -- the routes if they are already there (in the memory, or saved for these prices and settings), without working anything out
@@ -2347,7 +2492,7 @@ function Farm.Cached(kind, opts)
     if c and c.key == key and c.routes then return Farm.Calibrate(kind, c.routes) end
     if c and c.key == key and not c.routes then return nil, true end                 -- being worked out right now
     FG.db.farmCache = FG.db.farmCache or {}
-    local saved = Saved(Slot(kind, opts), key)
+    local saved = Saved(Slot(kind, opts), key, kind, GeoKey(kind, opts))
     if saved then
         routeCache[kind] = { key = key, routes = saved, waiting = {} }
         return Farm.Calibrate(kind, saved)
@@ -2368,7 +2513,8 @@ function Farm.Routes(kind, opts, done)
         return
     end
     FG.db.farmCache = FG.db.farmCache or {}
-    local saved = Saved(slot, key)
+    local geo = GeoKey(kind, opts)
+    local saved = Saved(slot, key, kind, geo)
     if saved then
         routeCache[kind] = { key = key, routes = saved, waiting = {} }
         done(Farm.Calibrate(kind, saved), true)
@@ -2380,7 +2526,7 @@ function Farm.Routes(kind, opts, done)
     Farm.Build(kind, opts, function(routes)
         if routeCache[kind] ~= c then return end
         c.routes = routes
-        local ok, err = pcall(Save, kind, slot, key, routes)
+        local ok, err = pcall(Save, kind, slot, key, routes, geo)
         if not ok and geterrorhandler then geterrorhandler()(err) end
         for _, cb in ipairs(c.waiting) do
             local ok, err = pcall(cb, routes, false)
@@ -2455,6 +2601,7 @@ end
 -- A node of another kind next to the way that still gives skill-ups is picked up on the way. Returns the stops in loop order, or nil.
 ---------------------------------------------------------------------------
 function Farm.HasPoints(name, zone)
+    FG.NeedRouteData()
     local a = D.farmNodes and D.farmNodes[name]
     local b = D.farmMobs and D.farmMobs[name]
     local pts = (a and a[zone]) or (b and b[zone])
@@ -2462,6 +2609,7 @@ function Farm.HasPoints(name, zone)
 end
 
 function Farm.LevelLoop(kind, zone, mainName, skill)
+    FG.NeedRouteData()
     if not ZoneYards(zone) then return nil end
     local level = (UnitLevel and UnitLevel("player")) or 1
     local mount = Farm.MountSpeed(level)
