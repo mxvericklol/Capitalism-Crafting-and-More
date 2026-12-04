@@ -125,6 +125,56 @@ local FLAT = {
     bgFile = "Interface\\Buttons\\WHITE8X8", edgeFile = "Interface\\Buttons\\WHITE8X8", edgeSize = 1,
 }
 
+-- Modern's borders are one SCREEN pixel wide. A border 1 UI unit wide is not a whole pixel at most UI scales, and the game rounds each
+-- side on its own: one edge came out two pixels, the one across from it one (the window thicker on the left, a card on top). The edge
+-- is sized in screen pixels instead (the Alts card glow does the same), and sized again when the window's or the game's scale changes.
+local pixelBD, flatFrames = {}, setmetatable({}, { __mode = "k" })
+local function ScreenPixel(f)
+    local h = GetPhysicalScreenSize and select(2, GetPhysicalScreenSize())
+    local s = f.GetEffectiveScale and f:GetEffectiveScale() or 1
+    if not h or h <= 0 or not s or s <= 0 then return 1 end
+    return 768 / h / s
+end
+M.ScreenPixel = ScreenPixel
+local function PlaceBevel(f, px)
+    local hi, lo = f.bevel[1], f.bevel[2]
+    hi:ClearAllPoints(); hi:SetPoint("TOPLEFT", px, -px); hi:SetPoint("TOPRIGHT", -px, -px); hi:SetHeight(px)
+    lo:ClearAllPoints(); lo:SetPoint("BOTTOMLEFT", px, px); lo:SetPoint("BOTTOMRIGHT", -px, px); lo:SetHeight(px)
+end
+-- the flat backdrop with an edge of one screen pixel; the colours it had are kept (SetBackdrop paints a backdrop white)
+local function SetFlat(f)
+    flatFrames[f] = true
+    local px = ScreenPixel(f)
+    local key = math.floor(px * 10000 + 0.5)
+    local bd = pixelBD[key]
+    if not bd then
+        bd = { bgFile = FLAT.bgFile, edgeFile = FLAT.edgeFile, edgeSize = px }
+        pixelBD[key] = bd
+    end
+    if f.flatBD ~= bd then
+        local fill, edge
+        if f.flatBD and f.GetBackdropColor then
+            fill, edge = { f:GetBackdropColor() }, { f:GetBackdropBorderColor() }
+        end
+        f.flatBD = bd
+        f:SetBackdrop(bd)
+        if fill and fill[1] then f:SetBackdropColor(unpack(fill)) end
+        if edge and edge[1] then f:SetBackdropBorderColor(unpack(edge)) end
+    end
+    if type(f.bevel) == "table" then PlaceBevel(f, px) end
+end
+-- every Modern panel, card and button again (the window's scale or the game's UI scale changed)
+function M.Repixel()
+    if M.classic then return end
+    for f in pairs(flatFrames) do SetFlat(f) end
+end
+do
+    local ev = CreateFrame("Frame")
+    ev:RegisterEvent("UI_SCALE_CHANGED")
+    ev:RegisterEvent("DISPLAY_SIZE_CHANGED")
+    ev:SetScript("OnEvent", function() M.Repixel() end)
+end
+
 -- Classic backdrops: the window (the dialog border on its dark background), the rail (dark background, tooltip border) and every other
 -- panel (the gold-edged tooltip border; a flat 1 pixel edge on anything too small for it)
 local DIALOG = {
@@ -173,8 +223,8 @@ function M.Skin(f)
         FitBackdrop(f)
         f:HookScript("OnSizeChanged", FitBackdrop)
     else
-        f:SetBackdrop(FLAT)
         M.Bevel(f)
+        SetFlat(f)
     end
 end
 
@@ -212,12 +262,42 @@ function M.Panel(parent, fill, border)
         UseBackdrop(f, FLAT)
         f:HookScript("OnSizeChanged", FitBackdrop)
     else
-        f:SetBackdrop(FLAT)
         if border ~= "frame" and border ~= "rail" then Bevel(f) end
+        SetFlat(f)
     end
     f:SetBackdropColor(M.RGB(fill or "panel"))
     f:SetBackdropBorderColor(M.RGB(border or "border"))
     return f
+end
+
+-- A section of a page (a table with its header and filters, a column of a page): a solid, bordered area behind it, so the rows read
+-- against one dark fill and not against the window (which can show the world through it) - the way the Professions page's panels do.
+-- Drawn as textures on the page itself, at the very back: the page's own titles and texts, and every frame on it, stay above it.
+-- x, y: its top left from the page's top left (y negative, down); w, h: its size.
+function M.Backing(page, x, y, w, h, fill)
+    local function Tex(layerSub)
+        local t = page:CreateTexture(nil, "BACKGROUND", nil, layerSub)
+        return t
+    end
+    local bg = Tex(-8)
+    bg:SetPoint("TOPLEFT", page, "TOPLEFT", x, y)
+    bg:SetSize(w, h)
+    local r, g, b = M.RGB(fill or "track")
+    bg:SetColorTexture(r, g, b, M.classic and 0.92 or 0.96)
+    local px = (M.ScreenPixel and M.ScreenPixel(page)) or 1
+    local edge = M.classic and px * 2 or px
+    local er, eg, eb = M.RGB("border")
+    local lines = {}
+    for i = 1, 4 do
+        local t = Tex(-7)
+        t:SetColorTexture(er, eg, eb, M.classic and 0.85 or 1)
+        lines[i] = t
+    end
+    lines[1]:SetPoint("TOPLEFT", bg, "TOPLEFT"); lines[1]:SetPoint("TOPRIGHT", bg, "TOPRIGHT"); lines[1]:SetHeight(edge)
+    lines[2]:SetPoint("BOTTOMLEFT", bg, "BOTTOMLEFT"); lines[2]:SetPoint("BOTTOMRIGHT", bg, "BOTTOMRIGHT"); lines[2]:SetHeight(edge)
+    lines[3]:SetPoint("TOPLEFT", bg, "TOPLEFT"); lines[3]:SetPoint("BOTTOMLEFT", bg, "BOTTOMLEFT"); lines[3]:SetWidth(edge)
+    lines[4]:SetPoint("TOPRIGHT", bg, "TOPRIGHT"); lines[4]:SetPoint("BOTTOMRIGHT", bg, "BOTTOMRIGHT"); lines[4]:SetWidth(edge)
+    return { bg = bg, lines = lines }
 end
 
 function M.Paint(f, fill, border)
@@ -410,12 +490,13 @@ function M.Button(parent, text, w, h, primary)
         UseBackdrop(b, ((h or 26) >= M.TIP_MIN and w >= M.TIP_MIN) and TIP or FLAT)
         b:HookScript("OnSizeChanged", FitBackdrop)
     else
-        b:SetBackdrop(FLAT)
         Bevel(b)
+        SetFlat(b)
     end
     b.primary = primary and true or false
     b.label = M.Text(b, 12, primary and "btnText" or "text", "CENTER")
     b.label:SetPoint("CENTER", 0, 0)
+    if primary and not M.classic then b.label:SetShadowColor(0, 0, 0, 0) end   -- (dark text on gold: a black shadow only smudges it)
     b.label:SetText(text or "")
     local function Paint(state)
         if M.classic then

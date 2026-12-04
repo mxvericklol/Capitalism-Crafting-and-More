@@ -176,7 +176,7 @@ local function Titles(r, max)
 end
 
 M.AddPage("gather", "Gather", M.ICON.gather, function(p)
-    M.Heading(p, L["Gather"], L["The best routes for gold per hour. Pick a profession; the top route is the one to run."])
+    M.Heading(p, L["Gather"], L["The best routes by gold per hour. Pick a profession."])
     P.frame = p
 
     -- the kinds of route
@@ -460,6 +460,7 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
         r.sel:SetShown(Cfg().sel == route.key)
     end)
     P.list:SetPoint("TOPLEFT", p, "TOPLEFT", 28, -222)
+    M.Backing(p, 20, -192, W + 16, 206)
 
     P.empty = M.Text(p, 13, "mute", "CENTER")
     P.empty:SetPoint("CENTER", P.list, "CENTER", 0, 0)
@@ -845,7 +846,7 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
         -- routes already worked out for these prices and settings come at once; otherwise nothing is worked out until you ask
         -- (after the first time for a profession, changing a filter works them out again by itself)
         local routes = Farm.Cached(RouteKind(), Opts())
-        if routes then P.Show(routes) return end
+        if routes then token = token + 1; P.Show(routes) return end           -- (a build still running for another tab is not drawn here)
         if P.autoLoad[RouteKind()] then P.Load(false) return end
         token = token + 1
         P.list:SetData({}, false)
@@ -919,7 +920,8 @@ M.AddPage("gather", "Gather", M.ICON.gather, function(p)
         end)
         Farm.Routes(rk, Opts(), function(routes)
             ticker:Cancel()
-            if mine ~= token or not p:IsVisible() then return end
+            -- (a build that finished after you picked another kind is kept for that kind, not drawn into the tab on screen)
+            if mine ~= token or RouteKind() ~= rk or not p:IsVisible() then return end
             P.Show(routes)
         end)
     end

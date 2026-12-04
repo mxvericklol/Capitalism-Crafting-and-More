@@ -27,7 +27,7 @@ local ECON_SECTIONS = {
 FG.LocalizeLater(ECON_SECTIONS, { label = true, tip = true })
 local DB_SECTIONS = {
     { key = "items", label = L["Items"], items = true, icon = "Interface\\Icons\\INV_Misc_Bag_10",
-      tip = L["Every item with a saved Auction House price: price, how many are listed and how fast it sells."] },
+      tip = L["Every item with an Auction House price or used in a recipe: price, how many are listed and how fast it sells."] },
     { key = "mobs", label = L["Mobs"], mobs = true, icon = "Interface\\Icons\\INV_Misc_MonsterClaw_04",
       menu = true, menuTitle = L["Mob type"], menuFormat = L["Mob type: %s"],             -- (the kinds of mob in a dropdown, not a row of chips)
       tip = L["Every mob in the database: its level, where it spawns, every drop with its chance, and what a kill is worth at today's prices. Search a mob, or an item to see who drops it. Click a mob for its full drop list and to navigate to it."] },
@@ -59,10 +59,10 @@ local ITEM_FILTERS = { { "all", "All" }, { "crafted", "Crafted" }, { "recipes", 
 -- watching items handles (bags, loot lists, tooltips), and a few hundred of them at once froze the game for seconds. The rows on screen
 -- ask for their own names, and the rest are asked for ten a second while the list is open (TRICKLE).
 local TRICKLE, TRICKLE_TRIES = 10, 3
-local shippedNames, craftedSet, recipeSet
+local shippedNames, craftedSet, recipeSet, reagentSet
 local function ShippedName(id)
     if not shippedNames then
-        shippedNames, craftedSet, recipeSet = {}, {}, {}
+        shippedNames, craftedSet, recipeSet, reagentSet = {}, {}, {}, {}
         for itemId, name in pairs(D.recipeMarketNames or {}) do shippedNames[itemId] = name end
         for _, data in pairs(D.recipeSrc or {}) do
             if data[1] and data[1] ~= 0 then
@@ -70,7 +70,10 @@ local function ShippedName(id)
                 if data[2] and not shippedNames[data[1]] then shippedNames[data[1]] = data[2] end
             end
         end
-        for _, r in ipairs(D.recipes or {}) do craftedSet[r[4]] = true end
+        for _, r in ipairs(D.recipes or {}) do
+            craftedSet[r[4]] = true
+            for _, g in ipairs(r[11] or {}) do if g[1] then reagentSet[g[1]] = true end end
+        end
     end
     return (D.names and D.names[id]) or shippedNames[id]
 end
@@ -80,9 +83,15 @@ local function ItemsState()
     local S = E.items
     if S and S.stamp == stamp then return S end
     S = { stamp = stamp, list = {}, ids = {}, i = 1, unnamed = {}, ui = 1, gen = 0, running = false, done = false, trickling = false }
-    for id in pairs(FG.db.prices or {}) do S.ids[#S.ids + 1] = id end
-    S.total, S.settled = #S.ids, 0
     ShippedName(0)
+    -- every item with a price, and every item a recipe makes, teaches or uses (with or without a price: Price shows -)
+    local seen = {}
+    local function Add(id) if id and id > 0 and not seen[id] then seen[id] = true; S.ids[#S.ids + 1] = id end end
+    for id in pairs(FG.db.prices or {}) do Add(id) end
+    for id in pairs(craftedSet) do Add(id) end
+    for id in pairs(recipeSet) do Add(id) end
+    for id in pairs(reagentSet) do Add(id) end
+    S.total, S.settled = #S.ids, 0
     E.items = S
     return S
 end
@@ -153,7 +162,7 @@ local function PumpItems(redraw)
             n = n + 1
             local price = FG:GetPrice(id)
             S.settled = S.settled + 1
-            if price then
+            if price or craftedSet[id] or recipeSet[id] or reagentSet[id] then
                 local name = KnownItemName(id)
                 local e = { id = id, name = name or ("Item #" .. id), price = price, crafted = craftedSet[id], recipe = recipeSet[id] }
                 e.lname = e.name:lower()
@@ -186,15 +195,18 @@ local function ItemsView(filter)
         cols = {
             { label = L["Item"], w = 300, asc = true, sort = function(e) return e.lname end,
               text = function(e) return FG:ColoredItemName(e.id) end },
-            { label = L["Price"], w = 120, sort = function(e) return e.price end,
-              text = function(e) return FG.FormatMoney(e.price) .. FG.TrustMark(FG:PriceTrust(e.id, nil)) end },
+            { label = L["Price"], w = 120, sort = function(e) return e.price or 0 end,
+              text = function(e)
+                  if not e.price then return "|cff9a9a9a-|r" end
+                  return FG.FormatMoney(e.price) .. FG.TrustMark(FG:PriceTrust(e.id, nil))
+              end },
             { label = L["Listed"], w = 80, sort = function(e) return FG:ListedQuantity(e.id) or 0 end,
               text = function(e) local q = FG:ListedQuantity(e.id); return q and tostring(q) or "|cff9a9a9a-|r" end },
             { label = L["Sold / day"], w = 90,
               sort = function(e) if e.pd == nil then e.pd = FG:SoldPerDay(e.id) or -1 end return e.pd end,
               text = function(e) local p = FG:SoldPerDay(e.id); return p and FG.FormatPerDay(p) or "|cff9a9a9a-|r" end },
-            { label = L["After the cut"], w = 110, sort = function(e) return e.price end,
-              text = function(e) return FG.FormatMoney(math.floor(e.price * (1 - FG.AH_CUT))) end },
+            { label = L["After the cut"], w = 110, sort = function(e) return e.price or 0 end,
+              text = function(e) return e.price and FG.FormatMoney(math.floor(e.price * (1 - FG.AH_CUT))) or "|cff9a9a9a-|r" end },
         },
     }
     v.build = function()
@@ -207,9 +219,7 @@ local function ItemsView(filter)
         return out
     end
     v.tooltip = function(e)
-        local ok = pcall(GameTooltip.SetHyperlink, GameTooltip, "item:" .. e.id)
-        if not ok then GameTooltip:AddLine(e.name, 1, 1, 1) end
-        GameTooltip:AddLine(" ")
+        FG.ItemTipHead(e.id, e.name)
         local price, tag = FG:GetPrice(e.id)
         GameTooltip:AddDoubleLine(L["Auction price:"], price and FG.FormatMoney(price) or "-")
         local own = FG.db.prices and FG.db.prices[e.id]
@@ -444,7 +454,17 @@ local function Sorted(v, base)
     local s = FG.db.ui.sort[v.key] or v.defaultSort
     local col = v.cols[s.col] or v.cols[1]
     local keyf, desc = col.sort, s.desc
+    local known
+    if FG.db.ui.learnedFirst and FG.IsCraftKnown then
+        for _, c in ipairs(v.checks or {}) do
+            if c.key == "learnedFirst" then
+                known = {}
+                for _, e in ipairs(list) do known[e] = e.r and FG:IsCraftKnown(e.r) and true or false end
+            end
+        end
+    end
     table.sort(list, function(a, b)
+        if known and known[a] ~= known[b] then return known[a] end
         local ka, kb = keyf(a), keyf(b)
         if ka == kb then return (a.name or "") < (b.name or "") end
         if type(ka) ~= type(kb) then return tostring(ka) < tostring(kb) end
@@ -458,7 +478,7 @@ end
 -- The page
 ---------------------------------------------------------------------------
 local function BuildPage(p, ctx, title, subtitle)
-    M.Heading(p, title, subtitle)
+    local head = M.Heading(p, title, subtitle)
     local P = { pills = {}, chips = {} }
     local SECTIONS = ctx.sections
     local Use                                            -- (this page becomes the one the engine draws: defined below)
@@ -558,17 +578,49 @@ local function BuildPage(p, ctx, title, subtitle)
     eb:SetScript("OnEditFocusLost", function() sbox:SetBackdropBorderColor(M.RGB("border")) end)
     P.search, P.hint = eb, hint
 
+    -- Economy only: which Auction House's data the whole add-on uses, faction or neutral (Scan.lua). Above every list.
+    if ctx.cfgKey == "mecon" and FG.SetAHMode then
+        P.ahSeg = M.Segments(p, { { "faction", L["Faction AH"] }, { "neutral", L["Neutral AH"] } },
+            function() return FG:AHActive() end,
+            function(k) Use(); FG:SetAHMode(k) end, 220)
+        P.ahSeg:SetPoint("TOPRIGHT", p, "TOPRIGHT", -48, -24)               -- clear of the window's close button
+        -- (the subtitle stops short of it: a longer translation is cut off with ... instead of running underneath)
+        if head.subFs then head.subFs:SetWidth(W - 220 - 44); head.subFs:SetJustifyH("LEFT"); head.subFs:SetWordWrap(false) end
+        for _, b in ipairs(P.ahSeg.buttons) do
+            b:SetScript("OnEnter", function(s)
+                GameTooltip:SetOwner(s, "ANCHOR_BOTTOM")
+                GameTooltip:AddLine(s.key == "neutral" and L["Neutral Auction House"] or L["Faction Auction House"], 1, 0.82, 0)
+                GameTooltip:AddLine(s.key == "neutral"
+                    and L["Gadgetzan, Booty Bay and Everlook: one Auction House for both factions, with its own auctions."]
+                    or L["The Auction House of your faction's cities."], 1, 1, 1, true)
+                GameTooltip:AddLine(L["Every price, list and route of the add-on uses the data of the one you pick. Each keeps its own scans."], 0.8, 0.8, 0.8, true)
+                local t = FG:AHScanTime(s.key)
+                local age = t and (time() - t)
+                GameTooltip:AddLine(not age and L["Not scanned yet."] or (age < 3600 and (L["Last scan: %d min ago"]):format(math.floor(age / 60))
+                    or (L["Last scan: %.1f hours ago"]):format(age / 3600)), 0.7, 0.7, 0.7)
+                if FG.ahOpen and FG.ahKind then
+                    GameTooltip:AddLine((FG.ahKind == "neutral" and L["The open Auction House is neutral."]
+                        or L["The open Auction House is your faction's."]), 0.4, 0.9, 0.5, true)
+                end
+                GameTooltip:Show()
+            end)
+            b:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        end
+    end
+
     P.checks = {}
-    for i = 1, 2 do
+    local NCHECK, CHECK_W = 3, 176                  -- (three switches right of the search box: 230 wide at x 28)
+    for i = 1, NCHECK do
         local holder = CreateFrame("Frame", nil, p)
-        holder:SetSize(190, 24)
-        holder:SetPoint("TOPRIGHT", p, "TOPRIGHT", -28 - (2 - i) * 200, -167)
+        holder:SetSize(CHECK_W - 6, 24)
+        holder:SetPoint("TOPRIGHT", p, "TOPRIGHT", -28 - (NCHECK - i) * CHECK_W, -167)
         holder.sw = M.Switch(holder, function() return holder.key and FG.db.ui[holder.key] end, function(v)
             if holder.key then FG.db.ui[holder.key] = v; P.Refresh(true) end
         end)
         holder.sw:SetPoint("LEFT", 0, 0)
         holder.text = M.Text(holder, 11, "text")
         holder.text:SetPoint("LEFT", holder.sw, "RIGHT", 8, 0)
+        holder.text:SetWidth(CHECK_W - 42)
         P.checks[i] = holder
     end
 
@@ -685,6 +737,7 @@ local function BuildPage(p, ctx, title, subtitle)
 
     P.empty = M.Text(p, 13, "mute", "CENTER")
     P.empty:SetPoint("CENTER", p, "CENTER", 0, -40)
+    M.Backing(p, 18, -158, W + 20, (226 + ROWS * ROW_H + 8) - 158)
     P.status = M.Text(p, 11, "mute")
     P.status:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 28, 14)
 
@@ -714,6 +767,7 @@ local function BuildPage(p, ctx, title, subtitle)
 
     function P.Refresh(rebuild)
         Use()
+        if P.ahSeg then P.ahSeg.Refresh() end
         local sec = Section()
         local v, subs, subIndex = CurrentView()
         P.view = v
@@ -760,9 +814,12 @@ local function BuildPage(p, ctx, title, subtitle)
         if not v then return end
         P.hint:SetText(v.search or L["Search..."])
         if P.search:GetText() ~= (Cfg().search or "") then P.search:SetText(Cfg().search or "") end
+        local skip = #P.checks - #(v.checks or {})              -- (fewer switches than slots: they keep to the right)
         for i, holder in ipairs(P.checks) do
-            local c = v.checks and v.checks[i]
-            if c then holder.key = c.key; holder.text:SetText(c.label); holder.sw:Refresh(); holder:Show() else holder.key = nil; holder:Hide() end
+            local c = v.checks and v.checks[i - skip]
+            if c then
+                holder.key = c.key; holder.text:SetText(c.label); M.FitText(holder.text, 11, 9); holder.sw:Refresh(); holder:Show()
+            else holder.key = nil; holder:Hide() end
         end
         P.Layout(v)
         local chosen = FG.db.ui.sort[v.key]
@@ -999,9 +1056,9 @@ end
 
 M.AddPage("economy", L["Economy"], M.ICON.gold, function(p)
     return BuildPage(p, { sections = ECON_SECTIONS, cfgKey = "mecon", default = "craft" }, L["Economy"],
-        L["What to make, gather and flip at today's prices: pick a list, a profession, then sort by any column."])
+        L["What to make, gather and flip at today's prices."])
 end, 3)
 M.AddPage("database", L["Database"], "Interface\\Icons\\INV_Misc_Book_09", function(p)
     return BuildPage(p, { sections = DB_SECTIONS, cfgKey = "mdb", default = "items" }, L["Database"],
-        L["Look anything up: every item with a price, every mob and what it drops, and the best use of what you carry."])
+        L["Every item, every mob and its drops, and your bags."])
 end, 4)

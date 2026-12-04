@@ -32,7 +32,7 @@ local function EntryIcon(e)
 end
 
 M.AddPage("nexthour", L["Today's Planner"], "Interface\\Icons\\INV_Misc_PocketWatch_01", function(p)
-    M.Heading(p, L["Today's planner"], L["Every way to make gold the addon knows, ranked by gold an hour, and the best mix for the time you have."])
+    M.Heading(p, L["Today's planner"], L["Every way to make gold, ranked by gold an hour."])
     P.frame = p
     local W = p:GetWidth() > 0 and p:GetWidth() or 822
 
@@ -128,6 +128,7 @@ M.AddPage("nexthour", L["Today's Planner"], "Interface\\Icons\\INV_Misc_PocketWa
         r.go:SetShown(e.go ~= nil)
     end)
     P.list:SetPoint("TOPLEFT", p, "TOPLEFT", 28, -236)
+    M.Backing(p, 20, -212, W - 40, (236 + ROWS * ROW_H + 6) - 212)
     P.empty = M.Text(p, 12, "dim", "CENTER")
     P.empty:SetPoint("TOP", P.list, "TOP", 0, -40)
     P.empty:SetWidth(520); P.empty:SetWordWrap(true)
@@ -162,6 +163,7 @@ M.AddPage("nexthour", L["Today's Planner"], "Interface\\Icons\\INV_Misc_PocketWa
         if P.frame and P.frame:IsVisible() and list ~= drawn then obj:Refresh("ready") end
     end
     function obj:Refresh(why)
+        if not drawn and FG.PlannerWatch then FG.PlannerWatch("open") end      -- (the first time on screen: CapitalismDB.plannerPerf)
         P.plan.seg:Refresh()
         local list = FG.NextHourCached and FG.NextHourCached(Ready)
         if not list then                                     -- (the very first time: being worked out, a moment)

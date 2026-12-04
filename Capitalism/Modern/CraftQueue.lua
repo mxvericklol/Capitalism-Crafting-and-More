@@ -116,7 +116,7 @@ M.AddPage("queue", "Craft Queue", M.ICON.cart, function(p)
     -- the search: any craftable recipe, added to the queue with a click
     local sbox = M.Panel(p, "track", "border")
     sbox:SetSize(330, 28)
-    sbox:SetPoint("TOPRIGHT", p, "TOPRIGHT", -28, -30)
+    sbox:SetPoint("TOPRIGHT", p, "TOPRIGHT", -48, -30)                  -- clear of the window's close button
     local eb = CreateFrame("EditBox", nil, sbox)
     eb:SetPoint("TOPLEFT", 8, -3); eb:SetPoint("BOTTOMRIGHT", -8, 3)
     eb:SetFont(M.FONT, 12, "")
@@ -357,6 +357,9 @@ M.AddPage("queue", "Craft Queue", M.ICON.cart, function(p)
         r.buy:SetShown(l.buy > 0)
     end)
     P.matList:SetPoint("TOPLEFT", p, "TOPLEFT", rx, ly - 22)
+    local top, bottom = ly + 8, ly - 22 - ROWS * ROW_H - 6
+    M.Backing(p, lx - 8, top, LW + 10, top - bottom)
+    M.Backing(p, rx - 6, top, RW + 14, top - bottom)
 
     P.status = M.Text(p, 11, "mute")
     P.status:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 28, 12)

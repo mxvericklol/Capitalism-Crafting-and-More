@@ -59,10 +59,10 @@ end
 local KINDS = { "mining", "herbalism", "skinning", "combat" }
 local KIND_LABEL = { mining = "Mining", herbalism = "Herbalism", skinning = "Skinning", combat = "Combat" }
 
-local function Routes(out)
+local function Routes(out, only)
     local Farm = FG.Farm
     if not (Farm and Farm.Cached and FG.GatherOptsFor) then return end
-    for _, kind in ipairs(KINDS) do
+    for _, kind in ipairs(only and { only } or KINDS) do
         local usable = kind == "combat" or (FG.GatherRank and (FG:GatherRank(kind) or 0) > 0)
         if usable then
             local ok, routes, busy = pcall(Farm.Cached, kind, FG.GatherOptsFor(kind))
@@ -153,10 +153,66 @@ local function Sell(out)
 end
 
 -- every option, best gold an hour first (entries with no number yet at the end)
-local function Parts() return { Sell, Repost, Crafts, Routes, Writs, FG.FlipOptions, FG.FishingOptions } end
+-- (the routes a kind at a time: Build works the list out a part per frame)
+local PART_NAMES = {}
+local function Parts()
+    local parts = { Sell, Repost, Crafts }
+    PART_NAMES[Sell], PART_NAMES[Repost], PART_NAMES[Crafts] = "sell", "repost", "crafts"
+    for _, kind in ipairs(KINDS) do
+        local fn = function(out) Routes(out, kind) end
+        PART_NAMES[fn] = "routes " .. kind
+        parts[#parts + 1] = fn
+    end
+    parts[#parts + 1] = Writs
+    parts[#parts + 1] = FG.FlipOptions
+    parts[#parts + 1] = FG.FishingOptions
+    PART_NAMES[Writs] = "writs"
+    if FG.FlipOptions then PART_NAMES[FG.FlipOptions] = "flips" end
+    if FG.FishingOptions then PART_NAMES[FG.FishingOptions] = "fishing" end
+    return parts
+end
+
+-- What working the list out costs in game (the offline tests cannot see the game's own calls): each part's time and garbage, and
+-- every frame over 50 ms in the 20 seconds after the planner starts working, with what ran just before it. Kept in
+-- CapitalismDB.plannerPerf (the last three times), read from the file after a /reload.
+local WATCH_SECONDS, SLOW_FRAME = 20, 0.05
+local watch = { run = nil, untilT = 0, last = nil, frame = nil }
+local function Now() return debugprofilestop and debugprofilestop() or 0 end
+function FG.PlannerWatch(why)
+    if not (FG.db and CreateFrame) then return end
+    local run = watch.run
+    if not run or GetTime() > watch.untilT then
+        run = { at = time and time() or 0, why = why, parts = {}, frames = {}, memKB = math.floor(collectgarbage("count")) }
+        FG.db.plannerPerf = FG.db.plannerPerf or {}
+        table.insert(FG.db.plannerPerf, 1, run)
+        while #FG.db.plannerPerf > 3 do table.remove(FG.db.plannerPerf) end
+        watch.run = run
+    else
+        run.why = run.why .. "," .. why
+    end
+    watch.untilT = GetTime() + WATCH_SECONDS
+    watch.last = watch.last or why
+    if not watch.frame then
+        watch.frame = CreateFrame("Frame")
+        watch.frame:SetScript("OnUpdate", function(f, elapsed)
+            if GetTime() > watch.untilT then f:Hide() return end
+            if elapsed > SLOW_FRAME and #watch.run.frames < 40 then
+                watch.run.frames[#watch.run.frames + 1] = ("%.0f ms after %s"):format(elapsed * 1000, watch.last or "?")
+            end
+            watch.last = nil
+        end)
+    end
+    watch.frame:Show()
+end
 local function Part(fn, out)
     if not fn then return end
+    local name = PART_NAMES[fn] or "?"
+    local t0, m0 = Now(), collectgarbage("count")
     local ok, err = pcall(fn, out)
+    if watch.run and GetTime() <= watch.untilT then
+        watch.run.parts[#watch.run.parts + 1] = ("%-18s %6.1f ms %7.0f KB"):format(name, Now() - t0, collectgarbage("count") - m0)
+        watch.last = name
+    end
     if not ok and geterrorhandler then geterrorhandler()(err) end
 end
 local function Rank(out)
@@ -181,11 +237,12 @@ local KEEP, STEP = 900, 0.05
 local kept = { list = nil, at = nil, stamp = nil, building = false, waiting = {} }
 local function KeptStamp()
     local db = FG.db or {}
-    return tostring(db.scanTime or 0) .. "|" .. tostring(db.source or "")
+    return tostring(db.scanTime or 0) .. "|" .. tostring(db.source or "") .. (db.ahActive or "")
 end
 local function Build()
     if kept.building then return end
     kept.building = true
+    FG.PlannerWatch("build")
     local parts, out, i = Parts(), {}, 0
     local function Step()
         if InCombatLockdown and InCombatLockdown() then C_Timer.After(1, Step) return end

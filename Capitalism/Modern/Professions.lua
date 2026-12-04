@@ -33,6 +33,7 @@ local function Signed(cost, back)
 end
 
 local function ItemCount(id)
+    if FG.OwnedCount then return FG:OwnedCount(id) end          -- (bags, bank and Auction House purchases still in the mailbox)
     if C_Item and C_Item.GetItemCount then
         local ok, n = pcall(C_Item.GetItemCount, id, true)
         if ok and n then return n end
@@ -636,10 +637,14 @@ local function BuildRoute(p)
             D2.info:SetText((L["Skill %d to %d:  |cffffffff%d crafts|r   about %s%s"]):format(step.s0, step.s1, step.crafts, FG.FormatDuration(step.seconds or 0), learn))
             local need = {}
             for _, t in ipairs(rec.toolList or {}) do need[#need + 1] = (t.id and FG:ItemName(t.id)) or t.name or "?" end
-            if #need == 0 then D2.tools:SetText("")
+            -- a camping station (the Sewing Machine, ...): set up from its item, which needs a skill
+            local st = rec.station
+            local stText = st and (L["Station: %s (%s %d to set up)"]):format((st.id and FG:ItemName(st.id)) or st.name,
+                L[st.prof or ""] or "", st.skill) or nil
+            if #need == 0 then D2.tools:SetText(stText or "")
             else
                 local miss = (step.tools and #step.tools > 0) and (" |cffff8040(to buy: " .. Money(step.toolCost or 0) .. ")|r") or " |cff40e040(you have it)|r"
-                D2.tools:SetText(L["Needs: "] .. table.concat(need, ", ") .. miss)
+                D2.tools:SetText(L["Needs: "] .. table.concat(need, ", ") .. miss .. (stText and ("   " .. stText) or ""))
             end
         else
             D2.title:SetText(L["Nothing selected"])
@@ -1514,14 +1519,16 @@ end)
 local ev = CreateFrame("Frame")
 for _, name in ipairs({ "BAG_UPDATE_DELAYED", "GET_ITEM_INFO_RECEIVED" }) do pcall(ev.RegisterEvent, ev, name) end
 local pending
-ev:SetScript("OnEvent", function()
+local function UpdateSoon()
     if pending or not (P.st and ((P.st.gather and P.gather) or P.route):IsVisible()) then return end
     pending = true
     C_Timer.After(0.4, function()
         pending = false
         if P.st and ((P.st.gather and P.gather) or P.route):IsVisible() then (P.st.gather and P.G or P.R).Update(true) end
     end)
-end)
+end
+ev:SetScript("OnEvent", UpdateSoon)
+if FG.OnWayListen then FG:OnWayListen(UpdateSoon) end                 -- (an Auction House purchase, or its mail collected)
 
 -- the banner can stop the route (its X button, its menu): the Follow button follows
 for _, fn in ipairs({ "RouteStart", "RouteStop" }) do

@@ -47,6 +47,30 @@ function FG.ToolListFromIds(ids)
     return out
 end
 
+-- Forever's camping stations (Data_Leveling.lua: D.stations, D.recipeStation): placed from an item that needs a skill, such as
+-- the Sewing Machine (Leatherworking 300). A recipe that requires one can only be made by a player who can set it up.
+-- Returns { name, id = the station's item, line = its skill line, skill, key = its profession key (or nil), prof = its name }, or nil.
+local stationCache = {}
+function FG.RecipeStation(sid)
+    local name = sid and D.recipeStation and D.recipeStation[sid]
+    local s = name and D.stations and D.stations[name]
+    if not s then return nil end
+    local t = stationCache[name]
+    if not t then
+        t = { name = name, id = s[1], line = s[2], skill = s[3], key = s[4], prof = s[5] }
+        stationCache[name] = t
+    end
+    return t
+end
+
+-- can the character set up the station a recipe needs (its skill in the station's profession)? True when it needs none.
+function FG:StationAllows(sid)
+    local st = FG.RecipeStation(sid)
+    if not st then return true end
+    local rank = self:SkillRank(st.line)
+    return (rank or 0) >= st.skill
+end
+
 local function Prepare(key)
     if recsByProf[key] then return recsByProf[key] end
     local out = {}
@@ -56,6 +80,11 @@ local function Prepare(key)
         -- no learn skill in the data (1) for a recipe that turns yellow late: its real requirement is not known, so it is only
         -- used from its yellow threshold on, never earlier (Smelt Elementium, for one, needs skill 300)
         if L <= 1 and Y > 30 then L = Y end
+        -- a recipe made at one of Forever's camping stations (the Sewing Machine, the Alchemy Laboratory, ...) that only a skilled
+        -- player can set up: in the station's own profession it is used from that skill on (Blue Suede Hat: learned at 280,
+        -- the Sewing Machine needs Leatherworking 300)
+        local station = FG.RecipeStation(r[1])
+        if station and station.key == key then L = math.max(L, station.skill) end
         Y = math.max(Y, L)
         G = math.max(G, Y)
         Z = math.max(Z, G)
@@ -64,7 +93,7 @@ local function Prepare(key)
                 sid = r[1], name = r[2], L = L, Y = Y, G = G, Z = Z, product = r[8], yield = r[9] or 1,
                 src = r[10], reagents = r[11], key = key, fee = r[12] or 0, cd = (r[13] == 1), feeEst = (r[14] == 1),
                 toolList = FG.ToolListFromIds(D.recipeTools and D.recipeTools[r[1]]), cast = D.castTime and D.castTime[r[1]] or nil,
-                checked = D.toolChecked and D.toolChecked[r[1]] == 1 or false,
+                checked = D.toolChecked and D.toolChecked[r[1]] == 1 or false, station = station,
             }
             out[#out + 1] = rec
             FG.levelIndex[rec.sid] = rec
@@ -276,7 +305,7 @@ local function OwnedCount(id)
         local ok, c = pcall(C_Item.GetItemCount, id, true)
         if ok and c then n = c end
     end
-    n = n or 0
+    n = (n or 0) + (FG.OnWayCount and FG:OnWayCount(id) or 0)      -- (and Auction House purchases still in the mailbox)
     -- while a plan is made, every item it looks up in the bags is noted (see LevelPlanCached)
     local watch = FG.levelWatch
     if watch and id ~= nil then watch[id] = n > 0 end
@@ -460,6 +489,101 @@ local function KnownRecipe(rec)
 end
 FG.IsRecRecipeKnown = KnownRecipe            -- the same question for a planner recipe (a table with .sid)
 
+-- Profession specializations (D.profSpecs, D.specRecipes in Data_Leveling.lua): Tribal / Elemental / Dragonscale Leatherworking,
+-- Armorsmith / Weaponsmith and the Master smiths, Gnomish / Goblin Engineering. A recipe that needs one can only be learned by a
+-- character who has it. The spec is a spell the character knows; failing that, knowing a recipe that needs the spec proves it.
+-- Worked out again every few seconds and whenever a new recipe is seen.
+local specCache, specStamp
+local function HasSpell(id)
+    local ok, r = pcall(function()
+        return (IsPlayerSpell and IsPlayerSpell(id)) or (IsSpellKnown and IsSpellKnown(id))
+            or (C_SpellBook and C_SpellBook.IsSpellKnown and C_SpellBook.IsSpellKnown(id))
+    end)
+    return ok and r and true or false
+end
+-- a spell's name in the game's language (C_Spell: the global GetSpellInfo is gone from this client)
+local function SpellName(id)
+    if not (id and C_Spell) then return nil end
+    if C_Spell.GetSpellName then
+        local ok, name = pcall(C_Spell.GetSpellName, id)
+        if ok and name then return name end
+    end
+    if C_Spell.GetSpellInfo then
+        local ok, info = pcall(C_Spell.GetSpellInfo, id)
+        if ok and type(info) == "table" and info.name then return info.name end
+    end
+    return nil
+end
+local function SpecTable()
+    local stamp = math.floor(GetTime() / 5) .. ":" .. (FG.craftGen or 0)
+    if specCache and specStamp == stamp then return specCache end
+    local has, how = {}, {}
+    for id in pairs(D.profSpecs or {}) do
+        if HasSpell(id) then has[id], how[id] = true, "spell" end
+    end
+    for rid, spec in pairs(D.specRecipes or {}) do
+        if not has[spec] and FG.IsRecipeKnown and FG:IsRecipeKnown(rid) then has[spec], how[spec] = true, rid end
+    end
+    for id, s in pairs(D.profSpecs or {}) do                -- a Master smith is a Weaponsmith too
+        if has[id] and s[3] and not has[s[3]] then has[s[3]], how[s[3]] = true, id end
+    end
+    specCache, specStamp = { has = has, how = how }, stamp
+    return specCache
+end
+
+-- does the character have this spec (its spell id)? The second value says how it was found: "spell", or the recipe / Master spec
+-- that proves it.
+function FG:HasProfSpec(spec)
+    local t = SpecTable()
+    return t.has[spec] or false, t.how[spec]
+end
+
+-- the spec a recipe (spell id) needs, or nil
+function FG:RecipeSpec(sid)
+    return sid and D.specRecipes and D.specRecipes[sid] or nil
+end
+
+-- may this recipe be recommended? Yes when it needs no spec, when it is already known, or when the character has its spec.
+function FG:SpecAllows(sid)
+    local spec = self:RecipeSpec(sid)
+    if not spec then return true end
+    if self.IsRecipeKnown and self:IsRecipeKnown(sid) then return true end
+    return (self:HasProfSpec(spec))
+end
+
+-- the specs the character has, for /cap spec: { {id, profession key, name, how}, ... }
+function FG:ProfSpecList()
+    local out = {}
+    for id, s in pairs(D.profSpecs or {}) do
+        local has, how = self:HasProfSpec(id)
+        if has then out[#out + 1] = { id = id, prof = s[1], name = s[2], how = how } end
+    end
+    table.sort(out, function(a, b) if a.prof ~= b.prof then return a.prof < b.prof end return a.id < b.id end)
+    return out
+end
+
+-- /cap spec: the specs found, and each profession with specs you have but no spec was found for
+function FG:ProfSpecReport()
+    local found, profs = {}, {}
+    for _, s in ipairs(self:ProfSpecList()) do
+        local how = s.how == "spell" and LT["known spell"]
+            or (D.profSpecs[s.how] and (SpellName(s.how) or D.profSpecs[s.how][2]))
+            or (LT["you know "] .. (SpellName(s.how) or ("#" .. tostring(s.how))))
+        found[#found + 1] = ("%s (%s)"):format(SpellName(s.id) or s.name, how)
+        profs[s.prof] = true
+    end
+    self:Print(#found > 0 and (LT["Your profession specializations: "] .. table.concat(found, ", "))
+        or LT["No profession specialization found."])
+    for _, p in ipairs(D.levelingProfs or {}) do
+        local hasSpecs = false
+        for _, s in pairs(D.profSpecs or {}) do if s[1] == p[1] then hasSpecs = true end end
+        local rank = hasSpecs and not profs[p[1]] and self:LevelProfessionRank(p[1])
+        if rank and rank > 0 then
+            self:Print((LT["%s: no specialization found, so recipes that need one are left out of routes and lists."]):format(LT[p[2]]))
+        end
+    end
+end
+
 -- The pattern of a planner recipe (Data_Sources.lua): { item = the pattern's item id (or nil), name, sources = { {kind, id, name, ...} },
 -- price = its Auction House price (or nil) }, or nil. Found through the item the recipe makes (the source data has its own recipe ids).
 local patternIndex
@@ -624,7 +748,12 @@ function FG:QuestText(q)
         lines[#lines + 1] = ("From %s%s"):format(st[3], sp and sp.zone and (", " .. sp.zone) or "")
     end
     if q.skill then
-        lines[#lines + 1] = ("Needs %s %d"):format(SKILL_NAMES[q.skill[1]] or "skill", q.skill[2] or 0)
+        local prof = SKILL_NAMES[q.skill[1]] or "skill"
+        if (q.skill[2] or 0) > 0 then
+            lines[#lines + 1] = ("Needs %s %d"):format(prof, q.skill[2])
+        else
+            lines[#lines + 1] = "Needs " .. prof
+        end
     end
     if q.rep then
         local data = C_Reputation and C_Reputation.GetFactionDataByID and C_Reputation.GetFactionDataByID(q.rep[1])
@@ -685,11 +814,16 @@ function FG:LevelSolve(key, from, to, opts)
     to = math.min(300, math.floor(to or 300))
     local recs = Prepare(key)
     -- prices are re-read at most once a minute, and whenever the scan or the price source changes
-    self.priceStamp = tostring(self.db.scanTime or 0) .. "|" .. (self.db.source or "") .. "|" .. math.floor(GetTime() / 60) .. "|" .. (self.levelRound or 0)
+    self.priceStamp = tostring(self.db.scanTime or 0) .. "|" .. (self.db.source or "") .. (self.db.ahActive or "") .. "|" .. math.floor(GetTime() / 60) .. "|" .. (self.levelRound or 0)
     local usable, partial = {}, {}
     for _, rec in ipairs(recs) do
         -- trainer recipes always; vendor and drop/quest ones when their switch is on, or when you already know them
         local ok = rec.src == 1 or (rec.src == 2 and opts.vendor) or (rec.src == 3 and opts.drops) or (rec.src ~= 1 and KnownRecipe(rec))
+        -- ... and never a recipe that needs a specialization the character does not have (Tribal Leatherworking, Armorsmith, ...)
+        if ok and not self:SpecAllows(rec.sid) then ok = false end
+        -- ... nor one made at a station of another profession that the character cannot set up (one of this profession is used
+        -- from the station's skill on: Prepare)
+        if ok and rec.station and rec.station.key ~= key and not self:StationAllows(rec.sid) then ok = false end
         if ok then
             self:LevelCraftCost(rec)
             local _, learnCost = self:LevelLearnCost(rec)                 -- (a drop pattern: its Auction House price)
@@ -1546,7 +1680,8 @@ pcall(bagEv.RegisterEvent, bagEv, "BAG_UPDATE_DELAYED")
 bagEv:SetScript("OnEvent", function() FG.bagStamp = (FG.bagStamp or 0) + 1 end)
 
 function FG:PlanStamp()
-    return tostring(self.db and self.db.scanTime or 0) .. "|" .. tostring(self.db and self.db.source or "") .. "|" .. (FG.bagStamp or 0)
+    return tostring(self.db and self.db.scanTime or 0) .. "|" .. tostring(self.db and self.db.source or "") .. (self.db and self.db.ahActive or "")
+        .. "|" .. (FG.bagStamp or 0)
 end
 
 -- the tools a plan looked up are where they were: then the plan still holds after a bag change
@@ -1561,7 +1696,8 @@ FG.planStats = { made = 0, kept = 0, ms = 0, maxMs = 0 }
 
 function FG:LevelPlanCached(key, from, to, opts)
     opts = opts or {}
-    local stamp = tostring(self.db and self.db.scanTime or 0) .. "|" .. tostring(self.db and self.db.source or "") .. "|" .. FG.SkillUpBonus()
+    local stamp = tostring(self.db and self.db.scanTime or 0) .. "|" .. tostring(self.db and self.db.source or "") .. (self.db and self.db.ahActive or "")
+        .. "|" .. FG.SkillUpBonus()
     if stamp ~= planCacheStamp then planCache, planCacheStamp = {}, stamp end
     local k = ("%s:%d:%d:%d%d%d"):format(key, from or 1, to or 300, opts.vendor and 1 or 0, opts.drops and 1 or 0, opts.ah and 1 or 0)
     local hit = planCache[k]

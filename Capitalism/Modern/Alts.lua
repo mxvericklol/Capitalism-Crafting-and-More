@@ -154,7 +154,7 @@ end
 
 M.AddPage("alts", L["Characters"], "Interface\\Icons\\INV_Misc_GroupNeedMore", function(p)
     local P = { frame = p }
-    local head = M.Heading(p, L["Your characters"], L["Every character that has used Capitalism!: gold, professions and cooldowns. Click one for its bank."])
+    local head = M.Heading(p, L["Your characters"], L["Your characters' gold, professions and cooldowns. Click one for its bank."])
 
     ---------------------------------------------------------------------------
     -- The cards
@@ -303,7 +303,7 @@ M.AddPage("alts", L["Characters"], "Interface\\Icons\\INV_Misc_GroupNeedMore", f
     d:Hide()
     P.detail = d
     d.back = M.Button(d, L["All characters"], 130, 24)
-    d.back:SetPoint("TOPRIGHT", p, "TOPRIGHT", -28, -26)
+    d.back:SetPoint("TOPRIGHT", p, "TOPRIGHT", -48, -26)               -- clear of the window's close button
     d.back:SetScript("OnClick", function() P.Close() end)
     d.icon = M.IconBox(d, 44, nil, "gold")
     d.icon:SetPoint("TOPLEFT", p, "TOPLEFT", 28, -22)
@@ -442,6 +442,7 @@ M.AddPage("alts", L["Characters"], "Interface\\Icons\\INV_Misc_GroupNeedMore", f
         r.worth:SetText(e.price and FG.FormatMoneyShort(e.price * e.n) or "|cff8b93a0-|r")
     end)
     d.list:SetPoint("TOPLEFT", p, "TOPLEFT", RX, -184)
+    M.Backing(d, RX - 10, -130, RW + 18, (184 + 13 * ITEM_ROW + 8) - 130)
     d.itemsEmpty = M.Text(d, 11, "mute", "CENTER")
     d.itemsEmpty:SetPoint("CENTER", d.list, "CENTER", 0, 0)
     d.itemsEmpty:SetWidth(RW - 40)

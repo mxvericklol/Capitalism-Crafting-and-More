@@ -294,6 +294,10 @@ local function Tick()
     local x, y = FG.Plain(pos:GetXY())
     if not (x and y) or (x == 0 and y == 0) then Break() return end
     rec.live = true
+    -- the last spot outside, for the dungeon doors (Farm.LearnDoor reads it on going in)
+    local last = T.lastSpot or {}
+    last.map, last.x, last.y, last.t = map, x, y, GetTime()
+    T.lastSpot = last
     -- a fall (more than a moment in the air) breaks the path: nothing is claimed about the way down
     if IsFalling and IsFalling() then
         rec.fallT = rec.fallT or GetTime()

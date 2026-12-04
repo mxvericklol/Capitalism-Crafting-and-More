@@ -402,7 +402,8 @@ end
 -- Returns price (copper, per unit) and a tag: "own" (your scan) | "atr" (Auctionator). Prices always come from your own scan.
 -- Auctionator is only a stand-in until the first scan, so the lists are not empty on a new install.
 function FG:UsingAuctionator()
-    return not self.db.scanTime and self:AuctionatorAvailable()
+    -- (its data does not tell faction and neutral Auction Houses apart: only a stand-in for your faction's)
+    return not self.db.scanTime and (self.db.ahActive or "faction") == "faction" and self:AuctionatorAvailable()
 end
 
 function FG:GetPrice(id)
@@ -443,12 +444,13 @@ end
 -- recipe learned or a vendor price learned (FG.craftGen), or the "make materials" setting. Before the first scan the prices come
 -- from Auctionator, which updates on its own: then it also moves every minute. Comparing a few values costs nothing; the string
 -- stamp it replaces was built again on every call, thousands of times for one list.
-local genScan, genSrc, genCraft, genMats, genAtr, priceGen = nil, nil, nil, nil, nil, 0
+local genScan, genSrc, genCraft, genMats, genAtr, genAH, priceGen = nil, nil, nil, nil, nil, nil, 0
 function FG:PriceGen()
     local db = self.db or {}
     local atr = (not db.scanTime) and math.floor(GetTime() / 60) or nil
-    if db.scanTime ~= genScan or db.source ~= genSrc or self.craftGen ~= genCraft or db.craftMats ~= genMats or atr ~= genAtr then
-        genScan, genSrc, genCraft, genMats, genAtr = db.scanTime, db.source, self.craftGen, db.craftMats, atr
+    if db.scanTime ~= genScan or db.source ~= genSrc or self.craftGen ~= genCraft or db.craftMats ~= genMats or atr ~= genAtr
+        or db.ahActive ~= genAH then
+        genScan, genSrc, genCraft, genMats, genAtr, genAH = db.scanTime, db.source, self.craftGen, db.craftMats, atr, db.ahActive
         priceGen = priceGen + 1
     end
     return priceGen
@@ -818,15 +820,18 @@ ev:SetScript("OnEvent", function(self, event, arg1, ...)
         CapitalismDB.guildCrafters, CapitalismDB.crafterNames, CapitalismDB.shareCrafts = nil, nil, nil
         if FG.Farm and FG.Farm.PruneStale then pcall(FG.Farm.PruneStale) end      -- routes priced by an older scan can never be used
         if FG.PackHistory then pcall(FG.PackHistory, FG) end                       -- (old saves: the sales history as short strings)
+        if FG.AHSetsLoaded then FG:AHSetsLoaded() end                             -- (faction or neutral Auction House data, as chosen)
     elseif event == "PLAYER_LOGIN" then
         FG:RefreshSkills()
         if FG.RegisterAuctionator then FG:RegisterAuctionator() end
     elseif event == "SKILL_LINES_CHANGED" or event == "SPELLS_CHANGED" then
         FG:RefreshSkills()
     elseif event == "AUCTION_HOUSE_SHOW" then
+        if FG.AHArrive then FG:AHArrive() end            -- (faction or neutral: its own prices, before anything else reads them)
         if FG.OnAuctionHouseShow then FG:OnAuctionHouseShow() end
     elseif event == "AUCTION_HOUSE_CLOSED" then
         if FG.OnAuctionHouseClosed then FG:OnAuctionHouseClosed() end
+        if FG.AHLeave then FG:AHLeave() end
     elseif event == "REPLICATE_ITEM_LIST_UPDATE" then
         if FG.OnReplicateUpdate then FG:OnReplicateUpdate() end
     elseif event == "COMMODITY_SEARCH_RESULTS_UPDATED" then
@@ -1078,12 +1083,19 @@ SlashCmdList["CAPITALISM"] = function(msg)
         table.sort(out)
         FG.db.maskDebug = table.concat(out, "; ")
         FG:Print(L["Zone masks: "] .. FG.db.maskDebug:sub(1, 240) .. L[" ... (written to the saved variables)"])
-    elseif msg == "dir export" then
-        if FG.Dir then FG:Print((L["%d auctioneers written to the saved variables (reload to save them)."]):format(FG.Dir.ExportAuctioneers())) end
     elseif msg == "dir" then
         if FG.Dir then FG:Print(FG.Dir.Stats()) end
     elseif msg == "ledger test" then
         if FG.LedgerSelfTest then FG:LedgerSelfTest() end
+    elseif msg == "onway" or msg == "onway clear" then
+        -- what you bought at the Auction House and have not taken from the mailbox (it counts as yours for routes and shopping lists)
+        if FG.Purchases then
+            if msg == "onway clear" then FG.Purchases.Clear(); FG:Print(L["Purchases on the way: cleared."]) end
+            FG.Purchases.Report()
+        end
+    elseif msg == "spec" then
+        -- the profession specializations found (recipes that need a spec you lack are never recommended)
+        if FG.ProfSpecReport then FG:ProfSpecReport() end
     elseif msg:find("^detect") then
         -- /cap detect on|off: "Node detected" / "Herb detected" on a gathering route. The game names the vein or herb you are next to (about 10
         -- yards) through its soft target for interaction, which is only on for a gamepad by default: this turns it on for keyboard and mouse
@@ -1158,6 +1170,8 @@ SlashCmdList["CAPITALISM"] = function(msg)
         FG:Print(L["/cap settings - open the settings"])
         FG:Print(L["/cap cd - profession cooldowns (Mooncloth, transmutes, Salt Shaker) of all your characters"])
         FG:Print(L["/cap errors - copy the error log (for a bug report);  /cap errors clear - empty it"])
+        FG:Print(L["/cap onway - Auction House purchases still in the mailbox;  /cap onway clear - forget them"])
+        FG:Print(L["/cap spec - your profession specializations (Tribal Leatherworking, Armorsmith, ...)"])
     else
         if FG.ToggleUI then FG:ToggleUI(true) end
     end

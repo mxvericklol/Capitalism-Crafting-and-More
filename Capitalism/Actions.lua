@@ -37,17 +37,30 @@ local function RecipeForItem(id)
 end
 FG.RecipeForItem = RecipeForItem
 
+-- the item a row stands for (the Items list, a craft, a pattern, a gathered good), or nil for a mob or a place
+local function RowItem(e, r)
+    if e.drops or e.npcId or e.m or e.zoneName then return nil end
+    local id = e.itemId or e.id or (r and r[4])
+    return type(id) == "number" and id > 0 and id or nil
+end
+local function FindItem(id)
+    return { text = L["Find item on AH"], func = function() FG:FindOnAH(id) end }
+end
+
 function FG:ShowRowMenu(owner, e)
     if not e then return end
     local r = e.r
     if not (r and r[11]) and not e.zones and not e.m and not e.zoneName then r = RecipeForItem(e.itemId or e.id) end
     if r and r[11] then
         local M = self.M
-        self:ShowMenu(owner, D.names[r[4]] or "Recipe", {
+        local items = {
             { text = L["Add to Craft Queue and open it"], func = function() FG:QueueAdd(r, 1); if M and M.Show then M.Show("queue") end end },
             { text = L["Add to Craft Queue"], func = function() FG:QueueAdd(r, 1) end },
             { text = L["Show Recipe Location"], func = function() FG:ShowRecipeLocation(r) end },
-        })
+        }
+        local id = RowItem(e, r)
+        if id then items[#items + 1] = FindItem(id) end
+        self:ShowMenu(owner, D.names[r[4]] or "Recipe", items)
         return
     end
     if e.zoneName and e.zoneName ~= "" then
@@ -73,8 +86,14 @@ function FG:ShowRowMenu(owner, e)
                 func = function() FG:ShowZonesOnMap({ z }, title) end,
             }
         end
+        local id = RowItem(e, nil)
+        if id then items[#items + 1] = FindItem(id) end
         self:ShowMenu(owner, title or "Location", items)
+        return
     end
+    -- an item with nothing else to offer (the Items list): its Auction House page
+    local id = RowItem(e, nil)
+    if id then self:ShowMenu(owner, FG:ItemName(id), { FindItem(id) }) end
 end
 
 ---------------------------------------------------------------------------
@@ -120,7 +139,12 @@ local function ApplyQuantity(id, qty)
     return false
 end
 
-function FG:PurchaseItem(id, qty)
+-- Find item on AH: the Buy tab, the item searched and its page opened (the result selected), nothing typed or bought
+function FG:FindOnAH(id)
+    return self:PurchaseItem(id, 1, true)
+end
+
+function FG:PurchaseItem(id, qty, findOnly)
     if not self.ahOpen then self:Print(L["Open the Auction House first."]); return end
     qty = math.max(1, math.floor(qty or 1))
     local name = self:ItemName(id)
@@ -147,8 +171,7 @@ function FG:PurchaseItem(id, qty)
     self.purchaseToken = token
     local started = GetTime()
     local selected = false
-    local pendingMsg = ("Opening %s with quantity %d..."):format(name, qty)
-    self:Print(pendingMsg)
+    if not findOnly then self:Print(("Opening %s with quantity %d..."):format(name, qty)) end
 
     local function Step()
         if FG.purchaseToken ~= token or not FG.ahOpen then return end
@@ -158,6 +181,7 @@ function FG:PurchaseItem(id, qty)
             local row = FindBrowseResult(id)
             if row then
                 local sel = pcall(function() ah:SelectBrowseResult(row) end)
+                if sel and findOnly then return end                     -- (found and open: that is all it does)
                 if sel then
                     selected = true
                     started = GetTime()
@@ -165,7 +189,8 @@ function FG:PurchaseItem(id, qty)
                 end
             end
             if elapsed > 10 then
-                FG:Print((L["%s is not listed on the Auction House right now (or the search was slow). The search is open; nothing was bought."]):format(name))
+                FG:Print(findOnly and (L["%s is not listed on the Auction House right now (or the search was slow). The search is open."]):format(name)
+                    or (L["%s is not listed on the Auction House right now (or the search was slow). The search is open; nothing was bought."]):format(name))
                 return
             end
         else

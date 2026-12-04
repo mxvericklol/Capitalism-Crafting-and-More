@@ -1,5 +1,23 @@
 # Changelog
 
+## 2.4.0
+
+### New
+- **Scouting** page: see who mass-produces crafts (every profession, or one) and who sells farmed drops in bulk (10 gold or more, well above the usual seller). Open a seller to see everything they post, valued at the market price.
+- **Faction and Neutral Auction Houses** keep separate prices. Pick one at the top of the Economy page; an open Auction House always uses its own.
+- **Find item on AH** in item right-click menus.
+- **Learned recipes first**: a sort switch on the Economy crafting and vendor lists.
+- Purchases waiting in your mailbox count as owned (craft queue, routes, planner).
+- Recipes that need a camping station (Sewing Machine, Master Forge, ...) are planned only once you can set one up.
+
+### Data
+- No QuestieDB data ships any more: elite hunts and recipe quests were rebuilt from Wowhead.
+- Recipe sources: far fewer "probably a trainer" and "various vendors"; vendors are named, with Merchant's Favor prices.
+
+### Many improvements & fixes overall
+- Clearer page sections, item stats in Economy tooltips, every item in the Database, a roomier page rail, Settings on the Home page.
+- Fixed: a route that finished loading in the background could open in the wrong tab; garbled Settings text.
+
 ## 2.3.0
 
 ### Better numbers

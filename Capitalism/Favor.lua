@@ -29,7 +29,7 @@ function F.Owned(id)
         local ok, c = pcall(C_Item.GetItemCount, id, true)
         if ok and type(c) == "number" then n = c end
     end
-    return n or 0
+    return (n or 0) + (FG.OnWayCount and FG:OnWayCount(id) or 0)   -- (and Auction House purchases still in the mailbox)
 end
 
 -- the recipe that makes an item (the first one in the data), for crafting a bundle or a writ's item

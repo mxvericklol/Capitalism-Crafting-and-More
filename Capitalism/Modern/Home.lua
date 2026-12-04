@@ -128,6 +128,31 @@ local function Build(p)
     ph:SetAllPoints(H.prices); ph:EnableMouse(true)
     ph:SetScript("OnEnter", function(s) if H.PricesTip then H.PricesTip(s) end end)
     ph:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    -- Settings: a gear and its name in the open space left of the gold, at the height of the greeting (lit under the mouse)
+    local cog = CreateFrame("Button", nil, p)
+    cog:SetSize(104, 28)
+    cog:SetPoint("TOPRIGHT", p, "TOPRIGHT", -290, -22)
+    cog.tex = cog:CreateTexture(nil, "ARTWORK")
+    cog.tex:SetSize(24, 24)
+    cog.tex:SetPoint("LEFT", 0, 0)
+    local atlas = C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo("GM-icon-settings") and "GM-icon-settings"
+    if atlas then cog.tex:SetAtlas(atlas)
+    else cog.tex:SetTexture("Interface\\Icons\\Trade_Engineering"); cog.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+    cog.label = M.Text(cog, 13, "mute")
+    cog.label:SetPoint("LEFT", cog.tex, "RIGHT", 7, 0)
+    cog.label:SetText(L["Settings"])
+    local function Lit(on)
+        local k = on and 1 or 0.85
+        cog.tex:SetVertexColor(k, k, k)
+        cog.label:SetTextColor(M.RGB(on and "gold" or "mute"))
+    end
+    Lit(false)
+    cog:SetScript("OnEnter", function() Lit(true) end)
+    cog:SetScript("OnLeave", function() Lit(false) end)
+    cog:SetScript("OnMouseDown", function() cog.tex:SetPoint("LEFT", 1, -1) end)
+    cog:SetScript("OnMouseUp", function() cog.tex:SetPoint("LEFT", 0, 0) end)
+    cog:SetScript("OnClick", function() M.Show("settings") end)
+    H.cog = cog
     local goldLabel = M.Text(p, 10, "mute", "RIGHT"); goldLabel:SetPoint("TOPRIGHT", p, "TOPRIGHT", -48, -22)
     goldLabel:SetText(L["GOLD ON HAND"])
     H.gold = M.Text(p, 18, "text", "RIGHT"); H.gold:SetPoint("TOPRIGHT", goldLabel, "BOTTOMRIGHT", 0, -4)
@@ -592,7 +617,7 @@ end
 
 local function Greeting()
     local h = tonumber(date("%H")) or 12
-    local part = h < 5 and "Good night" or (h < 12 and "Good morning" or (h < 18 and "Good afternoon" or "Good evening"))
+    local part = (h >= 5 and h < 12) and "Good morning" or ((h >= 12 and h < 18) and "Good afternoon" or "Good evening")
     local name = UnitName and UnitName("player") or "friend"
     local _, class = UnitClass and UnitClass("player")
     local c = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]

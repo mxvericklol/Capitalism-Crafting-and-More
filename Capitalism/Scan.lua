@@ -27,6 +27,122 @@ end
 function FG:ScanBusy() return self.scan ~= nil end
 
 ---------------------------------------------------------------------------
+-- Faction and neutral Auction Houses
+---------------------------------------------------------------------------
+-- The Auction Houses of Gadgetzan, Booty Bay and Everlook (and Forever's Auctioneer Quickcoin) list other auctions than the ones in
+-- the faction capitals, so each kind keeps its own data: the prices, the sales history and the daily prices, and the time of its
+-- last scan. The set in use sits in the usual fields of the saved table (db.prices, db.scanTime, ...), where every price reader
+-- looks; the other one is parked in db.ahSets[kind]. Switching moves a few table references, nothing is copied or worked out.
+--   db.ahMode   - your choice on the Economy page ("faction" | "neutral")
+--   db.ahActive - the set in the usual fields now: your choice, or while an Auction House is open, that Auction House's own kind
+-- A scan always goes into the set of the Auction House it read.
+local SET_FIELDS = { "prices", "suffixPrices", "scanTime", "scanKind", "history", "historyTime", "priceDays" }
+
+function FG:AHActive() return (self.db and self.db.ahActive) or "faction" end
+function FG:AHMode() return (self.db and self.db.ahMode) or "faction" end
+
+-- the time of the last scan of a set, in use or parked (nil: never scanned)
+function FG:AHScanTime(kind)
+    local db = self.db
+    if not db then return nil end
+    if kind == self:AHActive() then return db.scanTime end
+    return db.ahSets and db.ahSets[kind] and db.ahSets[kind].scanTime
+end
+
+-- put set `kind` in the usual fields and park the other one. Returns true when it moved.
+local function SwapSet(db, kind)
+    local cur = db.ahActive or "faction"
+    if cur == kind then return false end
+    db.ahSets = db.ahSets or {}
+    local park = {}
+    for _, f in ipairs(SET_FIELDS) do park[f] = db[f] end
+    db.ahSets[cur] = park
+    local take = db.ahSets[kind] or {}
+    for _, f in ipairs(SET_FIELDS) do db[f] = take[f] end
+    db.ahSets[kind] = nil
+    db.prices = db.prices or {}
+    db.ahActive = kind
+    return true
+end
+
+-- use the data of this kind of Auction House everywhere (prices, lists, routes). Returns true when it changed.
+function FG:UseAHSet(kind)
+    if not self.db or (kind ~= "faction" and kind ~= "neutral") then return false end
+    if not SwapSet(self.db, kind) then return false end
+    if self.PriceMemoReset then self:PriceMemoReset() end
+    self.bestCache = nil
+    if self.RefreshUI then self:RefreshUI() end
+    return true
+end
+
+-- the Economy page's switch: your choice, kept. At an open Auction House of the other kind it shows your choice too (a scan there
+-- still goes into that Auction House's own set).
+function FG:SetAHMode(kind)
+    if not self.db or (kind ~= "faction" and kind ~= "neutral") then return end
+    self.db.ahMode = kind
+    self:UseAHSet(kind)
+end
+
+-- the set the saved data had at logout is in the usual fields; the one chosen is put there (ADDON_LOADED)
+function FG:AHSetsLoaded()
+    if not self.db then return end
+    SwapSet(self.db, self:AHMode())
+end
+
+-- Which kind of Auction House is open: the auctioneer you are talking to. Known auctioneers (Data_Vendors.lua: faction "AH" is
+-- friendly to both factions, a neutral Auction House) decide; another one counts as a faction Auction House when the game names its
+-- faction (Alliance or Horde) and as neutral when it has none. Returns kind, how ("npc" | "faction" | "unknown").
+local auctioneerKind
+function FG:DetectAHKind()
+    if not auctioneerKind then
+        auctioneerKind = {}
+        for _, a in ipairs(D.auctioneers or {}) do
+            if a[3] == "AH" then auctioneerKind[a[1]] = "neutral"
+            elseif a[3] == "A" or a[3] == "H" then auctioneerKind[a[1]] = "faction" end
+        end
+    end
+    local guid = UnitGUID and UnitGUID("npc")
+    if type(guid) == "string" then
+        local kind, id = guid:match("^(%a+)%-%d+%-%d+%-%d+%-%d+%-(%d+)")      -- Creature-0-server-instance-zone-npcId-spawn
+        id = (kind == "Creature") and tonumber(id) or nil
+        if id and auctioneerKind[id] then return auctioneerKind[id], "npc" end
+    end
+    if UnitExists and UnitExists("npc") then
+        local f = UnitFactionGroup and UnitFactionGroup("npc")
+        if f == "Alliance" or f == "Horde" then return "faction", "faction" end
+        return "neutral", "faction"
+    end
+    return "faction", "unknown"
+end
+
+-- AUCTION_HOUSE_SHOW (Core.lua, before the pages hear of it): the open Auction House's own data is used while it is open
+function FG:AHArrive()
+    local kind, how = self:DetectAHKind()
+    self.ahKind, self.ahKindHow = kind, how
+    if self:UseAHSet(kind) then
+        self:Print(kind == "neutral"
+            and L["Neutral Auction House: its own prices are used while it is open (scans here keep them apart from your faction's)."]
+            or L["Faction Auction House: its own prices are used while it is open (scans here keep them apart from the neutral ones)."])
+    end
+end
+
+-- AUCTION_HOUSE_CLOSED: back to your choice
+function FG:AHLeave()
+    self.ahKind = nil
+    self:UseAHSet(self:AHMode())
+end
+
+-- run fn with set `kind` in the usual fields (a scan's results go into the set of the Auction House it read), then put back the
+-- set that was in use
+local function WithSet(self, kind, fn)
+    local before = self:AHActive()
+    local moved = kind and kind ~= before and SwapSet(self.db, kind)
+    local ok, err = pcall(fn)
+    if moved then SwapSet(self.db, before) end
+    if not ok then error(err, 0) end
+end
+
+---------------------------------------------------------------------------
 -- Collecting results
 ---------------------------------------------------------------------------
 -- Price ladders: for the materials of the leveling recipes the scan also keeps the listings (cheapest first, grouped into
@@ -205,8 +321,10 @@ local function Finish(self, ok, msg)
     local s = self.scan
     self.scan = nil
     self.updater:Hide()
+    if s and s.watch and self.Pocket then pcall(self.Pocket.Save, s) end      -- (Pocket Watcher: kept even when cut short)
     if ok and s then
         local n = 0
+        WithSet(self, s.ah, function()                          -- (into the set of the Auction House the scan read)
         if s.kind == "full" then
             local fresh = s.fresh or {}                         -- (worked out a slice per frame: SettleSome)
             local suffix = s.result.suffix
@@ -235,6 +353,7 @@ local function Finish(self, ok, msg)
         end
         self.db.scanTime = time()
         self.db.scanKind = s.kind
+        end)
         if s.external then
             self:Print((L["Another addon's full scan was read too - %d item prices updated."]):format(n))
             self:SetStatus(("Full scan (from another addon): %d items"):format(n))
@@ -265,7 +384,7 @@ function FG:StartFullScan()
         return
     end
     self.db.lastReplicate = time()
-    self.scan = { kind = "full", mode = "modern", state = "waiting", t0 = GetTime(), result = {} }
+    self.scan = { kind = "full", mode = "modern", state = "waiting", t0 = GetTime(), result = {}, ah = self.ahKind or self:AHActive() }
     self.updater:Show()
     self:SetStatus("Full scan requested - waiting for the server (this can take a while)...")
     C_AuctionHouse.ReplicateItems()
@@ -278,7 +397,8 @@ end
 local function ForeignScan(state, n)
     if FG.scan or not FG.ahOpen or not FG.modernAH then return end
     FG.db.lastReplicate = time()
-    FG.scan = { kind = "full", mode = "modern", state = state, t0 = GetTime(), result = {}, external = true, n = n, i = 0 }
+    FG.scan = { kind = "full", mode = "modern", state = state, t0 = GetTime(), result = {}, external = true, n = n, i = 0,
+                ah = FG.ahKind or FG:AHActive() }
     FG.updater:Show()
     if state == "reading" then FG:SetStatus(("Reading %d auctions from another addon's full scan..."):format(n))
     else FG:SetStatus("Another addon is running a full scan - reading it too...") end
@@ -325,7 +445,7 @@ function FG:StartTargetedScan(ids)
     if #queue == 0 then self:Print(L["Nothing to scan on this tab."]); return end
     self.scan = {
         kind = "targeted", mode = "modern",
-        state = "send", queue = queue, qi = 1, page = 0, retry = 0, result = {}, t0 = GetTime(),
+        state = "send", queue = queue, qi = 1, page = 0, retry = 0, result = {}, t0 = GetTime(), ah = self.ahKind or self:AHActive(),
     }
     if C_Item and C_Item.RequestLoadItemDataByID then
         for i = 1, math.min(#queue, 300) do C_Item.RequestLoadItemDataByID(queue[i].id) end
@@ -355,10 +475,12 @@ function FG:OnCommodityResults(itemID)
         end
         local qty = C_AuctionHouse.GetCommoditySearchResultsQuantity(itemID)
         if best then s.result[itemID] = { p = best, q = math.max(qty or 0, listed), raw = raw } end
+        if s.watch and FG.Pocket then FG.Pocket.Take(s, itemID, "commodity", itemID, n) end
         NextItem(s)
     elseif s.retry < 2 then
         s.retry, s.state = s.retry + 1, "send"      -- the server sometimes answers empty before the data arrives
     else
+        if s.watch and FG.Pocket then FG.Pocket.Empty(s, itemID) end
         NextItem(s)
     end
 end
@@ -381,10 +503,12 @@ function FG:OnItemResults(itemKey)
             end
         end
         if best then s.result[s.cur] = { p = best, q = qty, raw = raw } end
+        if s.watch and FG.Pocket then FG.Pocket.Take(s, s.cur, "item", itemKey, n) end
         NextItem(s)
     elseif s.retry < 2 then
         s.retry, s.state = s.retry + 1, "send"
     else
+        if s.watch and FG.Pocket then FG.Pocket.Empty(s, s.cur) end
         NextItem(s)
     end
 end

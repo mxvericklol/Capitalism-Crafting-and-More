@@ -9,7 +9,7 @@
 ## Author: mxvericklol
 ## X-License: All Rights Reserved
 ## X-Copyright: Copyright (c) 2026 mxvericklol
-## Version: 2.3.0
+## Version: 2.4.0
 ## SavedVariables: CapitalismDB, ForeverGoldDB
 ## OptionalDeps: Auctionator, QuestieDB
 ## IconTexture: Interface\Icons\INV_Misc_Coin_01
@@ -68,6 +68,7 @@ SelfLog.lua
 Favor.lua
 Tooltip.lua
 Ledger.lua
+Purchases.lua
 Tracker.lua
 Directory.lua
 Leveling.lua
@@ -81,6 +82,7 @@ Routes.lua
 Banner.lua
 Source.lua
 Actions.lua
+Pocket.lua
 Views.lua
 NextHour.lua
 Modern\Theme.lua
@@ -94,6 +96,7 @@ Modern\Profit.lua
 Modern\Directory.lua
 Modern\Favor.lua
 Modern\Alts.lua
+Modern\Pocket.lua
 Modern\Home.lua
 Modern\NextHour.lua
 TerrainUI.lua

@@ -13,21 +13,20 @@ points and transport, crates and writs. The scripts in `tools/` that fetch or re
 data, not copies of Wowhead content. Wowhead content is subject to Wowhead's own terms of use.
 The same goes for the route data shipped beside the addon in `Capitalism_Routes` (`Data_Farm.lua`, `Data_Combat.lua`, `Data_Spawns.lua`).
 
-## QuestieDB / Questie
+## QuestieDB / Questie (optional, while you play only)
 
-Parts of these files were derived from the QuestieDB addon's database (which was imported from
-[Questie](https://github.com/Questie/Questie)), read from a local install by `tools/qdb.py`:
+No data from QuestieDB or Questie ships with Capitalism!. When the QuestieDB addon is installed and enabled, Capitalism! can
+ask it, through QuestieDB's own functions while the game runs, where an NPC stands and what a vendor sells, to fill in NPCs
+its own data has no position for. Nothing from QuestieDB is copied into Capitalism!'s files or included in its downloads, and
+Capitalism! works fully without it.
 
-| File | What came from QuestieDB |
-|---|---|
-| `Data_Elites.lua` | elite spawn points and patrol paths, dungeon entrances |
-| `Data_Quests.lua` | quest names, levels, prerequisites and starters |
-| `Data_Sources.lua` | quest sources of some recipes |
-| `Data_Vendors.lua` | the vendor seed list |
+Versions up to 2.3.0 shipped two data files (`Data_Elites.lua`, `Data_Quests.lua`) with facts derived from QuestieDB. Both
+have since been rebuilt from Wowhead's pages and from the game itself (see the sections above and below).
 
-QuestieDB and Questie content is subject to their own licensing (GPLv3 for some parts; see their LICENSE files). Capitalism!
-does not require QuestieDB, and it does not include QuestieDB's code. These data parts are planned to be replaced with data
-compiled from other sources.
+## The game itself
+
+Where each dungeon's door is comes from the game while you play: the dungeon entrance pins of the world map, or the spot you
+stood on before you first went in. Capitalism! ships only which zone each door is in.
 
 ## Blizzard Entertainment
 

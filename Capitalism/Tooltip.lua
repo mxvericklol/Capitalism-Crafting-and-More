@@ -2,11 +2,10 @@
 -- Options > AddOns > Capitalism!, db.tip[part] = false):
 --   sales  : sold per day (up to), and the price trend of the last days (PriceHistory.lua)
 --   craft  : for an item you can craft, what it costs to make and the profit after the cut
---   recipe : for a pattern, plan or recipe, what it teaches and whether you know it
 --   vendor : what a vendor sells it for
 --   de     : what disenchanting it gives (Disenchant.lua)
 --   used   : "used in N of your recipes"
---   alts   : how many your other characters hold (Inventory.lua)
+--   alts   : how many your other characters hold in their bags and bank, and who (Inventory.lua)
 -- (also in the window: Settings > Item tooltips)
 local ADDON, FG = ...
 local L = FG.L
@@ -16,11 +15,10 @@ FG.TIP_PARTS = {
     { "sales", L["Sales per day and price trend"] },
     { "post", L["Suggested post price"] },
     { "craft", L["Craft cost and profit"] },
-    { "recipe", L["What a pattern teaches"] },
     { "vendor", L["Vendor price"] },
     { "de", L["Disenchant value"] },
     { "used", L["Used in your recipes"] },
-    { "alts", L["Counts on your other characters"] },
+    { "alts", L["What your alts hold (bags and bank)"] },
 }
 FG.LocalizeLater(FG.TIP_PARTS, { [2] = true })
 local function On(part) local t = FG.db and FG.db.tip return not (t and t[part] == false) end
@@ -99,14 +97,6 @@ local function Extra(id, bound)
             m[#m + 1] = { line }
         end
     end
-    if maker and maker[4] ~= id and On("recipe") then
-        local known = FG.IsCraftKnown and FG:IsCraftKnown(maker)
-        local prof = FG.PROF[maker[2]]
-        local e = FG:EvalRecipe(maker)
-        local line = "   teaches " .. (D.names[maker[4]] or FG:ItemName(maker[4])) .. " (" .. (prof and prof.name or maker[2]) .. " " .. maker[3] .. ")"
-        if e and e.profit then line = line .. ((e.profit >= 0) and ("  |cff4dd08a+" .. money(math.floor(e.profit)) .. " a craft|r") or "") end
-        m[#m + 1] = { line .. (known and "  |cff8890a0(known)|r" or "  |cffffd24d(not known)|r") }
-    end
     if On("vendor") then
         local vb = D.vendorBuy and D.vendorBuy[id]
         if vb then m[#m + 1] = { "   vendors sell it for " .. money(math.floor(vb + 0.5)) } end
@@ -172,6 +162,7 @@ FG.TooltipIsBound = IsBound
 local function AddPrice(tooltip, id, link, data)
     if not id or not FG.db or FG.db.tooltipPrice == false then return end
     if tooltip.GetName and tooltip:GetName() == SCAN_TIP then return end
+    if FG.tipItemOnly then return end                     -- (an Economy row's tooltip: its own lines follow, FG.ItemTipHead)
     if IsBound(tooltip, data) then
         pcall(AddExtra, tooltip, id, true)
         return

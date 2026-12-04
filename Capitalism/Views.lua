@@ -169,7 +169,7 @@ local function GatherView(key, dataKey, skillName, label)
         return out
     end
     function v.tooltip(e)
-        GameTooltip:AddLine(FG:ItemName(e.id), 1, 1, 1)
+        FG.ItemTipHead(e.id)
         GameTooltip:AddDoubleLine(L["Price:"], Money(e.price, e.snap))
         if e.trust then
             GameTooltip:AddLine(FG.TrustText(e.trust, e.listed) or "", 1, 0.7, 0.2, true)
@@ -203,10 +203,32 @@ end
 local herbView = GatherView("herb", "herbs", "Herbalism", "Herb")
 local mineView = GatherView("mine", "ores", "Mining", "Ore")
 
+-- The top of an Economy row's tooltip: the game's own tooltip of the item (its stats), then a blank line, then the market lines the
+-- view adds. Only for an item the client already has: an item it still has to load redraws the tooltip when it arrives, which would
+-- wipe the market lines, so that one shows its name (and is asked for, for the next time). The add-on's own price lines on item
+-- tooltips (Tooltip.lua) are left out here: the view's lines say the same and more.
+function FG.ItemTipHead(id, nameLine, r, g, b)
+    local cached = id and (C_Item and C_Item.IsItemDataCachedByID and C_Item.IsItemDataCachedByID(id))
+    if id and cached == nil and FG.GetItemInfo then cached = FG.GetItemInfo(id) ~= nil end
+    if cached then
+        FG.tipItemOnly = true
+        local ok = pcall(GameTooltip.SetHyperlink, GameTooltip, "item:" .. id)
+        FG.tipItemOnly = nil
+        if ok and GameTooltip:NumLines() > 0 then
+            GameTooltip:AddLine(" ")
+            return true
+        end
+    elseif id and C_Item and C_Item.RequestLoadItemDataByID then
+        pcall(C_Item.RequestLoadItemDataByID, id)
+    end
+    GameTooltip:AddLine(nameLine or (id and FG:ItemName(id)) or "?", r or 1, g or 1, b or 1)
+    return false
+end
+
 -- ---- Crafting / vendor flips ------------------------------------------------
 local function ReagentTooltip(e, vendorMode)
     local r = e.r
-    GameTooltip:AddLine(FG:ColoredItemName(r[4], r[10]), 1, 1, 1)
+    FG.ItemTipHead(r[4], FG:ColoredItemName(r[4], r[10]))
     local prof = FG.PROF[r[2]]
     GameTooltip:AddLine(string.format("%s - skill %d%s", prof and prof.name or r[2], r[3],
         r[5] > 1 and ("   (makes " .. r[5] .. ")") or ""), 0.8, 0.8, 0.8)
@@ -255,7 +277,8 @@ local function CraftBuild(profFilter, mode)
                 if e then
                     local keep
                     if mode == "craft" then
-                        keep = e.profit ~= nil and (not ui.hideLosses or e.profit > 0)
+                        -- (with "Hide unprofitable" off, also the ones with no Auction House price yet: Sells shows -)
+                        keep = not ui.hideLosses or (e.profit ~= nil and e.profit > 0)
                     else
                         keep = (not ui.hideLosses) or e.vprofit > 0
                     end
@@ -294,6 +317,7 @@ local function CraftView(profCode)
         checks = {
             { key = "onlySkill",  label = L["Only my skill level"] },
             { key = "hideLosses", label = L["Hide unprofitable"] },
+            { key = "learnedFirst", label = L["Learned recipes first"] },
         },
         cols = {
             { label = L["Recipe"], w = 168, sort = function(e) return e.name:lower() end, asc = true,
@@ -327,6 +351,7 @@ local function VendorView(profCode)
         checks = {
             { key = "onlySkill",  label = L["Only my skill level"] },
             { key = "hideLosses", label = L["Hide unprofitable"] },
+            { key = "learnedFirst", label = L["Learned recipes first"] },
         },
         cols = {
             { label = L["Recipe"], w = 170, sort = function(e) return e.name:lower() end, asc = true,
@@ -406,7 +431,7 @@ end
 
 local function RecipesTooltip(e)
     local r = e.r
-    GameTooltip:AddLine(FG:ColoredItemName(e.itemId, 2), 1, 1, 1)
+    FG.ItemTipHead(e.itemId, FG:ColoredItemName(e.itemId, 2))
     local prof = FG.PROF[r[2]]
     GameTooltip:AddLine(string.format("Teaches %s  (%s skill %d)", D.names[r[4]] or "?", prof and prof.name or r[2], r[3]),
         0.8, 0.8, 0.8)
@@ -518,7 +543,7 @@ local function BagView()
         return out
     end
     v.tooltip = function(e)
-        GameTooltip:AddLine(FG:ColoredItemName(e.itemId), 1, 1, 1)
+        FG.ItemTipHead(e.itemId, FG:ColoredItemName(e.itemId))
         local u = e.use
         GameTooltip:AddDoubleLine(L["Best use:"], USE[u.action] or u.action)
         GameTooltip:AddDoubleLine(L["Vendor pays (each):"], u.vendor > 0 and Money(u.vendor) or "-")
@@ -569,7 +594,7 @@ local function FlipView(kind)
         return out
     end
     v.tooltip = function(e)
-        GameTooltip:AddLine(FG:ColoredItemName(e.itemId), 1, 1, 1)
+        FG.ItemTipHead(e.itemId, FG:ColoredItemName(e.itemId))
         GameTooltip:AddLine(e.why, 1, 0.82, 0.25)
         GameTooltip:AddDoubleLine(L["Buy at:"], Money(e.buy))
         GameTooltip:AddDoubleLine(L["Sells for (after the cut):"], Money(e.sell))

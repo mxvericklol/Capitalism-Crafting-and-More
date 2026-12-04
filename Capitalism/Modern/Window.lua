@@ -86,33 +86,29 @@ function M.Ensure()
     close:SetScript("OnClick", function() f:Hide() end)
     close:SetFrameLevel(content:GetFrameLevel() + 10)
 
-    -- Settings: a button at the foot of the rail, under Full Scan, on every page (and /cap settings)
-    local cog = M.Button(rail, L["Settings"], RAIL - 16, 22)
-    cog:SetPoint("BOTTOM", rail, "BOTTOM", 0, 8)
-    cog.label:SetFont(M.FONT, 10, "")
-    cog:SetScript("OnClick", function() M.Show("settings") end)
-    f.cog = cog
-
-    -- Home: the top of the rail is a way back to the dashboard on every other page
+    -- the top of the rail: Home, the dashboard (greyed out on it). Settings: the gear on the Home page (and /cap settings), so the page
+    -- icons keep the room at the foot of the rail.
     local home = M.Button(rail, L["Home"], RAIL - 12, 22)
     home:SetPoint("TOP", rail, "TOP", 0, -8)
     home.label:SetFont(M.FONT, 10, "")
     home:SetScript("OnClick", function() M.Show("home") end)
-    home:Hide()
+    logo:Hide()                                                    -- (its place is Home now)
     f.homeBtn, f.logo = home, logo
 
     f.railButtons = {}
     -- the rail's order: the pages that are part of the addon in this order, any other after them
-    local PREF = { home = 1, nexthour = 2, professions = 3, economy = 4, database = 5, queue = 6, gather = 7, profit = 8, train = 9, favor = 10, alts = 11, settings = 12 }
+    local PREF = { home = 1, nexthour = 2, professions = 3, economy = 4, database = 5, queue = 6, gather = 7, profit = 8, train = 9, favor = 10, alts = 11, pocket = 12, settings = 13 }
     table.sort(M.order, function(a, b) return (PREF[a] or 50) < (PREF[b] or 50) end)
     local y = -34
-    -- the pages share the rail above the Full Scan button: 60 pixels each while they fit, closer together when there are more. Home and
-    -- Settings are not on it (Home at the top of the rail, Settings under Full Scan at its foot).
+    -- the pages share the rail between Home and the Full Scan button: 60 pixels each while they fit, closer together when there are more.
+    -- Home and Settings are not on it (Home at the top of the rail, Settings a gear on the Home page).
     local OFF_RAIL = { home = true, settings = true }
     local shown = 0
     for _, key in ipairs(M.order) do if not OFF_RAIL[key] then shown = shown + 1 end end
-    local step = math.min(60, math.floor((H - 34 - 68) / math.max(1, shown)))
-    local D = step >= 60 and 36 or (step >= 50 and 34 or 30)                                -- the icon circle, smaller when tight
+    local step = math.min(60, math.floor((H - 34 - 36) / math.max(1, shown)))
+    -- the icon circle, smaller when tight: with less than 50 pixels the label sits right under it and the circle takes what is left
+    local D = step >= 60 and 36 or (step >= 50 and 34 or math.max(24, math.min(32, step - 15)))
+    local tight = step < 50                                   -- (eleven pages and more: the label right under a smaller icon, one line)
     for _, key in ipairs(M.order) do
         local pg = M.pages[key]
         if not OFF_RAIL[key] then
@@ -176,7 +172,15 @@ function M.Ensure()
             b.label:ClearAllPoints()
             b.label:SetPoint("TOP", b.disc, "BOTTOM", 0, -1)                  -- right under the icon, so the two lines never touch it
         end
+        if tight then
+            b.label:SetFont(M.FONT, 9, "")
+            b.label:SetWidth(RAIL - 6)
+            b.label:SetWordWrap(false)
+            b.label:ClearAllPoints()
+            b.label:SetPoint("TOP", b.disc, "BOTTOM", 0, M.classic and -3 or -2)
+        end
         b.label:SetText(railLabel)
+        if tight then M.FitText(b.label, 9, 7) end
         b:SetScript("OnEnter", function(s) if M.current ~= key then s.label:SetTextColor(M.RGB("text")); s.ring:SetVertexColor(M.RGB("mute")) end end)
         b:SetScript("OnLeave", function(s) if M.current ~= key then s.label:SetTextColor(M.RGB("mute")); s.ring:SetVertexColor(M.RGB("border")) end end)
         b:SetScript("OnClick", function() M.Show(key) end)
@@ -188,7 +192,7 @@ function M.Ensure()
     -- Full Scan (Scan.lua): the whole Auction House in one query, once every 15 minutes. The button shows what it can do right now: the
     -- time left on the cooldown, the progress of a scan, or that the Auction House is closed. When a scan ends, the page is drawn again.
     local scan = M.Button(rail, L["Full Scan"], RAIL - 16, 22, true)
-    scan:SetPoint("BOTTOM", 0, 36)                               -- (Settings under it, at the foot of the rail)
+    scan:SetPoint("BOTTOM", 0, 8)                                -- (at the foot of the rail)
     scan.label:SetFont(M.FONT, 10, "")
     f.scan = scan
     local COOLDOWN = 15 * 60
@@ -326,8 +330,7 @@ function M.Show(key)
     end
     M.current = key
     if FG.db then FG.db.mpage = key end
-    if f.homeBtn then f.homeBtn:SetShown(key ~= "home"); f.logo:SetShown(key == "home" and not M.classic) end
-    if f.cog then f.cog.label:SetTextColor(M.RGB(key == "settings" and "gold" or "text")) end
+    if f.homeBtn then f.homeBtn:SetEnabled(key ~= "home") end      -- (on the dashboard itself: Home greyed out)
     if pg.obj and pg.obj.Refresh then
         local ok, err = pcall(pg.obj.Refresh, pg.obj)
         if not ok then geterrorhandler()(err) end
@@ -341,6 +344,7 @@ function M.Place()
     local p = FG.db.mpos
     if p then f:SetPoint(p[1], UIParent, p[2], p[3], p[4]) else f:SetPoint("CENTER", UIParent, "CENTER", 0, 20) end
     f:SetScale(FG.db.scale or 1)
+    M.Repixel()
 end
 
 function M.Toggle(anywhere)
@@ -404,7 +408,7 @@ end
 
 function FG:ApplySettings()
     local db = self.db
-    if M.frame then M.frame:SetScale(db.scale or 1) end
+    if M.frame then M.frame:SetScale(db.scale or 1); M.Repixel() end
     if self.ahButton then self.ahButton:SetShown(db.showButton ~= false) end
     if self.UpdateMinimapButton then self:UpdateMinimapButton() end
 end
@@ -570,7 +574,7 @@ M.AddPage("settings", L["Settings"], ICON.gear, function(p)
         end))
 
     -- the item tooltip: the price line, then every part below it, three to a row
-    local tip = Card(28, -388, COLW * 2 + GAP, 150, L["ITEM TOOLTIPS"])
+    local tip = Card(28, -388, COLW * 2 + GAP, 124, L["ITEM TOOLTIPS"])
     local parts = { { "tooltipPrice", L["Auction House price"], db = true } }
     for _, part in ipairs(FG.TIP_PARTS or {}) do parts[#parts + 1] = { part[1], part[2] } end
     parts[#parts + 1] = { "sellReminders", L["Selling reminders (chat)"], db = true, inverse = true }
@@ -604,7 +608,7 @@ M.AddPage("settings", L["Settings"], ICON.gear, function(p)
     end
 
     local reset = M.Button(p, L["Show the setup screen again"], 220, 28)
-    reset:SetPoint("TOPLEFT", 28, -514)
+    reset:SetPoint("TOPLEFT", 28, -524)
     reset:SetScript("OnClick", function() FG:ShowSetup() end)
     local errs = M.Button(p, L["Copy the error log"], 160, 28)
     errs:SetPoint("LEFT", reset, "RIGHT", 10, 0)

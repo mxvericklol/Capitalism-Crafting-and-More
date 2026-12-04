@@ -14,15 +14,17 @@ local current = { tasks = {}, rank = nil, route = nil, step = nil }
 
 local KIND_COLOR = {
     tool = { 0.35, 0.65, 1 }, learn = { 0.75, 0.45, 1 }, buy = { 1, 0.82, 0.25 }, craft = { 0.35, 0.9, 0.45 },
-    gather = { 0.95, 0.6, 0.25 },
+    gather = { 0.95, 0.6, 0.25 }, mail = { 0.55, 0.8, 1 },
 }
 local ICON = {
     tool = "Interface\\Icons\\INV_Hammer_20", learn = "Interface\\Icons\\INV_Misc_Book_09",
     buy = "Interface\\Icons\\INV_Misc_Coin_01", craft = "Interface\\Icons\\INV_Misc_Gear_01",
-    gather = "Interface\\Icons\\INV_Pick_02",
+    gather = "Interface\\Icons\\INV_Pick_02", mail = "Interface\\Icons\\INV_Letter_15",
 }
 
+-- bags and bank, plus what was bought at the Auction House and waits in the mailbox (Purchases.lua)
 local function ItemCount(id)
+    if FG.OwnedCount then return FG:OwnedCount(id) end
     if C_Item and C_Item.GetItemCount then
         local ok, n = pcall(C_Item.GetItemCount, id, true)
         if ok and n then return n end
@@ -390,23 +392,35 @@ function FG:RouteTasks()
         end
     end
     -- one task per material, so it is a plain list to work through: "Buy 196 Thick Leather", then "Buy 56 Silken Thread"
-    local short = {}
+    local short, inMail = {}, {}
     for _, m in ipairs(self:LevelMaterials(plan, step)) do
         local buy = math.max(m.qty - ItemCount(m.id), 0)
         if buy > 0 then
             local price = self:ReagentPrice(m.id)
             short[#short + 1] = { id = m.id, buy = buy, total = price and price * buy or 0, price = price }
         end
+        -- bought, but still in the mailbox while the bags hold too few to craft: collect it before crafting
+        local mail = self.OnWayCount and self:OnWayCount(m.id) or 0
+        if mail > 0 and ItemCount(m.id) - mail < m.qty then inMail[#inMail + 1] = { id = m.id, n = mail } end
     end
     table.sort(short, function(a, b) return a.total > b.total end)
     for i, m in ipairs(short) do
         local name = self:ItemName(m.id) or "?"
+        local mail = self.OnWayCount and self:OnWayCount(m.id) or 0
+        local detail = m.price and ("About " .. self.FormatMoney(m.total) .. "  (" .. self.FormatMoney(m.price) .. " each)") or "At the Auction House or a vendor"
+        if mail > 0 then detail = detail .. "  -  " .. (L["%d already bought (in the mailbox)"]):format(mail) end
         Add({ key = "buy:" .. m.id, kind = "buy", title = (L["Buy materials  %d of %d"]):format(i, #short),
             text = (L["Buy %d %s"]):format(m.buy, name), icon = self:ItemIcon(m.id),
-            detail = m.price and ("About " .. self.FormatMoney(m.total) .. "  (" .. self.FormatMoney(m.price) .. " each)") or "At the Auction House or a vendor",
+            detail = detail,
             go = function()
                 if FG.ahOpen then FG:PurchaseItem(m.id, m.buy) else FG:Print(L["Open the Auction House to buy "] .. name .. ".") end
             end, goLabel = "Buy" })
+    end
+    if #inMail > 0 then
+        local parts = {}
+        for _, m in ipairs(inMail) do parts[#parts + 1] = m.n .. " " .. (self:ItemName(m.id) or "?") end
+        Add({ key = "mail", kind = "mail", title = L["Collect your purchases"], text = L["Take them from a mailbox"],
+            icon = ICON.mail, detail = table.concat(parts, ", ") })
     end
     Add({ key = "craft", kind = "craft", title = L["Craft"],
         text = (L["Craft %d %s"]):format(step.crafts, rec.name), icon = (rec.product and rec.product > 0) and self:ItemIcon(rec.product) or nil,

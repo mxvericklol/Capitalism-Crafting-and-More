@@ -192,6 +192,6 @@ Copyright (c) 2026 mxvericklol. **All rights reserved.** You may download Capita
 pull requests are welcome. Redistribution, modification, or reuse of its code or data requires written permission. See
 [LICENSE](LICENSE).
 
-Some data was compiled from Wowhead and QuestieDB and remains under their owners' terms; see
+Some data was compiled from Wowhead and remains under its owner's terms; see
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). World of Warcraft is a trademark of Blizzard Entertainment, Inc. This
 addon is not made or endorsed by Blizzard.

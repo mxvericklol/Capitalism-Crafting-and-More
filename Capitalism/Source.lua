@@ -1,4 +1,4 @@
--- Capitalism!: "Show Recipe Location" dialog
+-- Capitalism!: "Show Recipe Location" dialog (drawn with the theme's widgets: Modern or Classic, Modern/Theme.lua)
 -- D.recipeSrc[recipeId] = { recipeItemId (0 = none), "Pattern: Name", { source, ... } }
 -- source = { kind, id, name, minLevel, maxLevel, {zoneIds}, classification, value, boss [, headline] }
 --   kind: "d" dropped by (value = drop chance 0-1)      "v" sold by (value = copper cost)
@@ -10,7 +10,7 @@ local ADDON, FG = ...
 local L = FG.L
 local D = FG.Data
 
-local W, H = 470, 432
+local W, H = 470, 466
 local MAX_ROWS = 4
 local PAD = 24
 
@@ -156,6 +156,14 @@ local function Describe(s)
         return "Open " .. who .. " to find it inside."
     elseif k == "w" then
         return "It can drop from enemies" .. (zone and (" around " .. zone) or "") .. "; there is no single place to farm it."
+    elseif k == "g" then
+        -- (the heading already names it: a sentence of advice, not the same words again)
+        if (s[10] or ""):find("no source on Forever", 1, true) then
+            return GRAY .. "Look for it on the Auction House, or ask in Trade chat.|r"
+        elseif (s[3] or ""):find("probably known", 1, true) then
+            return GRAY .. "There is no pattern for it: a trainer usually teaches it, or every character starts with it.|r"
+        end
+        return ""
     end
     return GRAY .. (s[3] or "") .. "|r"
 end
@@ -166,17 +174,24 @@ end
 local dlg
 local MASK = "Interface\\CharacterFrame\\TempPortraitAlphaMask"
 
+local FONTS = {
+    GameFontNormalLarge = { 16, "gold" }, GameFontNormal = { 12, "gold" }, GameFontNormalSmall = { 11, "gold" },
+    GameFontHighlight = { 12, "text" }, GameFontHighlightSmall = { 11, "text" },
+}
 local function MakeText(parent, font, w, justify)
-    local fs = parent:CreateFontString(nil, "OVERLAY", font or "GameFontHighlight")
-    fs:SetJustifyH(justify or "LEFT")
+    local spec = FONTS[font or "GameFontHighlight"] or FONTS.GameFontHighlight
+    local fs = FG.M.Text(parent, spec[1], spec[2], justify or "LEFT")
+    fs:SetWordWrap(true)
     if w then fs:SetWidth(w) end
     return fs
 end
 
 local function Divider(parent, y)
+    local M = FG.M
     local t = parent:CreateTexture(nil, "ARTWORK")
-    t:SetColorTexture(1, 0.82, 0, 0.45)
-    t:SetSize(W - PAD * 2 - 6, 1)
+    local r, g, b = M.RGB(M.classic and "gold" or "border")
+    t:SetColorTexture(r, g, b, M.classic and 0.45 or 1)
+    t:SetSize(W - PAD * 2 - 6, M.ScreenPixel and M.ScreenPixel(parent) or 1)
     t:SetPoint("TOPLEFT", parent, "TOPLEFT", PAD + 3, y)
     return t
 end
@@ -264,10 +279,15 @@ local function BuildPortrait(f)
     return p
 end
 
+local function HasSpot(s)
+    return (s and s[2] and s[2] > 0 and FG.NPCSpots and #FG:NPCSpots(s[2]) > 0) and true or false
+end
+
 local function Build()
     if dlg then return dlg end
-    local template = BackdropTemplateMixin and "BackdropTemplate" or nil
-    local f = CreateFrame("Frame", "CapitalismSourceFrame", UIParent, template)
+    local M = FG.M
+    local f = M.Panel(UIParent, "bg", "frame")                 -- Modern: flat with a gold edge; Classic: the dialog border
+    _G["CapitalismSourceFrame"] = f
     dlg = f
     f:SetSize(W, H)
     f:SetFrameStrata("DIALOG")
@@ -279,18 +299,19 @@ local function Build()
     f:RegisterForDrag("LeftButton")
     f:SetScript("OnDragStart", function(s) s:StartMoving() end)
     f:SetScript("OnDragStop", function(s) s:StopMovingOrSizing() end)
-    f:SetBackdrop({
-        bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
-        edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border",
-        tile = true, tileSize = 32, edgeSize = 32,
-        insets = { left = 11, right = 12, top = 12, bottom = 11 },
-    })
     f:SetPoint("CENTER", UIParent, "CENTER", 0, 40)
     f:Hide()
     if UISpecialFrames then table.insert(UISpecialFrames, "CapitalismSourceFrame") end
 
-    local close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
-    close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -4, -4)
+    local close
+    if M.classic then
+        close = CreateFrame("Button", nil, f, "UIPanelCloseButton")
+        close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -4, -4)
+    else
+        close = M.Button(f, "x", 24, 24)
+        close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -8, -8)
+        close:SetScript("OnClick", function() f:Hide() end)
+    end
 
     -- title, to the right of the portrait
     f.title = MakeText(f, "GameFontNormalLarge", W - 150)
@@ -298,17 +319,10 @@ local function Build()
     f.title:SetWordWrap(false)
 
     -- solid, bordered content panel (same look as the main window)
-    local panel = CreateFrame("Frame", nil, f, template)
+    local panel = M.Panel(f, "panel", "border")
     panel:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -46)
     panel:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -14, 14)
-    panel:SetBackdrop({
-        bgFile = "Interface\\Buttons\\WHITE8X8",
-        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-        tile = false, edgeSize = 14,
-        insets = { left = 3, right = 3, top = 3, bottom = 3 },
-    })
-    panel:SetBackdropColor(0.04, 0.07, 0.12, 0.96)
-    panel:SetBackdropBorderColor(1, 0.82, 0, 0.9)
+    close:SetFrameLevel(panel:GetFrameLevel() + 10)
     f.panel = panel
 
     BuildPortrait(f)
@@ -325,8 +339,10 @@ local function Build()
     f.subtitle:SetWordWrap(false)
 
     -- headline: "Dropped by" + name
+    f.known = MakeText(content, "GameFontHighlight", cw)
+    f.known:SetPoint("TOPLEFT", f.subtitle, "BOTTOMLEFT", 0, -8)
     f.headKind = MakeText(content, "GameFontNormal", cw)
-    f.headKind:SetPoint("TOPLEFT", f.subtitle, "BOTTOMLEFT", 0, -10)
+    f.headKind:SetPoint("TOPLEFT", f.known, "BOTTOMLEFT", 0, -10)
     f.headName = MakeText(content, "GameFontNormalLarge", cw)
     f.headName:SetPoint("TOPLEFT", f.headKind, "BOTTOMLEFT", 0, -2)
     f.headName:SetWordWrap(false)
@@ -353,7 +369,7 @@ local function Build()
     f.desc:SetSpacing(2)
 
     -- other sources
-    local y0 = -246
+    local y0 = -280
     f.div1 = Divider(content, y0 + 8)
     f.othersTitle = MakeText(content, "GameFontNormalSmall", cw)
     f.othersTitle:SetPoint("TOPLEFT", f, "TOPLEFT", PAD + 3, y0 - 2)
@@ -386,41 +402,34 @@ local function Build()
     f.ahLine = MakeText(content, "GameFontHighlight", cw - 230)
     f.ahLine:SetPoint("LEFT", f.ahLabel, "RIGHT", 4, 0)
     f.ahLine:SetWordWrap(false)
-    f.ahBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-    f.ahBtn:SetSize(104, 22)
+    f.ahBtn = M.Button(f, L["Check AH"], 104, 22)
     f.ahBtn:SetPoint("TOPRIGHT", f, "TOPRIGHT", -PAD - 4, ayDiv - 6)
-    f.ahBtn:SetText(L["Check AH"])
+    f.ahBtn:SetFrameLevel(panel:GetFrameLevel() + 5)
     f.ahBtn:SetScript("OnClick", function() f:CheckAH() end)
-    f.ahBtn:SetScript("OnEnter", function(s)
+    f.ahBtn:HookScript("OnEnter", function(s)
         GameTooltip:SetOwner(s, "ANCHOR_TOP")
         GameTooltip:AddLine(L["Check the Auction House"], 1, 0.82, 0)
         GameTooltip:AddLine(L["Searches the Auction House for this recipe and updates the price. Needs the Auction House to be open."], 1, 1, 1, true)
         GameTooltip:Show()
     end)
-    f.ahBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
 
     -- bottom buttons (above the panel)
-    f.locBtn = CreateFrame("Button", "CapitalismShowLocation", f, "UIPanelButtonTemplate")
-    f.locBtn:SetSize(170, 28)
+    f.locBtn = M.Button(f, L["Navigate"], 170, 28, true)
     f.locBtn:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", PAD + 3, 24)
-    f.locBtn:SetText(L["Show Location"])
     f.locBtn:SetFrameLevel(panel:GetFrameLevel() + 5)
-    f.locBtn:SetScript("OnClick", function() f:ShowLocation() end)
-    f.locBtn:SetScript("OnEnter", function(s)
+    f.locBtn:SetScript("OnClick", function() f:Navigate() end)
+    f.locBtn:HookScript("OnEnter", function(s)
         GameTooltip:SetOwner(s, "ANCHOR_TOP")
-        GameTooltip:AddLine(L["Show Location"], 1, 0.82, 0)
+        GameTooltip:AddLine(L["Navigate"], 1, 0.82, 0)
         if s:IsEnabled() then
-            GameTooltip:AddLine(L["Opens the world map at this location."], 1, 1, 1, true)
+            GameTooltip:AddLine(L["Sets a waypoint and the arrow to the nearest spot of this source. With no known spot, shows its zone on the map."], 1, 1, 1, true)
         else
             GameTooltip:AddLine(L["No location is recorded for this source."], 0.8, 0.8, 0.8, true)
         end
         GameTooltip:Show()
     end)
-    f.locBtn:SetScript("OnLeave", function() GameTooltip:Hide() end)
-    f.closeBtn = CreateFrame("Button", nil, f, "UIPanelButtonTemplate")
-    f.closeBtn:SetSize(110, 28)
+    f.closeBtn = M.Button(f, L["Close"], 110, 28)
     f.closeBtn:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -PAD - 4, 24)
-    f.closeBtn:SetText(L["Close"])
     f.closeBtn:SetFrameLevel(panel:GetFrameLevel() + 5)
     f.closeBtn:SetScript("OnClick", function() f:Hide() end)
 
@@ -479,7 +488,7 @@ local function Build()
             self.headKind:SetText(GRAY .. L["Source unknown|r"])
             self.headName:SetText("")
             self.desc:SetText("")
-            self.locBtn:Disable()
+            self.locBtn:SetEnabled(false)
             return
         end
         local k = KIND[s[1]] or KIND.g
@@ -498,7 +507,16 @@ local function Build()
             local ch = (s[1] ~= "v" and s[1] ~= "q" and s[1] ~= "t") and ChanceInfo(s[8]) or nil
             if ch then facts[#facts + 1] = { "Drop chance", ch } end
             if s[1] == "v" then
-                facts[#facts + 1] = { "Price", (s[8] and s[8] > 0) and FG.FormatMoney(s[8]) or (GRAY .. "see the vendor|r") }
+                local price
+                if s[14] and s[15] then
+                    -- a price in a currency (Merchant's Favor) rather than gold
+                    local ok, info = pcall(function() return C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo(s[14]) end)
+                    local cname = ok and type(info) == "table" and info.name or (s[14] == 3402 and "Merchant's Favor" or "currency")
+                    price = WHITE .. s[15] .. "|r " .. cname
+                elseif s[8] and s[8] > 0 then
+                    price = FG.FormatMoney(s[8])
+                end
+                facts[#facts + 1] = { "Price", price or (GRAY .. "see the vendor|r") }
             end
             if s[1] == "t" then
                 local pr = self.recipe and FG.PROF[self.recipe[2]]
@@ -519,15 +537,48 @@ local function Build()
             text = text .. "\n|cff9a9a9aOnly for the " .. (fac == 1 and "Alliance" or "Horde") .. ".|r"
         end
         self.desc:SetText(text)
-        if s[6] and #s[6] > 0 then self.locBtn:Enable() else self.locBtn:Disable() end
+        self.locBtn:SetEnabled(HasSpot(s) or (s[6] and #s[6] > 0) or false)
     end
 
-    function f:ShowLocation()
+    -- Navigate: an NPC with known spots gets a waypoint and the arrow to the nearest one (Directory.lua, the Trainers & Vendors page);
+    -- a source without one shows its zone on the map
+    function f:Navigate()
         local s = self.srcs and self.srcs[self.index or 1]
         if not s then return end
-        -- an NPC we have coordinates for gets a real map waypoint; otherwise the zone is shown
-        if s[2] and FG.ShowNPC and FG:ShowNPC(s[2], s[3]) then return end
-        FG:ShowZonesOnMap(s[6], s[3])
+        if HasSpot(s) and FG.Dir and FG.Dir.NavigateTo then
+            FG.Dir.NavigateTo({ id = s[2], name = s[3] or "NPC" })
+            return
+        end
+        if s[6] and #s[6] > 0 then FG:ShowZonesOnMap(s[6], s[3]) end
+    end
+
+    -- "You already know this recipe", and the alts that know it (each character's recipes are saved when its profession window
+    -- opens: BestCrafts.lua, db.knownRecipes by character)
+    function f:UpdateKnown(r)
+        local lines = {}
+        if r and FG.IsCraftKnown and FG:IsCraftKnown(r) then lines[1] = GREEN .. L["You already know this recipe."] .. "|r" end
+        local kr = FG.db and FG.db.knownRecipes
+        local spells = r and FG.RecipeSpells and FG.RecipeSpells(r) or {}
+        local alts = {}
+        if kr and FG.Alts and FG.Alts.List then
+            for _, e in ipairs(FG.Alts.List()) do
+                local k = (not e.mine) and e.guid and kr[e.guid]
+                if type(k) == "table" then
+                    for _, sid in ipairs(spells) do
+                        if k[sid] then alts[#alts + 1] = e.name; break end
+                    end
+                end
+            end
+        end
+        table.sort(alts)
+        for i, name in ipairs(alts) do
+            if i > 2 then
+                lines[#lines + 1] = CYAN .. (L["... and %d more of your characters."]):format(#alts - 2) .. "|r"
+                break
+            end
+            lines[#lines + 1] = CYAN .. (L["%s already knows this recipe."]):format(name) .. "|r"
+        end
+        self.known:SetText(table.concat(lines, "\n"))
     end
 
     function f:UpdateAH()
@@ -540,7 +591,7 @@ local function Build()
         else
             self.ahLine:SetText(GRAY .. L["not in your last scan|r"])
         end
-        if FG.ahOpen and not FG.scan then self.ahBtn:Enable() else self.ahBtn:Disable() end
+        self.ahBtn:SetEnabled(FG.ahOpen and not FG.scan and true or false)
     end
 
     function f:CheckAH()
@@ -567,6 +618,7 @@ function FG:ShowRecipeLocation(r)
     f.data = data
     f.srcs, f.srcFac = {}, {}
     f.index = nil
+    f:UpdateKnown(r)
     f.subtitle:SetText(GRAY .. (prof and prof.name or "") .. L[" - skill "] .. r[3] .. "|r")
 
     if not data then
@@ -581,7 +633,8 @@ function FG:ShowRecipeLocation(r)
         f.div1:Hide()
         f.div2:Hide()
         f.ahLabel:Hide(); f.ahLine:Hide(); f.ahBtn:Hide()
-        f.locBtn:Disable()
+        f.locBtn:SetEnabled(false)
+        f:UpdateKnown(r)
         f:Show()
         return
     end

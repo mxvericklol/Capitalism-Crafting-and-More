@@ -397,19 +397,6 @@ function Dir.TrainerKey(e)
     return hi * 1000 + lo / 1000
 end
 
--- the auctioneers as the game's databases give them: written to the saved variables as lines (a tool: /cap dir export); tools/build_auctioneers.py makes Data_Auctioneers.lua of them
-function Dir.ExportAuctioneers()
-    local out = {}
-    for _, e in ipairs(Dir.auctioneers) do
-        local spots = FG.QuestieSpots and FG:QuestieSpots(e.id) or (D.npcSpots and D.npcSpots[e.id]) or {}
-        local parts = {}
-        for _, sp in ipairs(spots) do parts[#parts + 1] = ("%d,%.1f,%.1f"):format(sp[1], sp[3], sp[4]) end
-        if #parts > 0 then out[#out + 1] = ("%d|%s|%s|%s"):format(e.id, e.name, e.fac or "", table.concat(parts, ";")) end
-    end
-    FG.db.dirExport = table.concat(out, "#")
-    return #out
-end
-
 -- a few numbers about what was read (for /cap dir)
 function Dir.Stats()
     local nT, nV, nCat = 0, 0, #Dir.cats

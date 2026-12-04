@@ -243,6 +243,7 @@ end
 -- arrow (the next spot once you are there), and "reach level N" when the skill is at the cap of your level
 ---------------------------------------------------------------------------
 local function ItemCount(id)
+    if FG.OwnedCount then return FG:OwnedCount(id) end          -- (bags, bank and Auction House purchases still in the mailbox)
     if C_Item and C_Item.GetItemCount then
         local ok, n = pcall(C_Item.GetItemCount, id, true)
         if ok and n then return n end

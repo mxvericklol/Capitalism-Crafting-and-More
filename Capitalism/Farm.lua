@@ -219,7 +219,7 @@ local function GeoStamp()
 end
 local function Stamp()
     local db = FG.db
-    return tostring(db.scanTime or 0) .. "|" .. tostring(db.source or "") .. "|" .. GeoStamp()
+    return tostring(db.scanTime or 0) .. "|" .. tostring(db.source or "") .. (db.ahActive or "") .. "|" .. GeoStamp()
 end
 
 -- copper one item is worth: the Auction House (after the cut), or the vendor when it is not sold there (gray items)
@@ -1844,10 +1844,98 @@ end
 -- least 12 minutes of the hour. A beast you cannot skin yet is still in the way: its fight counts, its skin does not. The route is
 -- the dungeon's entrance: inside, you clear it.
 ---------------------------------------------------------------------------
-local function DungeonRoute(kind, inst, beasts, opts, mount, level)
+-- Where a dungeon's door is. The addon ships only which zone it is in (Data_Elites.lua, from Wowhead's dungeon pages); the spot in that
+-- zone comes from the game itself: the dungeon entrance pins of the world map when the client has them, else the spot you last stood on
+-- outside before you went in (learned the first time, kept in db.dungeonDoors). Returns name, zone, x, y (0-100), or nil when not known.
+local doorPins = {}                -- instance -> { x, y } from the map pins, or false (asked once a session)
+local function DoorName(s)
+    s = FG.Plain(s)
+    if type(s) ~= "string" or s == "" then return nil end
+    return (s:lower():gsub("^the ", ""))
+end
+
+local function DoorPin(inst, name, zone)
+    local get = C_EncounterJournal and C_EncounterJournal.GetDungeonEntrancesForMap
+    local mapID = get and FG:MapIDForZone(zone)
+    if not mapID then return false end
+    local ok, list = pcall(get, mapID)
+    if not ok or type(list) ~= "table" or #list == 0 then return false end
+    local want = { DoorName(name) }
+    if C_Map and C_Map.GetAreaInfo then                                  -- the dungeon's name in the game's language
+        local okA, area = pcall(C_Map.GetAreaInfo, inst)
+        if okA then want[#want + 1] = DoorName(area) end
+    end
+    local pick
+    for pass = 1, 2 do                                                    -- the same name first, then one that holds the other
+        for _, e in ipairs(list) do
+            local n = type(e) == "table" and DoorName(e.name)
+            if n then
+                for _, w in ipairs(want) do
+                    if n == w or (pass == 2 and (n:find(w, 1, true) or w:find(n, 1, true))) then pick = e break end
+                end
+            end
+            if pick then break end
+        end
+        if pick then break end
+    end
+    if not pick and #list == 1 then pick = list[1] end
+    local pos = pick and pick.position
+    if not (pos and pos.GetXY) then return false end
+    local x, y = FG.Plain(pos:GetXY())
+    if type(x) ~= "number" or type(y) ~= "number" or (x == 0 and y == 0) then return false end
+    return { math.floor(x * 1000 + 0.5) / 10, math.floor(y * 1000 + 0.5) / 10 }
+end
+
+function Farm.DungeonEntrance(inst)
     local ent = D.dungeonEntrances and D.dungeonEntrances[inst]
     if not ent then return nil end
-    local zy = ZoneYards(ent[2])
+    local name, zone = ent[1], ent[2]
+    local learned = FG.db and FG.db.dungeonDoors and FG.db.dungeonDoors[inst]
+    if learned then return name, zone, learned[1], learned[2] end
+    if doorPins[inst] == nil then
+        local ok, spot = pcall(DoorPin, inst, name, zone)
+        doorPins[inst] = ok and spot or false
+    end
+    local spot = doorPins[inst]
+    if spot then return name, zone, spot[1], spot[2] end
+    return nil
+end
+
+-- on going into a dungeon: the last spot outside (the terrain recorder's, on the map of the dungeon's own zone) is its door
+function Farm.LearnDoor()
+    if not (FG.db and IsInInstance and GetInstanceInfo) then return end
+    local inside, kind = IsInInstance()
+    if not FG.Plain(inside) or FG.Plain(kind) ~= "party" then return end
+    local spot = FG.Terrain and FG.Terrain.lastSpot
+    if not spot or not GetTime or GetTime() - spot.t > 300 then return end
+    local here = DoorName(GetInstanceInfo())
+    if not here then return end
+    for inst, ent in pairs(D.dungeonEntrances or {}) do
+        local area
+        if C_Map and C_Map.GetAreaInfo then
+            local ok, a = pcall(C_Map.GetAreaInfo, inst)
+            area = ok and DoorName(a) or nil
+        end
+        if here == DoorName(ent[1]) or here == area then
+            if FG:MapIDForZone(ent[2]) == spot.map then
+                FG.db.dungeonDoors = FG.db.dungeonDoors or {}
+                FG.db.dungeonDoors[inst] = { math.floor(spot.x * 1000 + 0.5) / 10, math.floor(spot.y * 1000 + 0.5) / 10 }
+            end
+            return
+        end
+    end
+end
+
+do
+    local ev = CreateFrame("Frame")
+    ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+    ev:SetScript("OnEvent", function() pcall(Farm.LearnDoor) end)
+end
+
+local function DungeonRoute(kind, inst, beasts, opts, mount, level)
+    local ename, ezone, ex, ey = Farm.DungeonEntrance(inst)
+    if not ex then return nil end
+    local zy = ZoneYards(ezone)
     if not zy then return nil end
     local cat = Farm.DungeonTargets(kind)
     local value, work, kills, perRun, top = 0, 0, 0, 0, 0
@@ -1885,9 +1973,9 @@ local function DungeonRoute(kind, inst, beasts, opts, mount, level)
     stopKey = stopKey + 1
     local tc = {}
     for _, ty in ipairs(types) do tc[ty.name] = ty.count end
-    local stop = { x = ent[3] / 100 * zy.w, y = ent[4] / 100 * zy.h, px = ent[3], py = ent[4], n = kills, value = value, work = work, types = tc,
-                   k = stopKey, pk = 0, label = ent[1] .. L[" entrance"] }
-    return { kind = kind, zone = ent[2], dungeon = inst, dungeonName = ent[1], loop = true, lap = lap, run = run, travel = 0, work = work,
+    local stop = { x = ex / 100 * zy.w, y = ey / 100 * zy.h, px = ex, py = ey, n = kills, value = value, work = work, types = tc,
+                   k = stopKey, pk = 0, label = ename .. L[" entrance"] }
+    return { kind = kind, zone = ezone, dungeon = inst, dungeonName = ename, loop = true, lap = lap, run = run, travel = 0, work = work,
              yards = 0, value = value, fullValue = value, eff = 1, gph = value * 3600 / lap, order = { stop }, stops = 1, nodes = kills,
              covered = 0, types = types, mount = mount, respawn = lap, deaths = perRun * 3600 / lap, topLevel = top, names = names }
 end
@@ -2191,6 +2279,19 @@ end
 
 -- the routes as they are saved between sessions, with their stops (and the nodes each stop covers): making them again takes a search of the
 -- whole zone, and a route that is shown or started must be the one that was worked out. Only what a route needs is kept, not the ground.
+local function SlimTypes(types)
+    local out = {}
+    for i, t in ipairs(types or {}) do
+        local tc = {}
+        for k2, v in pairs(t) do if k2 ~= "parts" then tc[k2] = v end end
+        tc.parts = {}
+        for _, p in ipairs(t.parts or {}) do
+            if #tc.parts < 3 then tc.parts[#tc.parts + 1] = { id = p.id, rate = p.rate, unit = p.unit } end
+        end
+        out[i] = tc
+    end
+    return out
+end
 local function Slim(routes)
     local out = {}
     for _, r in ipairs(routes) do
@@ -2222,16 +2323,7 @@ local function Slim(routes)
                                members = members, hot = s2.hot and { radius = s2.hot.radius, count = s2.hot.count } or nil }
             end
         end
-        c.types = {}
-        for i, t in ipairs(r.types) do
-            local tc = {}
-            for k2, v in pairs(t) do if k2 ~= "parts" then tc[k2] = v end end
-            tc.parts = {}
-            for _, p in ipairs(t.parts or {}) do
-                if #tc.parts < 3 then tc.parts[#tc.parts + 1] = { id = p.id, rate = p.rate, unit = p.unit } end
-            end
-            c.types[i] = tc
-        end
+        c.types = SlimTypes(r.types)
         out[#out + 1] = c
     end
     return out
@@ -2353,10 +2445,12 @@ local function UnpackOrder(packed, names, zone)
     for i, p in ipairs(packed) do order[i] = UnpackStop(p, names or {}, zy) end
     return order
 end
+local origin = setmetatable({}, { __mode = "k" })      -- an unpacked route -> the saved route it came from (Repack)
 local function Unpack(saved)
     local out = {}
     for _, r in ipairs(saved) do
         local c = {}
+        origin[c] = r
         for k2, v in pairs(r) do if k2 ~= "packed" and k2 ~= "names" then c[k2] = v end end
         if r.packed then
             local packed, names = r.packed, r.names
@@ -2373,7 +2467,26 @@ local function Unpack(saved)
     end
     return out
 end
-Farm.PackRoutes, Farm.UnpackRoutes = Pack, Unpack           -- (for tests)
+-- Routes priced again (Rescore) are saved again: their stops did not change, so the packed stops of the saved route they came from are
+-- kept as they are. Packing them again meant unpacking every stop of every route first: 70-80 ms and 16-22 MB of garbage for one
+-- profession, in one frame, the first time Today's Planner or the Gather page read the routes after a scan.
+local function Repack(routes)
+    local out = {}
+    for _, r in ipairs(routes) do
+        local src = origin[r]
+        if src and src.packed then
+            local c = {}
+            for k2, v in pairs(r) do if k2 ~= "order" then c[k2] = v end end
+            c.types = SlimTypes(r.types)
+            c.packed, c.names = src.packed, src.names
+            out[#out + 1] = c
+        else
+            out[#out + 1] = Pack({ r })[1]
+        end
+    end
+    return out
+end
+Farm.PackRoutes, Farm.UnpackRoutes, Farm.RepackRoutes = Pack, Unpack, Repack       -- (for tests)
 
 -- Saved slots: a slot made by an older model, or one with other prices that cannot be priced again (saved before slots kept their
 -- geometry key), goes. Of the rest the MAX_SLOTS used last are kept (each is one profession with one set of settings).
@@ -2382,7 +2495,7 @@ local function PruneStale()
     local fc = FG.db and FG.db.farmCache
     if not fc then return end
     local db = FG.db
-    local want = "|" .. tostring(db.scanTime or 0) .. "|" .. tostring(db.source or "") .. "|"
+    local want = "|" .. tostring(db.scanTime or 0) .. "|" .. tostring(db.source or "") .. (db.ahActive or "") .. "|"
     local model = "|" .. Farm.MODEL .. "|"
     local live = {}
     for k2, v in pairs(fc) do
@@ -2473,7 +2586,7 @@ local function Saved(slot, key, kind, geo)
     Farm.Calibrate(kind, priced)
     for _, r in ipairs(priced) do r.zoneName = r.dungeonName or FG:ZoneName(r.zone) end
     saved.key, saved.used = key, time()
-    local ok3, packed = pcall(Pack, priced)
+    local ok3, packed = pcall(Repack, priced)
     if ok3 then saved.routes = packed end
     return priced
 end

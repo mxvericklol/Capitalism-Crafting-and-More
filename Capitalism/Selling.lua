@@ -35,8 +35,10 @@ function FG.Undercut()
     if not (FG.Ledger and FG.db and FG.db.prices) then return out end
     local led = FG:Ledger()
     local scanT = FG.db.scanTime or 0
+    local neutral = (FG.db.ahActive == "neutral")
     for _, a in ipairs(led.auctions or {}) do
-        if a.state == "active" and a.unit and a.t and a.t < scanT then
+        -- (only auctions of the kind of Auction House whose prices are in use: faction or neutral)
+        if a.state == "active" and a.unit and a.t and a.t < scanT and (a.ah == "n") == neutral then
             local e = FG.db.prices[a.id]
             local cheapest = e and (e.m or e.p)
             if cheapest and cheapest < a.unit - 0.5 then out[#out + 1] = { a = a, cheapest = cheapest } end

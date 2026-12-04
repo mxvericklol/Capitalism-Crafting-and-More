@@ -201,7 +201,8 @@ local function RecordListing(id, qty, unit, hours)
     local L = FG:Ledger()
     local taken, basis, picks = TakeFrom(L, id, "unsold", "listed", qty)
     local a = { id = id, name = ItemName(id), qty = qty, unit = unit, t = time(), expires = time() + (hours or 48) * 3600,
-                state = "active", basis = basis, picks = picks, crafted = taken }
+                state = "active", basis = basis, picks = picks, crafted = taken,
+                ah = (FG.ahKind == "neutral") and "n" or nil }          -- (posted at a neutral Auction House)
     L.auctions[#L.auctions + 1] = a
     while #L.auctions > 400 do table.remove(L.auctions, 1) end
     if FG.LedgerChanged then FG:LedgerChanged() end

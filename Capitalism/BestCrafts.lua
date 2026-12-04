@@ -173,7 +173,7 @@ local function Evaluate(self, r, rank)
     -- how many crafts the materials in the bags already cover
     local covered
     for _, l in ipairs(e.lines) do
-        local have = (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(l.id, true)) or 0
+        local have = FG.OwnedCount and FG:OwnedCount(l.id) or (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(l.id, true)) or 0
         local n = math.floor(have / l.qty)
         covered = covered and math.min(covered, n) or n
     end
@@ -204,10 +204,12 @@ function FG:BestCrafts()
         local rank = prof and self:SkillRank(prof.line)
         if rank and r[3] <= rank + LEARN_SOON then
             local known, sid = self:IsCraftKnown(r)
-            if known and r[3] <= rank then
+            -- (a recipe made at a camping station you cannot set up yet, such as the Sewing Machine below Leatherworking 300, is left out)
+            if self.StationAllows and not self:StationAllows(sid or r[1]) then
+            elseif known and r[3] <= rank then
                 local e = Evaluate(self, r, rank)
                 if e then e.known = true; c.craft[#c.craft + 1] = e end
-            elseif not known then
+            elseif not known and (not self.SpecAllows or self:SpecAllows(sid or r[1])) then   -- (not a recipe of a spec you lack)
                 local e = Evaluate(self, r, rank)
                 if e then
                     e.known = false

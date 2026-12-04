@@ -70,8 +70,8 @@ FG.Data.recipeSrc = {
 [1970]={2409,"Pattern: Dark Leather Tunic",{
 {"w",0,"?",0,0,{},0,0,0}
 },{0}},
-[2432]={0,"Dawn Armor",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[2432]={252892,"Pattern: Dawn Armor",{
+{"d",11443,"Gordok Ogre-Mage",52,53,{357},1,0.0161,0}
 },{0}},
 [1951]={0,"Cured Medium Hide",{
 {"t",3967,"Aayndia Floralwind",0,0,{331},0,0,0},
@@ -125,9 +125,8 @@ FG.Data.recipeSrc = {
 },{0,0,0}},
 [2293]={15758,"Pattern: Devilsaur Gauntlets",{
 {"d",6498,"Devilsaur",54,55,{490},1,0.0118,0},
-{"v",12959,"Nergal",0,0,{490},0,0,0},
-{"d",12959,"Nergal",0,0,{490},0,0,0}
-},{0,0,0}},
+{"v",12959,"Nergal",0,0,{490},0,0,0}
+},{0,0}},
 [2176]={0,"Feathered Breastplate",{
 {"t",7870,"Caryssia Moonhunter",0,0,{357},0,0,0},
 {"t",7871,"Se'Jib",0,0,{33},0,0,0}
@@ -146,9 +145,8 @@ FG.Data.recipeSrc = {
 },{0}},
 [2021]={7361,"Pattern: Herbalist's Gloves",{
 {"d",3783,"Shadethicket Raincaller",22,23,{331},0,0.0103,0},
-{"v",6731,"Harlown Darkweave",0,0,{331},0,0,0},
-{"d",6731,"Harlown Darkweave",0,0,{331},0,0,0}
-},{0,1,0}},
+{"v",6731,"Harlown Darkweave",0,0,{331},0,0,0}
+},{0,1}},
 [1922]={276945,"Pattern: Cloudy Windraveled Footwraps",{
 {"v",254151,"Vayn Moongaze",0,0,{16593},0,0,0}
 },{0}},
@@ -168,9 +166,8 @@ FG.Data.recipeSrc = {
 },{0}},
 [2091]={18239,"Pattern: Shadowskin Gloves",{
 {"d",2318,"Argus Shadow Mage",35,36,{36},0,0.009,0},
-{"v",2699,"Rikqiz",0,0,{33},0,0,0},
-{"d",2699,"Rikqiz",0,0,{33},0,0,0}
-},{0,0,0}},
+{"v",2699,"Rikqiz",0,0,{33},0,0,0}
+},{0,0}},
 [1962]={252783,"Pattern: Mystic Medium Armor Kit",{
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
 },{0}},
@@ -198,8 +195,10 @@ FG.Data.recipeSrc = {
 {"w",0,"?",0,0,{},0,0,0}
 },{0}},
 [2041]={7613,"Pattern: Green Leather Armor",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",12245,"Vendor-Tron 1000",0,0,{405},0,1900,0},
+{"v",2679,"Wenna Silkbeard",0,0,{11},0,2000,0},
+{"v",2698,"George Candarte",0,0,{267},0,2000,0}
+},{0,1,2}},
 [1931]={276940,"Pattern: Cloudy Windraveled Jerkin",{
 {"v",254151,"Vayn Moongaze",0,0,{16593},0,0,0}
 },{0}},
@@ -233,9 +232,8 @@ FG.Data.recipeSrc = {
 },{0}},
 [1997]={7290,"Pattern: Red Whelp Gloves",{
 {"d",2103,"Dragonmaw Scout",19,20,{11},0,0.0088,0},
-{"v",2679,"Wenna Silkbeard",0,0,{11},0,0,0},
-{"d",2679,"Wenna Silkbeard",0,0,{11},0,0,0}
-},{0,1,0}},
+{"v",2679,"Wenna Silkbeard",0,0,{11},0,0,0}
+},{0,1}},
 [1905]={276961,"Pattern: Azure Gustwoven Belt",{
 {"v",254151,"Vayn Moongaze",0,0,{16593},0,0,0}
 },{0}},
@@ -348,9 +346,8 @@ FG.Data.recipeSrc = {
 },{0}},
 [2060]={13287,"Pattern: Raptor Hide Harness",{
 {"d",1036,"Dragonmaw Centurion",28,29,{11},0,0.0144,0},
-{"v",2819,"Tunkk",0,0,{45},0,0,0},
-{"d",2819,"Tunkk",0,0,{45},0,0,0}
-},{0,2,0}},
+{"v",2819,"Tunkk",0,0,{45},0,0,0}
+},{0,2}},
 [2022]={252804,"Pattern: Hillman's Leather Boots",{
 {"d",3817,"Shadowhorn Stag",22,23,{331},0,0.0183,0}
 },{0}},
@@ -359,9 +356,8 @@ FG.Data.recipeSrc = {
 },{0}},
 [2059]={13288,"Pattern: Raptor Hide Belt",{
 {"d",2368,"Daggerspine Shorestalker",28,29,{267},0,0.0156,0},
-{"v",2816,"Androd Fadran",0,0,{45},0,0,0},
-{"d",2816,"Androd Fadran",0,0,{45},0,0,0}
-},{0,1,0}},
+{"v",2816,"Androd Fadran",0,0,{45},0,0,0}
+},{0,1}},
 [2313]={15761,"Pattern: Frostsaber Gloves",{
 {"d",7441,"Winterfall Totemic",54,55,{618},0,0.0451,0}
 },{0}},
@@ -397,7 +393,7 @@ FG.Data.recipeSrc = {
 {"d",1809,"Carrion Vulture",50,52,{28,85},0,0.0101,0}
 },{0}},
 [2420]={252938,"Pattern: Blue Dragonscale Helm",{
-{"w",0,"?",0,0,{},0,0,0}
+{"w",0,"?",0,0,{16667},0,0,0}
 },{0}},
 [2261]={0,"Green Dragonscale Gauntlets",{
 {"t",7866,"Peter Galen",0,0,{16},0,0,0},
@@ -415,9 +411,8 @@ FG.Data.recipeSrc = {
 },{0,0}},
 [1966]={7289,"Pattern: Black Whelp Cloak",{
 {"d",423,"Redridge Mongrel",15,16,{44},0,0.0099,0},
-{"v",2697,"Clyde Ranthal",0,0,{44},0,0,0},
-{"d",2697,"Clyde Ranthal",0,0,{44},0,0,0}
-},{0,1,0}},
+{"v",2697,"Clyde Ranthal",0,0,{44},0,0,0}
+},{0,1}},
 [2275]={15748,"Pattern: Heavy Scorpid Leggings",{
 {"d",7027,"Blackrock Slayer",56,57,{46},0,0.0422,0}
 },{0}},
@@ -437,9 +432,8 @@ FG.Data.recipeSrc = {
 },{0}},
 [2207]={15726,"Pattern: Green Dragonscale Breastplate",{
 {"d",5259,"Atal'ai Witch Doctor",49,50,{1477},1,0.0046,0},
-{"v",11874,"Masat T'andr",0,0,{8},0,0,0},
-{"d",11874,"Masat T'andr",0,0,{8},0,0,0}
-},{0,0,0}},
+{"v",11874,"Masat T'andr",0,0,{8},0,0,0}
+},{0,0}},
 [263005]={252881,"Pattern: Blue Suede Shoulders",{
 {"d",1831,"Scarlet Hunter",52,53,{28},0,0.0108,0}
 },{0}},
@@ -496,9 +490,8 @@ FG.Data.recipeSrc = {
 },{0,0}},
 [1967]={20576,"Pattern: Black Whelp Tunic",{
 {"d",441,"Black Dragon Whelp",17,18,{44},0,0.0105,0},
-{"v",777,"Amy Davenport",0,0,{44},0,0,0},
-{"d",777,"Amy Davenport",0,0,{44},0,0,0}
-},{0,1,0}},
+{"v",777,"Amy Davenport",0,0,{44},0,0,0}
+},{0,1}},
 [2263]={252928,"Pattern: Heavy Scorpid Boots",{
 {"d",6004,"Shadowsworn Cultist",51,52,{4},0,0.0117,0}
 },{0}},
@@ -553,8 +546,9 @@ FG.Data.recipeSrc = {
 {"t",1385,"Brawn",0,0,{33},0,0,0}
 },{0,0,0}},
 [2122]={8409,"Pattern: Nightscape Shoulders",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",7854,"Jangdor Swiftstrider",0,0,{357},0,4000,0},
+{"v",8160,"Nioma",0,0,{47},0,4000,0}
+},{2,1}},
 [1937]={0,"Fine Leather Cloak",{
 {"t",3967,"Aayndia Floralwind",0,0,{331},0,0,0},
 {"t",4588,"Arthur Moore",0,0,{1497},0,0,0},
@@ -638,9 +632,8 @@ FG.Data.recipeSrc = {
 },{0}},
 [2231]={15735,"Pattern: Ironfeather Shoulders",{
 {"d",2644,"Vilebranch Hideskinner",48,49,{47},1,0.0067,0},
-{"v",12958,"Gigget Zipcoil",0,0,{47},0,0,0},
-{"d",12958,"Gigget Zipcoil",0,0,{47},0,0,0}
-},{0,0,0}},
+{"v",12958,"Gigget Zipcoil",0,0,{47},0,0,0}
+},{0,0}},
 [2168]={8390,"Pattern: Big Voodoo Cloak",{
 {"w",0,"?",0,0,{},0,0,0}
 },{0}},
@@ -719,8 +712,12 @@ FG.Data.recipeSrc = {
 {"q",2858,"Wild Leather Boots",45,0,{357},0,0,0,"","Jangdor Swiftstrider",7854}
 },{1,2}},
 [2088]={7451,"Pattern: Green Whelp Bracers",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",12245,"Vendor-Tron 1000",0,0,{405},0,2660,0},
+{"v",4225,"Saenorion",0,0,{1657},0,2947,0},
+{"v",4589,"Joseph Moore",0,0,{1497},0,2947,0},
+{"v",7852,"Pratt McGrubben",0,0,{357},0,2800,0},
+{"v",7854,"Jangdor Swiftstrider",0,0,{357},0,2800,0}
+},{0,1,2,1,2}},
 [2066]={0,"Barbaric Shoulders",{
 {"t",11097,"Drakk Stonehand",0,0,{47},0,0,0},
 {"t",11098,"Hahrana Ironhide",0,0,{357},0,0,0},
@@ -1000,8 +997,8 @@ FG.Data.recipeSrc = {
 [2052]={252829,"Pattern: Warden's Leather Belt",{
 {"v",258306,"Granny Finespindle",0,0,{1537},0,0,0}
 },{0}},
-[2087]={0,"Gloves of the Greatfather",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[2087]={17722,"Pattern: Gloves of the Greatfather",{
+{"g",0,"Pattern: Gloves of the Greatfather",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
 [2111]={252847,"Pattern: Mender's Leather Shoes",{
 {"w",0,"?",0,0,{},0,0,0}
@@ -1087,25 +1084,24 @@ FG.Data.recipeSrc = {
 [2237]={15737,"Pattern: Chimeric Boots",{
 {"w",0,"?",0,0,{},0,0,0}
 },{0}},
-[2249]={0,"Stormshroud Pants",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[2249]={15741,"Pattern: Stormshroud Pants",{
+{"g",0,"Pattern: Stormshroud Pants",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
 [2260]={15746,"Pattern: Chimeric Leggings",{
 {"w",0,"?",0,0,{},0,0,0}
 },{0}},
 [2271]={15751,"Pattern: Blue Dragonscale Breastplate",{
 {"d",6148,"Cliff Walker",52,53,{16},1,0.0157,0},
-{"v",12957,"Blimo Gadgetspring",0,0,{16},0,0,0},
-{"d",12957,"Blimo Gadgetspring",0,0,{16},0,0,0}
-},{0,0,0}},
+{"v",12957,"Blimo Gadgetspring",0,0,{16},0,0,0}
+},{0,0}},
 [2277]={15752,"Pattern: Living Leggings",{
 {"d",7158,"Deadwood Shaman",53,54,{361},0,0.0183,0}
 },{0}},
 [2281]={15749,"Pattern: Volcanic Breastplate",{
 {"d",9259,"Firebrand Grunt",56,57,{1583},1,0.0453,0}
 },{0}},
-[2286]={0,"Winter Boots",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[2286]={34262,"Pattern: Winter Boots",{
+{"g",0,"Pattern: Winter Boots",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
 [2294]={19202,"Pattern: Heavy Timbermaw Belt",{
 {"v",11557,"Meilosh",0,0,{361},0,0,0}
@@ -1179,8 +1175,8 @@ FG.Data.recipeSrc = {
 [2350]={0,"Spitfire Gauntlets",{
 {"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
 },{0}},
-[2357]={0,"Wild Leather Armor Kit",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[2357]={279307,"Pattern: Wild Leather Armor Kit",{
+{"g",0,"Pattern: Wild Leather Armor Kit",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
 [2358]={15781,"Pattern: Black Dragonscale Leggings",{
 {"d",8903,"Anvilrage Captain",55,56,{1584},1,0.0414,0}
@@ -1192,14 +1188,14 @@ FG.Data.recipeSrc = {
 [2363]={15779,"Pattern: Frostsaber Tunic",{
 {"d",7438,"Winterfall Ursa",57,58,{618},0,0.0131,0}
 },{0}},
-[2364]={0,"Girdle of Insight",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[2364]={18514,"Pattern: Girdle of Insight",{
+{"o",179501,"Knot Thimblejack's Cache",0,0,{2557},0,0.125,0}
 },{0}},
-[2366]={0,"Living Breastplate",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[2366]={15771,"Pattern: Living Breastplate",{
+{"d",1813,"Decaying Horror",56,57,{28,139},0,0.0289,0}
 },{0}},
 [2367]={18515,"Pattern: Mongoose Boots",{
-{"o",179501,"Knot Thimblejack's Cache",0,0,{2557},0,0,0}
+{"o",179501,"Knot Thimblejack's Cache",0,0,{2557},0,0.0848,0}
 },{0}},
 [2368]={15730,"Pattern: Red Dragonscale Breastplate",{
 {"d",10363,"General Drakkisath",9999,9999,{1583},3,0.055,0}
@@ -1220,7 +1216,7 @@ FG.Data.recipeSrc = {
 {"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
 },{0}},
 [2375]={18516,"Pattern: Swift Flight Bracers",{
-{"o",179501,"Knot Thimblejack's Cache",0,0,{2557},0,0,0}
+{"o",179501,"Knot Thimblejack's Cache",0,0,{2557},0,0.1295,0}
 },{0}},
 [2377]={19329,"Pattern: Golden Mantle of the Dawn",{
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
@@ -1232,7 +1228,7 @@ FG.Data.recipeSrc = {
 {"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
 },{0}},
 [2428]={18517,"Pattern: Chromatic Cloak",{
-{"o",179501,"Knot Thimblejack's Cache",0,0,{2557},0,0,0}
+{"o",179501,"Knot Thimblejack's Cache",0,0,{2557},0,0.0223,0}
 },{0}},
 [3344]={0,"Heavy Blasting Powder",{
 {"t",8736,"Buzzek Bracketswing",0,0,{440},0,0,0},
@@ -1307,9 +1303,8 @@ FG.Data.recipeSrc = {
 },{0,0,0}},
 [3442]={13311,"Schematic: Mechanical Dragonling",{
 {"d",677,"Venture Co. Tinkerer",40,41,{33},0,0.0013,0},
-{"v",2687,"Gnaz Blunderflame",0,0,{33},0,0,0},
-{"d",2687,"Gnaz Blunderflame",0,0,{33},0,0,0}
-},{0,0,0}},
+{"v",2687,"Gnaz Blunderflame",0,0,{33},0,0,0}
+},{0,0}},
 [3433]={264212,"Schematic: EZ-Thro Bronze Mortar",{
 {"d",2570,"Boulderfist Shaman",38,39,{45},1,0.0047,0}
 },{0}},
@@ -1394,9 +1389,8 @@ FG.Data.recipeSrc = {
 },{0,0,0}},
 [3518]={18656,"Schematic: Powerful Seaforium Charge",{
 {"d",1827,"Scarlet Sentinel",55,56,{28},1,0.0385,0},
-{"v",11185,"Xizzer Fizzbolt",0,0,{618},0,0,0},
-{"d",11185,"Xizzer Fizzbolt",0,0,{618},0,0,0}
-},{0,0,0}},
+{"v",11185,"Xizzer Fizzbolt",0,0,{618},0,0,0}
+},{0,0}},
 [3544]={16049,"Schematic: Dark Iron Bomb",{
 {"d",8920,"Weapon Technician",54,56,{1584},0,0.0237,0}
 },{0}},
@@ -1472,8 +1466,9 @@ FG.Data.recipeSrc = {
 {"t",11031,"Franklin Lloyd",0,0,{1497},0,0,0}
 },{0,0,0}},
 [3586]={264235,"Schematic: Ultralight Goblin Glider",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",248200,"Fizzlefuse",0,0,{17},0,0,0,"",false,false,"",3402,360},
+{"v",256733,"Fritz Fizzle",0,0,{44},0,0,0,"",false,false,"",3402,360}
+},{2,1}},
 [3542]={273117,"Blueprint: Anarchist's Workbench",{
 {"d",11058,"Ezra Grimm",61,61,{2017},1,0.0384,1}
 },{0}},
@@ -1487,8 +1482,9 @@ FG.Data.recipeSrc = {
 {"d",2287,"Crushridge Warmonger",39,40,{36},1,0.0084,0}
 },{0}},
 [3372]={7560,"Schematic: Gnomish Universal Remote",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",6730,"Jinky Twizzlefixxit",0,0,{400},0,1140,0},
+{"v",5175,"Gearcutter Cogspinner",0,0,{1537},0,1263,0}
+},{0,1}},
 [3479]={10606,"Schematic: Parachute Cloak",{
 {"w",0,"?",0,0,{},0,0,0}
 },{0}},
@@ -1525,8 +1521,8 @@ FG.Data.recipeSrc = {
 [3361]={273092,"Blueprint: Repair Bot",{
 {"d",643,"Sneed",20,20,{1581},1,0.0669,0}
 },{0}},
-[3572]={0,"Field Repair Bot 74A",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3572]={18235,"Schematic: Field Repair Bot 74A",{
+{"g",0,"Schematic: Field Repair Bot 74A",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
 [3478]={7192,"Schematic: Goblin Rocket Boots",{
 {"d",7800,"Mekgineer Thermaplugg",34,34,{721},1,0.0044,1}
@@ -1548,9 +1544,8 @@ FG.Data.recipeSrc = {
 },{0}},
 [3502]={10609,"Schematic: Mithril Mechanical Dragonling",{
 {"d",8504,"Dark Iron Sentry",48,48,{51},1,0.011,0},
-{"v",2688,"Ruppo Zipcoil",0,0,{47},0,0,0},
-{"d",2688,"Ruppo Zipcoil",0,0,{47},0,0,0}
-},{0,0,0}},
+{"v",2688,"Ruppo Zipcoil",0,0,{47},0,0,0}
+},{0,0}},
 [3459]={264217,"Schematic: Compact Critter Carrier",{
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
 },{0}},
@@ -1595,7 +1590,7 @@ FG.Data.recipeSrc = {
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
 },{0}},
 [3529]={18655,"Schematic: Major Recombobulator",{
-{"o",179564,"Gordok Tribute",0,0,{2557},0,0,0}
+{"o",179564,"Gordok Tribute",0,0,{2557},0,0.0468,0}
 },{0}},
 [3474]={264219,"Schematic: Tru-Trigger Frag Bomb",{
 {"d",5474,"Dunemaul Brute",47,48,{440},0,0.011,0}
@@ -1736,8 +1731,9 @@ FG.Data.recipeSrc = {
 {"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
 },{0}},
 [3460]={10602,"Schematic: Deadly Scope",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",8679,"Knaz Blunderflame",0,0,{33},0,2700,0},
+{"v",9544,"Yuka Screwspigot",0,0,{46},0,3157,0}
+},{0,0}},
 [3339]={0,"Practice Lock",{
 {"t",8736,"Buzzek Bracketswing",0,0,{440},0,0,0},
 {"t",1676,"Finbus Geargrind",0,0,{10},0,0,0},
@@ -1838,8 +1834,8 @@ FG.Data.recipeSrc = {
 [3526]={16042,"Schematic: Thorium Widget",{
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
 },{0}},
-[3423]={0,"Lil' Smoky",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3423]={11827,"Schematic: Lil' Smoky",{
+{"g",0,"Schematic: Lil' Smoky",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
 [3552]={16053,"Schematic: Master Engineer's Goggles",{
 {"d",8900,"Doomforge Arcanasmith",54,55,{1584},0,0.0088,0}
@@ -1849,25 +1845,26 @@ FG.Data.recipeSrc = {
 {"q",92911,"Harvesting the Harvesters",15,0,{40},0,0,0,"","Ozwin Ironsprocket",253395}
 },{0,1}},
 [3329]={285285,"Schematic: Satchel of Copper Bombs",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
+{"v",248200,"Fizzlefuse",0,0,{17},0,0,0,"",false,false,"",3402,45},
+{"v",256733,"Fritz Fizzle",0,0,{44},0,0,0,"",false,false,"",3402,45}
+},{2,1}},
+[3346]={21724,"Schematic: Small Blue Rocket",{
+{"g",0,"Schematic: Small Blue Rocket",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
-[3346]={0,"Small Blue Rocket",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3347]={21725,"Schematic: Small Green Rocket",{
+{"g",0,"Schematic: Small Green Rocket",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
-[3347]={0,"Small Green Rocket",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3348]={286076,"Schematic: Small Purple Rocket",{
+{"g",0,"Schematic: Small Purple Rocket",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
-[3348]={0,"Small Purple Rocket",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3349]={21726,"Schematic: Small Red Rocket",{
+{"g",0,"Schematic: Small Red Rocket",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
-[3349]={0,"Small Red Rocket",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3350]={286077,"Schematic: Small White Rocket",{
+{"g",0,"Schematic: Small White Rocket",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
-[3350]={0,"Small White Rocket",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
-},{0}},
-[3351]={0,"Small Yellow Rocket",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3351]={286078,"Schematic: Small Yellow Rocket",{
+{"g",0,"Schematic: Small Yellow Rocket",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
 [3367]={264207,"Schematic: SAF-T Bronze Bomb",{
 {"d",4281,"Scarlet Scout",29,30,{85},1,0.0071,0}
@@ -1876,53 +1873,61 @@ FG.Data.recipeSrc = {
 {"v",3413,"Sovik",0,0,{1637},0,0,0}
 },{0}},
 [3381]={285286,"Schematic: Satchel of Bronze Bombs",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",248200,"Fizzlefuse",0,0,{17},0,0,0,"",false,false,"",3402,180},
+{"v",256733,"Fritz Fizzle",0,0,{44},0,0,0,"",false,false,"",3402,180}
+},{2,1}},
 [3384]={264209,"Schematic: SAF-T Bell",{
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
 },{0}},
-[3390]={0,"Large Blue Rocket",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3390]={21727,"Schematic: Large Blue Rocket",{
+{"g",0,"Schematic: Large Blue Rocket",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
-[3391]={0,"Large Green Rocket",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3391]={21728,"Schematic: Large Green Rocket",{
+{"g",0,"Schematic: Large Green Rocket",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
-[3392]={0,"Large Purple Rocket",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3392]={286079,"Schematic: Large Purple Rocket",{
+{"g",0,"Schematic: Large Purple Rocket",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
-[3393]={0,"Large Red Rocket",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3393]={21729,"Schematic: Large Red Rocket",{
+{"g",0,"Schematic: Large Red Rocket",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
-[3394]={0,"Large White Rocket",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3394]={286080,"Schematic: Large White Rocket",{
+{"g",0,"Schematic: Large White Rocket",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
-[3395]={0,"Large Yellow Rocket",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3395]={286081,"Schematic: Large Yellow Rocket",{
+{"g",0,"Schematic: Large Yellow Rocket",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
 [3399]={280323,"Schematic: Clanking Cord",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",248200,"Fizzlefuse",0,0,{17},0,0,0,"",false,false,"",3402,180},
+{"v",256733,"Fritz Fizzle",0,0,{44},0,0,0,"",false,false,"",3402,180}
+},{2,1}},
 [3400]={280322,"Schematic: Gizmo Girdle",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",248200,"Fizzlefuse",0,0,{17},0,0,0,"",false,false,"",3402,180},
+{"v",256733,"Fritz Fizzle",0,0,{44},0,0,0,"",false,false,"",3402,180}
+},{2,1}},
 [3402]={280321,"Schematic: Whimsical Waistwrap",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
-[3424]={0,"Pet Bombling",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+{"v",248200,"Fizzlefuse",0,0,{17},0,0,0,"",false,false,"",3402,180},
+{"v",256733,"Fritz Fizzle",0,0,{44},0,0,0,"",false,false,"",3402,180}
+},{2,1}},
+[3424]={11828,"Schematic: Pet Bombling",{
+{"g",0,"Schematic: Pet Bombling",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
 [3425]={280326,"Schematic: Bent Goggles",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",248200,"Fizzlefuse",0,0,{17},0,0,0,"",false,false,"",3402,180},
+{"v",256733,"Fritz Fizzle",0,0,{44},0,0,0,"",false,false,"",3402,180}
+},{2,1}},
 [3426]={280328,"Schematic: Dented Goggles",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",248200,"Fizzlefuse",0,0,{17},0,0,0,"",false,false,"",3402,180},
+{"v",256733,"Fritz Fizzle",0,0,{44},0,0,0,"",false,false,"",3402,180}
+},{2,1}},
 [3427]={280325,"Schematic: Floppy Goggles",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",248200,"Fizzlefuse",0,0,{17},0,0,0,"",false,false,"",3402,180},
+{"v",256733,"Fritz Fizzle",0,0,{44},0,0,0,"",false,false,"",3402,180}
+},{2,1}},
 [3428]={280327,"Schematic: Stuckbutton Goggles",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",248200,"Fizzlefuse",0,0,{17},0,0,0,"",false,false,"",3402,180},
+{"v",256733,"Fritz Fizzle",0,0,{44},0,0,0,"",false,false,"",3402,180}
+},{2,1}},
 [3449]={0,"Goblin Construction Helmet",{
 {"t",260562,"Melbin Powderfuse",0,0,{16591},0,0,0},
 {"t",8126,"Nixx Sprocketspring",0,0,{440},0,0,0},
@@ -1931,23 +1936,23 @@ FG.Data.recipeSrc = {
 [3450]={221336,"Schematic: Goblin Mining Helmet",{
 {"v",222261,"Maximillian \"The Greaser\"",0,0,{400},0,0,0}
 },{0}},
-[3453]={0,"Blue Rocket Cluster",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3453]={21730,"Schematic: Blue Rocket Cluster",{
+{"g",0,"Schematic: Blue Rocket Cluster",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
-[3454]={0,"Green Rocket Cluster",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3454]={21731,"Schematic: Green Rocket Cluster",{
+{"g",0,"Schematic: Green Rocket Cluster",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
-[3455]={0,"Purple Rocket Cluster",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3455]={286082,"Schematic: Purple Rocket Cluster",{
+{"g",0,"Schematic: Purple Rocket Cluster",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
-[3456]={0,"Red Rocket Cluster",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3456]={21732,"Schematic: Red Rocket Cluster",{
+{"g",0,"Schematic: Red Rocket Cluster",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
-[3457]={0,"White Rocket Cluster",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3457]={286083,"Schematic: White Rocket Cluster",{
+{"g",0,"Schematic: White Rocket Cluster",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
-[3458]={0,"Yellow Rocket Cluster",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3458]={286084,"Schematic: Yellow Rocket Cluster",{
+{"g",0,"Schematic: Yellow Rocket Cluster",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
 [3461]={0,"Gnomish Goggles",{
 {"t",7406,"Oglethorpe Obnoticus",0,0,{33},0,0,0},
@@ -1959,8 +1964,9 @@ FG.Data.recipeSrc = {
 {"t",8738,"Vazario Linkgrease",0,0,{17},0,0,0}
 },{0,0,0}},
 [3464]={285287,"Schematic: Satchel of Iron Bombs",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",248200,"Fizzlefuse",0,0,{17},0,0,0,"",false,false,"",3402,270},
+{"v",256733,"Fritz Fizzle",0,0,{44},0,0,0,"",false,false,"",3402,270}
+},{2,1}},
 [3475]={264216,"Schematic: Emergency Field Cloak",{
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
 },{0}},
@@ -1992,35 +1998,36 @@ FG.Data.recipeSrc = {
 [3509]={264222,"Schematic: Loot-A-Rang",{
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
 },{0}},
-[3512]={0,"Large Blue Rocket Cluster",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3512]={21733,"Schematic: Large Blue Rocket Cluster",{
+{"g",0,"Schematic: Large Blue Rocket Cluster",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
-[3513]={0,"Large Green Rocket Cluster",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3513]={21734,"Schematic: Large Green Rocket Cluster",{
+{"g",0,"Schematic: Large Green Rocket Cluster",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
-[3514]={0,"Large Purple Rocket Cluster",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3514]={286085,"Schematic: Large Purple Rocket Cluster",{
+{"g",0,"Schematic: Large Purple Rocket Cluster",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
-[3515]={0,"Large Red Rocket Cluster",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3515]={21735,"Schematic: Large Red Rocket Cluster",{
+{"g",0,"Schematic: Large Red Rocket Cluster",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
-[3516]={0,"Large White Rocket Cluster",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3516]={286086,"Schematic: Large White Rocket Cluster",{
+{"g",0,"Schematic: Large White Rocket Cluster",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
-[3517]={0,"Large Yellow Rocket Cluster",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3517]={286087,"Schematic: Large Yellow Rocket Cluster",{
+{"g",0,"Schematic: Large Yellow Rocket Cluster",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
 [3523]={18652,"Schematic: Gyrofreeze Ice Reflector",{
 {"v",11185,"Xizzer Fizzbolt",0,0,{618},0,0,0}
 },{0}},
 [3535]={285288,"Schematic: Satchel of Dark Iron Bombs",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",248200,"Fizzlefuse",0,0,{17},0,0,0,"",false,false,"",3402,270},
+{"v",256733,"Fritz Fizzle",0,0,{44},0,0,0,"",false,false,"",3402,270}
+},{2,1}},
 [3537]={16048,"Schematic: Dark Iron Rifle",{
 {"d",8897,"Doomforge Craftsman",52,54,{1584},0,0.025,0}
 },{0}},
-[3550]={0,"SAF-T Ultra Precision Scope",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3550]={279321,"Schematic: SAF-T Ultra Precision Scope",{
+{"g",0,"Schematic: SAF-T Ultra Precision Scope",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
 [3553]={16052,"Schematic: Voice Amplification Modulator",{
 {"d",10426,"Crimson Inquisitor",59,60,{2017},1,0.0241,0}
@@ -2040,8 +2047,8 @@ FG.Data.recipeSrc = {
 [3574]={16056,"Schematic: Flawless Arcanite Rifle",{
 {"d",8561,"Mossflayer Shadowhunter",58,59,{139},0,0.0058,0}
 },{0}},
-[3575]={0,"Force Reactive Disk",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3575]={18291,"Schematic: Force Reactive Disk",{
+{"g",0,"Schematic: Force Reactive Disk",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
 [3576]={264234,"Schematic: Gnomish Poultryizer",{
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
@@ -2050,8 +2057,9 @@ FG.Data.recipeSrc = {
 {"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
 },{0}},
 [3583]={264237,"Schematic: Stealthman 52",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",248200,"Fizzlefuse",0,0,{17},0,0,0,"",false,false,"",3402,360},
+{"v",256733,"Fritz Fizzle",0,0,{44},0,0,0,"",false,false,"",3402,360}
+},{2,1}},
 [3585]={18658,"Schematic: Ultra-Flash Shadow Reflector",{
 {"d",10426,"Crimson Inquisitor",59,60,{2017},1,0.0506,0}
 },{0}},
@@ -2061,9 +2069,8 @@ FG.Data.recipeSrc = {
 },{0,1}},
 [2659]={13501,"Recipe: Major Mana Potion",{
 {"d",1853,"Darkmaster Gandling",61,61,{2057},1,0.0873,0},
-{"v",11278,"Magnus Frostwake",0,0,{28},0,0,0},
-{"d",11278,"Magnus Frostwake",0,0,{28},0,0,0}
-},{0,0,0}},
+{"v",11278,"Magnus Frostwake",0,0,{28},0,0,0}
+},{0,0}},
 [2595]={0,"Stonescale Oil",{
 {"t",7948,"Kylanna Windwhisper",0,0,{357},0,0,0},
 {"t",259585,"Master Mycologist Shurome",0,0,{361},0,0,0},
@@ -2076,8 +2083,10 @@ FG.Data.recipeSrc = {
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
 },{0}},
 [2552]={6068,"Recipe: Shadow Oil",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",2481,"Bliztik",0,0,{10},0,1578,0},
+{"v",12245,"Vendor-Tron 1000",0,0,{405},0,1425,0},
+{"v",4878,"Montarr",0,0,{400},0,1500,0}
+},{0,0,2}},
 [2646]={13493,"Recipe: Greater Arcane Elixir",{
 {"w",0,"?",0,0,{},0,0,0}
 },{0}},
@@ -2089,6 +2098,9 @@ FG.Data.recipeSrc = {
 },{0}},
 [2603]={236754,"Recipe: Distilled Firewater",{
 {"q",86927,"Running Firewater",0,0,{},0,0,0}
+},{0}},
+[2551]={288206,"Recipe: Draught of Water Walking",{
+{"g",0,"Recipe: Draught of Water Walking",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
 [2596]={0,"Arcane Elixir",{
 {"t",7948,"Kylanna Windwhisper",0,0,{357},0,0,0},
@@ -2118,9 +2130,11 @@ FG.Data.recipeSrc = {
 },{0}},
 [2670]={13521,"Recipe: Flask of Supreme Power",{
 {"d",10508,"Ras Frostwhisper",62,62,{2057},1,0.0454,0},
-{"v",227853,"Pix Xizzix",0,0,{33},0,0,0},
-{"d",227853,"Pix Xizzix",0,0,{33},0,0,0}
-},{0,0,0}},
+{"v",227853,"Pix Xizzix",0,0,{33},0,0,0}
+},{0,0}},
+[2576]={10644,"Recipe: Goblin Rocket Fuel",{
+{"g",0,"Recipe: Goblin Rocket Fuel",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
+},{0}},
 [2544]={0,"Greater Discolored Healing Potion",{
 {"t",1937,"Apothecary Renferrel",0,0,{130},0,0,0},
 {"t",249713,"Odd Child",0,0,{},0,0,0}
@@ -2157,8 +2171,8 @@ FG.Data.recipeSrc = {
 [2528]={250978,"Recipe: Spellblasting Potion",{
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
 },{0}},
-[2656]={0,"Greater Shadow Protection Potion",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[2656]={13499,"Recipe: Greater Shadow Protection Potion",{
+{"w",0,"?",0,0,{139},0,0,0}
 },{0}},
 [2513]={250367,"Recipe: Lesser Cleric's Elixir",{
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
@@ -2231,9 +2245,8 @@ FG.Data.recipeSrc = {
 },{0}},
 [2672]={13519,"Recipe: Flask of the Titans",{
 {"d",10363,"General Drakkisath",9999,9999,{1583},3,0.0432,0},
-{"v",227853,"Pix Xizzix",0,0,{33},0,0,0},
-{"d",227853,"Pix Xizzix",0,0,{33},0,0,0}
-},{0,0,0}},
+{"v",227853,"Pix Xizzix",0,0,{33},0,0,0}
+},{0,0}},
 [2584]={250980,"Recipe: Superior Spellblasting Potion",{
 {"d",6193,"Spitelash Screamer",47,48,{16},0,0.0093,0}
 },{0}},
@@ -2270,8 +2283,9 @@ FG.Data.recipeSrc = {
 {"t",253004,"Iaadaria Bitterwind",0,0,{16593},0,0,0}
 },{0,0,0,2,1}},
 [2608]={9301,"Recipe: Elixir of Shadow Power",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",1313,"Maria Lumere",0,0,{1519},0,10526,0},
+{"v",4610,"Algernon",0,0,{1497},0,10000,0}
+},{1,2}},
 [2635]={250379,"Recipe: Elixir of Nature Power",{
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
 },{0}},
@@ -2279,8 +2293,9 @@ FG.Data.recipeSrc = {
 {"w",0,"?",0,0,{},0,0,0}
 },{0}},
 [2538]={6054,"Recipe: Shadow Protection Potion",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",2393,"Christoph Jeffcoat",0,0,{267},0,947,0},
+{"v",3956,"Harklan Moongrove",0,0,{331},0,947,0}
+},{2,1}},
 [2610]={250995,"Recipe: Caustic Smog Potion",{
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
 },{0}},
@@ -2303,8 +2318,9 @@ FG.Data.recipeSrc = {
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
 },{0}},
 [2605]={9302,"Recipe: Ghost Dye",{
-{"g",0,"various vendors",0,0,{357},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",8157,"Logannas",0,0,{357},0,9000,0},
+{"v",8158,"Bronk",0,0,{357},0,9000,0}
+},{1,2}},
 [2653]={13495,"Recipe: Greater Frost Protection Potion",{
 {"d",7428,"Frostmaul Giant",59,60,{618},1,0.0476,0}
 },{0}},
@@ -2324,22 +2340,24 @@ FG.Data.recipeSrc = {
 {"w",0,"?",0,0,{},0,0,0}
 },{0}},
 [2543]={5642,"Recipe: Free Action Potion",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",12245,"Vendor-Tron 1000",0,0,{405},0,1710,0},
+{"v",3348,"Kor'geld",0,0,{1637},0,1800,0},
+{"v",4226,"Ulthir",0,0,{1657},0,1894,0},
+{"v",5178,"Soolie Berryfizz",0,0,{1537},0,1800,0}
+},{0,2,1,1}},
 [2591]={250997,"Recipe: Dragonfire Potion",{
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
 },{0}},
 [263364]={250998,"Recipe: Potion of Elemental Purging",{
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
 },{0}},
-[2655]={0,"Greater Nature Protection Potion",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[2655]={13496,"Recipe: Greater Nature Protection Potion",{
+{"w",0,"?",0,0,{},0,0,0}
 },{0}},
 [2666]={13522,"Recipe: Flask of Chromatic Resistance",{
 {"d",10339,"Gyth",62,62,{1583},1,0.0475,0},
-{"v",227853,"Pix Xizzix",0,0,{33},0,0,0},
-{"d",227853,"Pix Xizzix",0,0,{33},0,0,0}
-},{0,0,0}},
+{"v",227853,"Pix Xizzix",0,0,{33},0,0,0}
+},{0,0}},
 [2669]={13518,"Recipe: Flask of Petrification",{
 {"d",14889,"Emeriss",9999,9999,{10,47,331},3,0.0541,0},
 {"d",6109,"Azuregos",9999,9999,{16,15532},3,0.0229,0},
@@ -2354,9 +2372,8 @@ FG.Data.recipeSrc = {
 [2667]={13520,"Recipe: Flask of Distilled Wisdom",{
 {"d",10812,"Grand Crusader Dathrohan",62,62,{2017},1,0.0415,0},
 {"d",10813,"Balnazzar",0,0,{2017},1,0,1},
-{"v",227853,"Pix Xizzix",0,0,{33},0,0,0},
-{"d",227853,"Pix Xizzix",0,0,{33},0,0,0}
-},{0,0,0,0}},
+{"v",227853,"Pix Xizzix",0,0,{33},0,0,0}
+},{0,0,0}},
 [2524]={0,"Discolored Healing Potion",{
 {"t",1937,"Apothecary Renferrel",0,0,{130},0,0,0},
 {"t",249713,"Odd Child",0,0,{},0,0,0}
@@ -2411,8 +2428,9 @@ FG.Data.recipeSrc = {
 {"w",0,"?",0,0,{},0,0,0}
 },{0}},
 [2563]={6056,"Recipe: Frost Protection Potion",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",2848,"Glyx Brewright",0,0,{33},0,1800,0},
+{"v",2812,"Drovnar Strongbrew",0,0,{45},0,2000,0}
+},{0,1}},
 [2506]={0,"Lesser Discolored Healing Potion",{
 {"t",1937,"Apothecary Renferrel",0,0,{130},0,0,0},
 {"t",249713,"Odd Child",0,0,{},0,0,0}
@@ -2432,20 +2450,25 @@ FG.Data.recipeSrc = {
 {"t",1386,"Rogvar",0,0,{8},0,0,0}
 },{0,0,0}},
 [2555]={5643,"Recipe: Great Rage Potion",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",12245,"Vendor-Tron 1000",0,0,{405},0,1900,0},
+{"v",3335,"Hagrus",0,0,{1637},0,1800,0},
+{"v",4226,"Ulthir",0,0,{1657},0,2105,0}
+},{0,2,1}},
 [2575]={9294,"Recipe: Wildvine Potion",{
 {"w",0,"?",0,0,{},0,0,0}
 },{0}},
 [2566]={6055,"Recipe: Fire Protection Potion",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",2380,"Nandar Branson",0,0,{267},0,1500,0},
+{"v",4083,"Jeeda",0,0,{406},0,1578,0}
+},{1,2}},
 [2545]={250377,"Recipe: Greater Mageblood Elixir",{
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
 },{0}},
 [2521]={6053,"Recipe: Holy Protection Potion",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",3134,"Kzixx",0,0,{10},0,757,0},
+{"v",1685,"Xandar Goodbeard",0,0,{38},0,842,0},
+{"v",3490,"Hula'mahi",0,0,{17},0,800,0}
+},{0,1,2}},
 [2510]={2555,"Recipe: Swiftness Potion",{
 {"w",0,"?",0,0,{},0,0,0}
 },{0}},
@@ -2491,8 +2514,11 @@ FG.Data.recipeSrc = {
 {"w",0,"?",0,0,{},0,0,0}
 },{0}},
 [2509]={5640,"Recipe: Rage Potion",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",1669,"Defias Profiteer",0,0,{40},0,100,0},
+{"v",3499,"Ranik",0,0,{17},0,105,0},
+{"v",1685,"Xandar Goodbeard",0,0,{38},0,90,0},
+{"v",3335,"Hagrus",0,0,{1637},0,95,0}
+},{0,0,1,2}},
 [2532]={250368,"Recipe: Cleric's Elixir",{
 {"d",3757,"Xavian Hellcaller",29,30,{331},0,0.0113,0}
 },{0}},
@@ -2505,11 +2531,15 @@ FG.Data.recipeSrc = {
 {"t",7948,"Kylanna Windwhisper",0,0,{357},0,0,0}
 },{0,0,0}},
 [2567]={6057,"Recipe: Nature Protection Potion",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",2848,"Glyx Brewright",0,0,{33},0,1800,0},
+{"v",5594,"Alchemist Pestlezugg",0,0,{440},0,2105,0},
+{"v",8157,"Logannas",0,0,{357},0,2000,0},
+{"v",8158,"Bronk",0,0,{357},0,2000,0}
+},{0,0,1,2}},
 [263340]={9300,"Recipe: Potion of Demon Slaying",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",8177,"Rartar",0,0,{8},0,10000,0},
+{"v",8178,"Nina Lightbrew",0,0,{4},0,10526,0}
+},{2,1}},
 [2602]={9296,"Recipe: Gift of Arthas",{
 {"w",0,"?",0,0,{28},0,0,0}
 },{0}},
@@ -2598,6 +2628,9 @@ FG.Data.recipeSrc = {
 [2623]={13477,"Recipe: Superior Mana Potion",{
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
 },{0}},
+[2548]={250991,"Recipe: Greater Mender's Potion",{
+{"g",0,"Recipe: Greater Mender's Potion",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
+},{0}},
 [2582]={0,"Viridian Dye",{
 {"t",4160,"Ainethil",0,0,{1657},0,0,0},
 {"t",4611,"Doctor Herbert Halsey",0,0,{1497},0,0,0},
@@ -2609,14 +2642,14 @@ FG.Data.recipeSrc = {
 [2511]={250983,"Recipe: Lesser Frenzy Potion",{
 {"d",1943,"Raging Rot Hide",18,19,{130},0,0.0104,0}
 },{0}},
-[2531]={0,"Potion of Poison Cleansing",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[2531]={3394,"Recipe: Potion of Poison Cleansing",{
+{"g",0,"Recipe: Potion of Poison Cleansing",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
 [2564]={250378,"Recipe: Lesser Arcane Elixir",{
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
 },{0}},
-[2565]={0,"Elixir of Frost Power",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[2565]={17709,"Recipe: Elixir of Frost Power",{
+{"g",0,"Recipe: Elixir of Frost Power",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
 [2578]={0,"Restorative Potion",{
 {"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
@@ -2633,8 +2666,11 @@ FG.Data.recipeSrc = {
 [2647]={20013,"Recipe: Living Action Potion",{
 {"v",14921,"Rin'wosho the Trader",0,0,{33},0,0,0}
 },{0}},
-[2648]={0,"Purification Potion",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[2648]={13492,"Recipe: Purification Potion",{
+{"g",0,"Recipe: Purification Potion",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
+},{0}},
+[2654]={13500,"Recipe: Greater Holy Protection Potion",{
+{"g",0,"Recipe: Greater Holy Protection Potion",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
 [2657]={20014,"Recipe: Major Troll's Blood Elixir",{
 {"v",14921,"Rin'wosho the Trader",0,0,{33},0,0,0}
@@ -2642,17 +2678,17 @@ FG.Data.recipeSrc = {
 [2660]={13517,"Recipe: Alchemist's Stone",{
 {"v",256629,"Dala Fairmaw",0,0,{616},0,0,0}
 },{0}},
-[2676]={0,"Flask of Natural Accuracy",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[2676]={274277,"Recipe: Flask of Natural Accuracy",{
+{"g",0,"Recipe: Flask of Natural Accuracy",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
-[2677]={0,"Flask of Natural Aggression",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[2677]={274278,"Recipe: Flask of Natural Aggression",{
+{"g",0,"Recipe: Flask of Natural Aggression",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
-[2678]={0,"Flask of Natural Precision",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[2678]={274279,"Recipe: Flask of Natural Precision",{
+{"g",0,"Recipe: Flask of Natural Precision",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
-[2679]={0,"Flask of Natural Swiftness",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[2679]={274280,"Recipe: Flask of Natural Swiftness",{
+{"g",0,"Recipe: Flask of Natural Swiftness",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
 [1539]={0,"Truesilver Rod",{
 {"t",28694,"Alard Schmied",0,0,{36},0,0,0},
@@ -2936,8 +2972,10 @@ FG.Data.recipeSrc = {
 {"v",254151,"Vayn Moongaze",0,0,{16593},0,0,0}
 },{0}},
 [1510]={10858,"Plans: Solid Iron Maul",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",9179,"Jazzrik",0,0,{3},0,2850,0},
+{"v",1471,"Jannos Ironwill",0,0,{45},0,2666,0},
+{"v",8878,"Muuran",0,0,{405},0,3000,0}
+},{0,1,2}},
 [1537]={3866,"Plans: Jade Serpentblade",{
 {"w",0,"?",0,0,{},0,0,0}
 },{0}},
@@ -3026,8 +3064,9 @@ FG.Data.recipeSrc = {
 {"t",2836,"Brikk Keencraft",0,0,{33},0,0,0}
 },{0,0,1,0}},
 [1590]={7995,"Plans: Mithril Plate Bracers",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",8161,"Harggan",0,0,{47},0,6000,0},
+{"v",8176,"Gharash",0,0,{8},0,6000,0}
+},{1,2}},
 [1700]={12694,"Plans: Thorium Helm",{
 {"w",0,"?",0,0,{},0,0,0}
 },{0}},
@@ -3078,8 +3117,10 @@ FG.Data.recipeSrc = {
 {"t",2836,"Brikk Keencraft",0,0,{33},0,0,0}
 },{0,0,1,0}},
 [1523]={12162,"Plans: Hardened Iron Shortsword",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",2843,"Jutak",0,0,{33},0,3157,0},
+{"v",3356,"Sumi",0,0,{1637},0,3000,0},
+{"v",5512,"Kaita Deepforge",0,0,{1519},0,3000,0}
+},{0,2,1}},
 [1552]={3874,"Plans: Polished Steel Boots",{
 {"w",0,"?",0,0,{},0,0,0}
 },{0}},
@@ -3436,6 +3477,9 @@ FG.Data.recipeSrc = {
 {"t",4258,"Bengus Deepforge",0,0,{1537},0,0,0},
 {"t",2836,"Brikk Keencraft",0,0,{33},0,0,0}
 },{0,0,1,0}},
+[1574]={10713,"Plans: Inlaid Mithril Cylinder",{
+{"g",0,"Plans: Inlaid Mithril Cylinder",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
+},{0}},
 [1619]={0,"Heavy Mithril Boots",{
 {"t",2836,"Brikk Keencraft",0,0,{33},0,0,0}
 },{0}},
@@ -3563,8 +3607,9 @@ FG.Data.recipeSrc = {
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
 },{0}},
 [1448]={285289,"Plans: Cracked Blacksmith Hammer",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",248197,"Gor'mak",0,0,{17},0,0,0,"",false,false,"",3402,30},
+{"v",256730,"Stondry Darkhammer",0,0,{44},0,0,0,"",false,false,"",3402,30}
+},{2,1}},
 [1449]={251358,"Plans: Acolyte's Boots",{
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
 },{0}},
@@ -3673,8 +3718,8 @@ FG.Data.recipeSrc = {
 [1519]={251375,"Plans: Veteran's Silvered Chain Leggings",{
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
 },{0}},
-[1554]={0,"Edge of Winter",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[1554]={17706,"Plans: Edge of Winter",{
+{"g",0,"Plans: Edge of Winter",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
 [1556]={251388,"Plans: Hard Gold Leggings",{
 {"d",937,"Kurzen Jungle Fighter",32,33,{33},0,0.0178,0}
@@ -3683,8 +3728,9 @@ FG.Data.recipeSrc = {
 {"d",2906,"Dustbelcher Warrior",35,37,{3},0,0.012,0}
 },{0}},
 [1563]={285290,"Plans: Mithril Blacksmith Hammer",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",248197,"Gor'mak",0,0,{17},0,0,0,"",false,false,"",3402,60},
+{"v",256730,"Stondry Darkhammer",0,0,{44},0,0,0,"",false,false,"",3402,60}
+},{2,1}},
 [1569]={3868,"Plans: Frost Tiger Blade",{
 {"w",0,"?",0,0,{},0,0,0}
 },{0}},
@@ -3782,8 +3828,8 @@ FG.Data.recipeSrc = {
 [1672]={251415,"Plans: Warder's Sabatons",{
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
 },{0}},
-[1678]={0,"Dark Iron Mail",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[1678]={11614,"Plans: Dark Iron Mail",{
+{"o",173232,"Blacksmithing Plans",0,0,{1584},0,1,0}
 },{0}},
 [1682]={251427,"Plans: Justicar's Waistguard",{
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
@@ -3807,10 +3853,11 @@ FG.Data.recipeSrc = {
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
 },{0}},
 [1694]={285291,"Plans: Arcanite Blacksmith Hammer",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
-[1696]={0,"Dark Iron Shoulders",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+{"v",248197,"Gor'mak",0,0,{17},0,0,0,"",false,false,"",3402,90},
+{"v",256730,"Stondry Darkhammer",0,0,{44},0,0,0,"",false,false,"",3402,90}
+},{2,1}},
+[1696]={11615,"Plans: Dark Iron Shoulders",{
+{"g",0,"Plans: Dark Iron Shoulders",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
 [1697]={18264,"Plans: Elemental Sharpening Stone",{
 {"d",11982,"Magmadar",9999,9999,{2717},3,0.0125,1},
@@ -3838,7 +3885,7 @@ FG.Data.recipeSrc = {
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
 },{0}},
 [1719]={12827,"Plans: Serenity",{
-{"o",176325,"Blacksmithing Plans",0,0,{2017},0,0,0}
+{"o",176325,"Blacksmithing Plans",0,0,{2017},0,1,0}
 },{0}},
 [1720]={275601,"Plans: Clutchlord's Grips",{
 {"v",15176,"Vargus",0,0,{1377},0,0,0}
@@ -3865,17 +3912,17 @@ FG.Data.recipeSrc = {
 [1738]={251445,"Plans: Blessed Plate Helm",{
 {"d",1834,"Scarlet Paladin",55,56,{28},1,0.0161,0}
 },{0}},
-[1742]={0,"Runic Plate Boots",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[1742]={12707,"Plans: Runic Plate Boots",{
+{"d",1836,"Scarlet Cavalier",57,58,{28},1,0.0244,0}
 },{0}},
-[1743]={0,"Runic Plate Shoulders",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[1743]={12706,"Plans: Runic Plate Shoulders",{
+{"d",4366,"Strashaz Serpent Guard",59,61,{15},1,0.0221,0}
 },{0}},
-[1749]={0,"Runic Plate Helm",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[1749]={12714,"Plans: Runic Plate Helm",{
+{"d",4364,"Strashaz Warrior",59,60,{15},1,0.0088,0}
 },{0}},
-[1750]={0,"Runic Breastplate",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[1750]={12718,"Plans: Runic Breastplate",{
+{"w",0,"?",0,0,{15},0,0,0}
 },{0}},
 [1751]={12719,"Plans: Runic Plate Leggings",{
 {"d",1885,"Scarlet Smith",58,59,{28},4,1,0}
@@ -3889,14 +3936,14 @@ FG.Data.recipeSrc = {
 [1789]={251470,"Plans: Bagh Nakh",{
 {"v",11557,"Meilosh",0,0,{361},0,0,0}
 },{0}},
-[1798]={0,"Champion's Legplates",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[1798]={251450,"Plans: Champion's Legplates",{
+{"g",0,"Plans: Champion's Legplates",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
-[1805]={0,"Darkrune Breastplate",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[1805]={20554,"Plans: Darkrune Breastplate",{
+{"w",0,"?",0,0,{},0,0,0}
 },{0}},
-[1806]={0,"Darkrune Gauntlets",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[1806]={20553,"Plans: Darkrune Gauntlets",{
+{"g",0,"Plans: Darkrune Gauntlets",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
 [1807]={20555,"Plans: Darkrune Helm",{
 {"d",15184,"Cenarion Hold Infantry",60,60,{1377},1,0,0}
@@ -3946,8 +3993,8 @@ FG.Data.recipeSrc = {
 [1870]={12720,"Plans: Stronghold Gauntlets",{
 {"w",0,"?",0,0,{},0,0,0}
 },{0}},
-[1873]={0,"Titanic Leggings",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[1873]={22388,"Plans: Titanic Leggings",{
+{"g",0,"Plans: Titanic Leggings",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
 [3194]={14526,"Pattern: Mooncloth",{
 {"v",11189,"Qia",0,0,{618},0,0,0}
@@ -4040,8 +4087,9 @@ FG.Data.recipeSrc = {
 {"q",92814,"I Need a Tailor",0,0,{405},0,0,0,"","Molkar",253140}
 },{0}},
 [3048]={10311,"Pattern: Orange Martial Shirt",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",3005,"Mahu",0,0,{1638},0,3157,0},
+{"v",4168,"Elynna",0,0,{1657},0,3157,0}
+},{2,1}},
 [3078]={0,"Dreamweave Gloves",{
 {"t",251972,"Charles Worth",0,0,{36},0,0,0},
 {"t",2399,"Daryl Stack",0,0,{267},0,0,0},
@@ -4104,8 +4152,9 @@ FG.Data.recipeSrc = {
 {"w",0,"?",0,0,{},0,0,0}
 },{0}},
 [3002]={10326,"Pattern: Tuxedo Jacket",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",4577,"Millie Gregorian",0,0,{1497},0,4444,0},
+{"v",8681,"Outfitter Eric",0,0,{1537},0,5263,0}
+},{2,1}},
 [2894]={0,"Soft-soled Linen Boots",{
 {"t",251972,"Charles Worth",0,0,{36},0,0,0},
 {"t",2399,"Daryl Stack",0,0,{267},0,0,0},
@@ -4124,8 +4173,9 @@ FG.Data.recipeSrc = {
 {"d",2552,"Witherbark Troll",30,31,{45},0,0.0124,0}
 },{0}},
 [3073]={10321,"Pattern: Tuxedo Shirt",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",4577,"Millie Gregorian",0,0,{1497},0,4000,0},
+{"v",8681,"Outfitter Eric",0,0,{1537},0,4736,0}
+},{2,1}},
 [2870]={0,"Green Linen Bracers",{
 {"t",3523,"Bowen Brisboise",0,0,{85},0,0,0},
 {"t",251972,"Charles Worth",0,0,{36},0,0,0},
@@ -4140,14 +4190,21 @@ FG.Data.recipeSrc = {
 {"t",4578,"Josephine Lister",0,0,{1497},0,0,0}
 },{0,0}},
 [3011]={7087,"Pattern: Crimson Silk Cloak",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",2670,"Xizk Goodstitch",0,0,{33},0,1136,0},
+{"v",12246,"Super-Seller 680",0,0,{405},0,1140,0},
+{"v",251997,"Norvin Alderman",0,0,{16544},0,1136,0}
+},{0,0,1}},
 [3137]={21358,"Pattern: Soul Pouch",{
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
 },{0}},
 [2936]={6275,"Pattern: Greater Adept's Robe",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",3499,"Ranik",0,0,{17},0,720,0},
+{"v",1454,"Jennabink Powerseam",0,0,{11},0,842,0},
+{"v",1474,"Rann Flamespinner",0,0,{38},0,842,0},
+{"v",2669,"Sheri Zipstitch",0,0,{10},0,800,0},
+{"v",4168,"Elynna",0,0,{1657},0,842,0},
+{"v",4577,"Millie Gregorian",0,0,{1497},0,842,0}
+},{0,1,1,1,1,2}},
 [2851]={0,"Brown Linen Robe",{
 {"t",3523,"Bowen Brisboise",0,0,{85},0,0,0},
 {"t",251972,"Charles Worth",0,0,{36},0,0,0},
@@ -4226,8 +4283,9 @@ FG.Data.recipeSrc = {
 {"d",8526,"Dark Caster",56,57,{139},0,0.0339,0}
 },{0}},
 [3059]={10314,"Pattern: Lavender Mageweave Shirt",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",3364,"Borya",0,0,{1637},0,4000,0},
+{"v",8681,"Outfitter Eric",0,0,{1537},0,4210,0}
+},{2,1}},
 [2876]={276946,"Pattern: Cloudy Stormsewn Vest",{
 {"v",254151,"Vayn Moongaze",0,0,{16593},0,0,0}
 },{0}},
@@ -4253,8 +4311,12 @@ FG.Data.recipeSrc = {
 {"w",0,"?",0,0,{},0,0,0}
 },{0}},
 [2909]={6274,"Pattern: Blue Overalls",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",843,"Gina MacGregor",0,0,{40},0,400,0},
+{"v",1347,"Alexandra Bolero",0,0,{1519},0,400,0},
+{"v",2394,"Mallen Swain",0,0,{267},0,421,0},
+{"v",3364,"Borya",0,0,{1637},0,400,0},
+{"v",5944,"Yonada",0,0,{17},0,421,0}
+},{1,1,2,2,2}},
 [3067]={0,"Simple Black Dress",{
 {"t",2399,"Daryl Stack",0,0,{267},0,0,0},
 {"t",11557,"Meilosh",0,0,{361},0,0,0},
@@ -4267,8 +4329,12 @@ FG.Data.recipeSrc = {
 {"q",92814,"I Need a Tailor",0,0,{405},0,0,0,"","Molkar",253140}
 },{0}},
 [2869]={6270,"Pattern: Blue Linen Vest",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",66,"Tharynn Bouden",0,0,{12},0,210,0},
+{"v",3364,"Borya",0,0,{1637},0,200,0},
+{"v",3485,"Wrahk",0,0,{17},0,210,0},
+{"v",3522,"Constance Brisboise",0,0,{85},0,210,0},
+{"v",4189,"Valdaron",0,0,{148},0,210,0}
+},{1,2,2,2,1}},
 [3192]={22309,"Pattern: Big Bag of Enchantment",{
 {"d",11487,"Magister Kalendris",60,60,{2557},1,0.1985,1}
 },{0}},
@@ -4291,10 +4357,14 @@ FG.Data.recipeSrc = {
 {"v",12022,"Lorelae Wintersong",0,0,{493},0,0,0}
 },{0}},
 [2881]={6272,"Pattern: Blue Linen Robe",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
-[3187]={0,"Ghostweave Boots",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+{"v",3499,"Ranik",0,0,{17},0,270,0},
+{"v",1250,"Drake Lindgren",0,0,{12},0,315,0},
+{"v",3485,"Wrahk",0,0,{17},0,315,0},
+{"v",3556,"Andrew Hilbert",0,0,{130},0,300,0},
+{"v",4168,"Elynna",0,0,{1657},0,315,0}
+},{0,1,2,2,1}},
+[3187]={254130,"Pattern: Ghostweave Boots",{
+{"d",8520,"Plague Ravager",55,56,{139},0,0.0183,0}
 },{0}},
 [2849]={0,"Blue Linen Shirt",{
 {"t",3523,"Bowen Brisboise",0,0,{85},0,0,0},
@@ -4327,19 +4397,19 @@ FG.Data.recipeSrc = {
 {"d",7864,"Lingering Highborne",48,50,{16},0,0.0094,0}
 },{0}},
 [3225]={18418,"Pattern: Cloak of Warding",{
-{"o",179501,"Knot Thimblejack's Cache",0,0,{2557},0,0,0}
+{"o",179501,"Knot Thimblejack's Cache",0,0,{2557},0,0.1071,0}
 },{0}},
 [3149]={14477,"Pattern: Ghostweave Gloves",{
 {"w",0,"?",0,0,{},0,0,0}
 },{0}},
-[3200]={0,"Wizardweave Robe",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3200]={14500,"Pattern: Wizardweave Robe",{
+{"d",8526,"Dark Caster",56,57,{139},0,0.0143,0}
 },{0}},
 [3064]={10300,"Pattern: Red Mageweave Vest",{
 {"w",0,"?",0,0,{},0,0,0}
 },{0}},
-[3154]={0,"Cindercloth Cloak",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3154]={14482,"Pattern: Cindercloth Cloak",{
+{"d",7037,"Thaurissan Firewalker",53,55,{46},0,0.0031,0}
 },{0}},
 [3146]={14478,"Pattern: Brightcloth Robe",{
 {"w",0,"?",0,0,{},0,0,0}
@@ -4347,8 +4417,8 @@ FG.Data.recipeSrc = {
 [3235]={19218,"Pattern: Mantle of the Timbermaw",{
 {"v",11557,"Meilosh",0,0,{361},0,0,0}
 },{0}},
-[3188]={0,"Ghostweave Mantle",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3188]={254128,"Pattern: Ghostweave Mantle",{
+{"d",5978,"Dreadmaul Warlock",54,55,{4},0,0.007,0}
 },{0}},
 [3168]={14489,"Pattern: Frostweave Pants",{
 {"w",0,"?",0,0,{},0,0,0}
@@ -4364,9 +4434,8 @@ FG.Data.recipeSrc = {
 {"d",14890,"Taerar",9999,9999,{10,47,331},3,0.0089,0},
 {"d",6109,"Azuregos",9999,9999,{16,15532},3,0.0089,0},
 {"d",14889,"Emeriss",9999,9999,{10,47,331},3,0.0081,0},
-{"d",14887,"Ysondre",9999,9999,{10,47,331},3,0.0047,0},
-{"d",9819,"Blackhand Veteran",0,0,{1583},0,0,0}
-},{0,0,0,0,0,0}},
+{"d",14887,"Ysondre",9999,9999,{10,47,331},3,0.0047,0}
+},{0,0,0,0,0}},
 [2853]={0,"Linen Belt",{
 {"t",3523,"Bowen Brisboise",0,0,{85},0,0,0},
 {"t",251972,"Charles Worth",0,0,{36},0,0,0},
@@ -4386,8 +4455,9 @@ FG.Data.recipeSrc = {
 {"t",3484,"Kil'hala",0,0,{17},0,0,0}
 },{0,0,0,2}},
 [3066]={10317,"Pattern: Pink Mageweave Shirt",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",3364,"Borya",0,0,{1637},0,4000,0},
+{"v",8681,"Outfitter Eric",0,0,{1537},0,4210,0}
+},{2,1}},
 [2844]={0,"Brown Linen Shirt",{
 {"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
 },{0}},
@@ -4412,8 +4482,9 @@ FG.Data.recipeSrc = {
 {"d",5852,"Inferno Elemental",47,49,{51},0,0.023,0}
 },{0}},
 [2985]={10325,"Pattern: White Wedding Dress",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",1347,"Alexandra Bolero",0,0,{1519},0,10000,0},
+{"v",3005,"Mahu",0,0,{1638},0,10526,0}
+},{1,2}},
 [3205]={254136,"Pattern: Ghostweave Hood",{
 {"d",7149,"Withered Protector",55,56,{361},0,0.0263,0}
 },{0}},
@@ -4424,9 +4495,8 @@ FG.Data.recipeSrc = {
 },{0,0,0}},
 [3097]={10318,"Pattern: Admiral's Hat",{
 {"d",4506,"Bloodsail Swabby",43,44,{33},0,0.0097,0},
-{"v",2672,"Cowardly Crosby",0,0,{33},0,0,0},
-{"d",2672,"Cowardly Crosby",0,0,{33},0,0,0}
-},{0,0,0}},
+{"v",2672,"Cowardly Crosby",0,0,{33},0,0,0}
+},{0,0}},
 [3039]={254034,"Pattern: Earthen Silk Shoulders",{
 {"d",2907,"Dustbelcher Mystic",36,37,{3},0,0.0183,0}
 },{0}},
@@ -4443,8 +4513,10 @@ FG.Data.recipeSrc = {
 {"t",3484,"Kil'hala",0,0,{17},0,0,0}
 },{0,0,0,2}},
 [3005]={7089,"Pattern: Azure Silk Cloak",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",6574,"Jun'ha",0,0,{45},0,1578,0},
+{"v",6576,"Brienna Starglow",0,0,{357},0,1500,0},
+{"v",251997,"Norvin Alderman",0,0,{16544},0,1421,0}
+},{2,1,1}},
 [3174]={254120,"Pattern: Earthenweave Mantle",{
 {"d",1785,"Skeletal Terror",52,54,{28},0,0.0177,0}
 },{0}},
@@ -4458,8 +4530,10 @@ FG.Data.recipeSrc = {
 {"t",3484,"Kil'hala",0,0,{17},0,0,0}
 },{0,0,0,2}},
 [2960]={6401,"Pattern: Dark Silk Shirt",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",12246,"Super-Seller 680",0,0,{405},0,1045,0},
+{"v",2394,"Mallen Swain",0,0,{267},0,1157,0},
+{"v",2669,"Sheri Zipstitch",0,0,{10},0,1100,0}
+},{0,2,1}},
 [3006]={4352,"Pattern: Boots of the Enchanter",{
 {"w",0,"?",0,0,{},0,0,0}
 },{0}},
@@ -4479,11 +4553,13 @@ FG.Data.recipeSrc = {
 {"w",0,"?",0,0,{},0,0,0}
 },{0}},
 [3037]={7088,"Pattern: Crimson Silk Robe",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",6568,"Vizzklick",0,0,{440},0,4736,0},
+{"v",260570,"Stitch Pinwizzle",0,0,{16591},0,4736,0}
+},{0,0}},
 [2975]={7114,"Pattern: Azure Silk Gloves",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",2679,"Wenna Silkbeard",0,0,{11},0,1052,0},
+{"v",9636,"Kireena",0,0,{405},0,1000,0}
+},{1,2}},
 [2947]={4349,"Pattern: Phoenix Pants",{
 {"w",0,"?",0,0,{},0,0,0}
 },{0}},
@@ -4641,8 +4717,9 @@ FG.Data.recipeSrc = {
 {"w",0,"?",0,0,{},0,0,0}
 },{0}},
 [3072]={10323,"Pattern: Tuxedo Pants",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",4577,"Millie Gregorian",0,0,{1497},0,4000,0},
+{"v",8681,"Outfitter Eric",0,0,{1537},0,4736,0}
+},{2,1}},
 [3175]={14492,"Pattern: Felcloth Boots",{
 {"w",0,"?",0,0,{},0,0,0}
 },{0}},
@@ -4689,9 +4766,8 @@ FG.Data.recipeSrc = {
 },{0}},
 [3133]={14468,"Pattern: Runecloth Bag",{
 {"d",7458,"Ice Thistle Yeti",55,56,{618},0,0.0086,0},
-{"v",11189,"Qia",0,0,{618},0,0,0},
-{"d",11189,"Qia",0,0,{618},0,0,0}
-},{0,0,0}},
+{"v",11189,"Qia",0,0,{618},0,0,0}
+},{0,0}},
 [2986]={0,"Azure Silk Vest",{
 {"t",251972,"Charles Worth",0,0,{36},0,0,0},
 {"t",2399,"Daryl Stack",0,0,{267},0,0,0},
@@ -4778,8 +4854,8 @@ FG.Data.recipeSrc = {
 [3206]={14504,"Pattern: Runecloth Shoulders",{
 {"w",0,"?",0,0,{},0,0,0}
 },{0}},
-[3158]={0,"Wizardweave Leggings",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3158]={14485,"Pattern: Wizardweave Leggings",{
+{"d",8551,"Dark Summoner",55,56,{139},0,0.0066,0}
 },{0}},
 [2859]={0,"Novice Arcanist's Sash",{
 {"t",3523,"Bowen Brisboise",0,0,{85},0,0,0},
@@ -4993,8 +5069,8 @@ FG.Data.recipeSrc = {
 [2993]={253990,"Pattern: Silky Leggings",{
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
 },{0}},
-[3010]={0,"Green Holiday Shirt",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3010]={17724,"Pattern: Green Holiday Shirt",{
+{"g",0,"Pattern: Green Holiday Shirt",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
 [3024]={0,"Robe of Power",{
 {"t",251972,"Charles Worth",0,0,{36},0,0,0},
@@ -5033,6 +5109,9 @@ FG.Data.recipeSrc = {
 },{0}},
 [3070]={254681,"Pattern: Stormcloth Pants",{
 {"d",4658,"Maraudine Stormer",39,40,{405},0,0.0077,0}
+},{0}},
+[3085]={254683,"Pattern: Stormcloth Vest",{
+{"g",0,"Pattern: Stormcloth Vest",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
 [3088]={254054,"Pattern: Netherflame Shoulders",{
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
@@ -5123,11 +5202,11 @@ FG.Data.recipeSrc = {
 [3153]={22310,"Pattern: Cenarion Herb Bag",{
 {"v",15179,"Mishta",0,0,{1377},0,0,0}
 },{0}},
-[3159]={0,"Green Winter Clothes",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3159]={34261,"Pattern: Green Winter Clothes",{
+{"g",0,"Pattern: Green Winter Clothes",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
-[3160]={0,"Red Winter Clothes",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3160]={34319,"Pattern: Red Winter Clothes",{
+{"g",0,"Pattern: Red Winter Clothes",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
 [3164]={254114,"Pattern: Black Sandals",{
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
@@ -5170,9 +5249,8 @@ FG.Data.recipeSrc = {
 },{0}},
 [3219]={18487,"Pattern: Mooncloth Robe",{
 {"d",11457,"Wildspawn Hellcaller",56,57,{2557},1,0.0089,0},
-{"v",14371,"Shen'dralar Provisioner",0,0,{2557},0,0,0},
-{"d",14371,"Shen'dralar Provisioner",0,0,{2557},0,0,0}
-},{0,0,0}},
+{"v",14371,"Shen'dralar Provisioner",0,0,{2557},0,0,0}
+},{0,0}},
 [3220]={14507,"Pattern: Mooncloth Shoulders",{
 {"w",0,"?",0,0,{},0,0,0}
 },{0}},
@@ -5189,31 +5267,31 @@ FG.Data.recipeSrc = {
 {"v",15179,"Mishta",0,0,{1377},0,0,0}
 },{0}},
 [3227]={18416,"Pattern: Inferno Gloves",{
-{"o",179501,"Knot Thimblejack's Cache",0,0,{2557},0,0,0}
+{"o",179501,"Knot Thimblejack's Cache",0,0,{2557},0,0.0893,0}
 },{0}},
 [3228]={14509,"Pattern: Mooncloth Circlet",{
 {"w",0,"?",0,0,{},0,0,0}
 },{0}},
 [3229]={18417,"Pattern: Mooncloth Gloves",{
-{"o",179501,"Knot Thimblejack's Cache",0,0,{2557},0,0,0}
+{"o",179501,"Knot Thimblejack's Cache",0,0,{2557},0,0.1161,0}
 },{0}},
-[3232]={0,"Runed Stygian Belt",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3232]={20548,"Pattern: Runed Stygian Belt",{
+{"w",0,"?",0,0,{},0,0,0}
 },{0}},
-[3233]={0,"Runed Stygian Boots",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3233]={20547,"Pattern: Runed Stygian Boots",{
+{"w",0,"?",0,0,{},0,0,0}
 },{0}},
-[3234]={0,"Runed Stygian Leggings",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3234]={20546,"Pattern: Runed Stygian Leggings",{
+{"w",0,"?",0,0,{},0,0,0}
 },{0}},
 [3236]={19217,"Pattern: Argent Shoulders",{
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
 },{0}},
-[3240]={0,"Felblood Soul Bag",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3240]={279320,"Pattern: Felblood Soul Bag",{
+{"g",0,"Pattern: Felblood Soul Bag",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
-[3244]={0,"Belt of the Archmage",{
-{"g",0,"probably known from the start or taught by a trainer",0,0,{},0,0,0,"No source is recorded on Wowhead"}
+[3244]={18414,"Pattern: Belt of the Archmage",{
+{"o",179501,"Knot Thimblejack's Cache",0,0,{2557},0,0.0179,0}
 },{0}},
 [3246]={14513,"Pattern: Robe of the Archmage",{
 {"d",9264,"Firebrand Pyromancer",57,58,{1583},1,0.1968,0}
@@ -5252,7 +5330,7 @@ FG.Data.recipeSrc = {
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
 },{0}},
 [2785]={250183,"Recipe: Prehistoric Pulled Raptor",{
-{"w",0,"?",0,0,{},0,0,0}
+{"w",0,"?",0,0,{16667},0,0,0}
 },{0}},
 [2804]={13945,"Recipe: Nightfin Soup",{
 {"v",8137,"Gikkix",0,0,{440},0,0,0}
@@ -5294,11 +5372,16 @@ FG.Data.recipeSrc = {
 {"d",8602,"Monstrous Plaguebat",56,58,{139},0,0.042,0}
 },{0}},
 [2780]={286153,"Recipe: Plated Armorfish",{
-{"o",694054,"Recipe: Raw Plated Armorfish",0,0,{41},0,0,0}
+{"o",694054,"Recipe: Raw Plated Armorfish",0,0,{41},0,1,0}
 },{0}},
 [2714]={6368,"Recipe: Rainbow Fin Albacore",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",3497,"Kilxx",0,0,{17},0,380,0},
+{"v",260487,"Gritta Chumwater",0,0,{16591},0,380,0},
+{"v",3178,"Stuart Fleming",0,0,{11},0,360,0},
+{"v",3333,"Shankys",0,0,{1637},0,381,0},
+{"v",4305,"Kriggon Talsone",0,0,{40},0,421,0},
+{"v",4307,"Heldan Galesong",0,0,{148},0,360,0}
+},{0,0,1,2,1,1}},
 [2745]={12227,"Recipe: Lean Wolf Steak",{
 {"v",12246,"Super-Seller 680",0,0,{405},0,0,0}
 },{0}},
@@ -5312,11 +5395,17 @@ FG.Data.recipeSrc = {
 {"d",249224,"Child of Tortolla",57,58,{616},0,0.0398,0}
 },{0}},
 [2713]={6328,"Recipe: Longjaw Mud Snapper",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",66,"Tharynn Bouden",0,0,{12},0,381,0},
+{"v",1684,"Khara Deepwater",0,0,{38},0,380,0},
+{"v",3027,"Naal Mistrunner",0,0,{1638},0,402,0},
+{"v",4265,"Nyoma",0,0,{141},0,421,0},
+{"v",4574,"Lizbeth Cromwell",0,0,{1497},0,380,0},
+{"v",5162,"Tansy Puddlefizz",0,0,{1537},0,380,0}
+},{1,1,2,1,2,1}},
 [2740]={5489,"Recipe: Lean Venison",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",12245,"Vendor-Tron 1000",0,0,{405},0,1140,0},
+{"v",3960,"Ulthaan",0,0,{331},0,1200,0}
+},{0,1}},
 [2727]={251526,"Recipe: Savory Whimsyfin Delight",{
 {"w",0,"?",0,0,{},0,0,0}
 },{0}},
@@ -5369,8 +5458,13 @@ FG.Data.recipeSrc = {
 {"v",4879,"Ogg'marr",0,0,{15},0,0,0}
 },{0}},
 [2751]={6369,"Recipe: Rockscale Cod",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",2664,"Kelsey Yance",0,0,{33},0,2084,0},
+{"v",2383,"Lindea Rabonne",0,0,{267},0,2096,0},
+{"v",3178,"Stuart Fleming",0,0,{11},0,1980,0},
+{"v",3333,"Shankys",0,0,{1637},0,2096,0},
+{"v",4307,"Heldan Galesong",0,0,{148},0,1980,0},
+{"v",4574,"Lizbeth Cromwell",0,0,{1497},0,2090,0}
+},{0,1,1,2,1,2}},
 [2809]={13948,"Recipe: Mightfish Steak",{
 {"g",0,"various vendors",0,0,{357},0,0,0,"This recipe is |cffffffffsold by|r"}
 },{0}},
@@ -5405,11 +5499,16 @@ FG.Data.recipeSrc = {
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
 },{0}},
 [2705]={6892,"Recipe: Smoked Bear Meat",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",1465,"Drac Roughcut",0,0,{38},0,225,0},
+{"v",3556,"Andrew Hilbert",0,0,{130},0,250,0}
+},{1,2}},
 [2696]={6326,"Recipe: Slitherskin Mackerel",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",3550,"Martine Tramblay",0,0,{85},0,41,0},
+{"v",4305,"Kriggon Talsone",0,0,{40},0,42,0},
+{"v",5162,"Tansy Puddlefizz",0,0,{1537},0,38,0},
+{"v",5942,"Zansoa",0,0,{14},0,36,0},
+{"v",10118,"Nessa Shadowsong",0,0,{141},0,40,0}
+},{2,1,1,2,1}},
 [2807]={13949,"Recipe: Baked Salmon",{
 {"g",0,"various vendors",0,0,{357},0,0,0,"This recipe is |cffffffffsold by|r"}
 },{0}},
@@ -5437,8 +5536,9 @@ FG.Data.recipeSrc = {
 {"v",1684,"Khara Deepwater",0,0,{38},0,0,0}
 },{0}},
 [2728]={5528,"Recipe: Clam Chowder",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",4305,"Kriggon Talsone",0,0,{40},0,842,0},
+{"v",4307,"Heldan Galesong",0,0,{148},0,720,0}
+},{1,1}},
 [2689]={250187,"Recipe: Tasty Raptor Bites",{
 {"w",0,"?",0,0,{},0,0,0}
 },{0}},
@@ -5469,8 +5569,13 @@ FG.Data.recipeSrc = {
 {"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
 },{0}},
 [2735]={6330,"Recipe: Bristle Whisker Catfish",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",3497,"Kilxx",0,0,{17},0,1140,0},
+{"v",260487,"Gritta Chumwater",0,0,{16591},0,1140,0},
+{"v",2383,"Lindea Rabonne",0,0,{267},0,1143,0},
+{"v",2397,"Derak Nightfall",0,0,{267},0,1080,0},
+{"v",3027,"Naal Mistrunner",0,0,{1638},0,1207,0},
+{"v",3029,"Sewa Mistrunner",0,0,{1638},0,1143,0}
+},{0,0,1,2,2,2}},
 [2742]={3681,"Recipe: Crocolisk Gumbo",{
 {"q",471,"Apprentice's Duties",0,0,{11},0,0,0,"","James Halloran",2094},
 {"v",340,"Kendor Kabonka",0,0,{1519},0,0,0}
@@ -5519,8 +5624,13 @@ FG.Data.recipeSrc = {
 {"v",340,"Kendor Kabonka",0,0,{1519},0,0,0}
 },{0,0}},
 [2690]={6325,"Recipe: Brilliant Smallfish",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",66,"Tharynn Bouden",0,0,{12},0,38,0},
+{"v",1684,"Khara Deepwater",0,0,{38},0,38,0},
+{"v",3029,"Sewa Mistrunner",0,0,{1638},0,36,0},
+{"v",3550,"Martine Tramblay",0,0,{85},0,41,0},
+{"v",4265,"Nyoma",0,0,{141},0,42,0},
+{"v",4574,"Lizbeth Cromwell",0,0,{1497},0,38,0}
+},{1,1,2,2,1,2}},
 [2799]={13942,"Recipe: Grilled Squid",{
 {"v",8137,"Gikkix",0,0,{440},0,0,0}
 },{0}},
@@ -5547,8 +5657,9 @@ FG.Data.recipeSrc = {
 {"v",2118,"Abigail Shiel",0,0,{85},0,0,0}
 },{0}},
 [2700]={5483,"Recipe: Scorpid Surprise",{
-{"g",0,"various vendors",0,0,{},0,0,0,"This recipe is |cffffffffsold by|r"}
-},{0}},
+{"v",3881,"Grimtak",0,0,{14},0,126,0},
+{"v",261313,"Naluk",0,0,{16591},0,148,0}
+},{2,2}},
 [2703]={5484,"Recipe: Roasted Kodo Meat",{
 {"v",3081,"Wunna Darkmane",0,0,{215},0,0,0}
 },{0}},
@@ -5560,5 +5671,8 @@ FG.Data.recipeSrc = {
 },{0}},
 [2753]={250186,"Recipe: Giant Scrambled Eggs",{
 {"d",1106,"Lost One Cook",37,37,{8},4,0.875,0}
+},{0}},
+[2796]={250174,"Recipe: Soaring Pamplona",{
+{"g",0,"Recipe: Soaring Pamplona",0,0,{},0,0,0,"Wowhead records no source on Forever yet for"}
 },{0}},
 }

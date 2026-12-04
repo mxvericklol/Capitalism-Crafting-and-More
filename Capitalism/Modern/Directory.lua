@@ -103,7 +103,7 @@ local function ClassOf(e)
 end
 
 local function Build(p)
-    M.Heading(p, L["Trainers & Vendors"], L["Every trainer, vendor and auctioneer, by what they do. Search an NPC by name, or an item to see who provides it."])
+    M.Heading(p, L["Trainers & Vendors"], L["Every trainer, vendor and auctioneer. Search a name or an item."])
     P.root = p
     local Dir = FG.Dir
     -- both panels in the look's own panel colours, like every other page (the blue and green of earlier versions stood out)
