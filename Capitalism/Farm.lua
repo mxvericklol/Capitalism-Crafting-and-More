@@ -2242,11 +2242,37 @@ local routeCache = {}
 
 -- The skill in the cache key: only the skill levels where another kind of node or beast comes within reach matter (skill 87 and 88 give the
 -- same routes), so a skill-up does not make the routes come out again unless it opens a new kind.
+-- The steps (the skill each kind of node or beast needs) come from the route data (Capitalism_Routes, about 20 MB once loaded). They are
+-- remembered in the save (db.farmSteps, per addon version and model), so a key - and the saved routes it finds - needs no route data: the
+-- planner's routes and the Gather page's list of saved routes open without loading it.
+local function AddonVersion()
+    local f = (C_AddOns and C_AddOns.GetAddOnMetadata)
+    local ok, v = pcall(f or function() end, "Capitalism", "Version")
+    return ok and v or "?"
+end
+local stepsChecked = {}
+local function SkillSteps(kind)
+    local db = FG.db
+    local stamp = AddonVersion() .. "|" .. Farm.MODEL
+    db.farmSteps = (db.farmSteps and db.farmSteps.v == stamp) and db.farmSteps or { v = stamp }
+    local steps = db.farmSteps[kind]
+    -- (kept steps are used as they are; once the route data is loaded anyway, they are checked against it once a session)
+    if steps and (not FG.RouteDataLoaded() or stepsChecked[kind]) then return steps end
+    stepsChecked[kind] = FG.RouteDataLoaded() or nil
+    local seen, list = {}, {}
+    for _, t in ipairs(Farm.Targets(kind)) do
+        if t.req and not seen[t.req] then seen[t.req] = true; list[#list + 1] = t.req end
+    end
+    table.sort(list)
+    db.farmSteps[kind] = list
+    return list
+end
+Farm.SkillSteps = SkillSteps
 local function SkillKey(kind, skill)
     if not skill then return "all" end
     local top = 0
-    for _, t in ipairs(Farm.Targets(kind)) do
-        if t.req <= skill and t.req > top then top = t.req end
+    for _, req in ipairs(SkillSteps(kind)) do
+        if req <= skill and req > top then top = req end
     end
     return tostring(top)
 end
@@ -2565,7 +2591,7 @@ Farm.Rescore = Rescore
 
 -- the saved routes of a slot, ready to use: nil if there are none for this key
 local cleaned = false
-local function Saved(slot, key, kind, geo)
+local function Saved(slot, key, kind, geo, quick)
     if not cleaned then                                                       -- stale saves go (once a session)
         cleaned = true
         PruneStale()
@@ -2578,6 +2604,12 @@ local function Saved(slot, key, kind, geo)
         return ok and routes or nil
     end
     if not (kind and geo and saved.geo == geo) then return nil end
+    if quick and not FG.RouteDataLoaded() then
+        -- (pricing them again needs the route data: the routes as they were last priced, marked stale, nothing kept or saved)
+        local ok, routes = pcall(Unpack, saved.routes)
+        if not ok or not routes then return nil end
+        return routes, true
+    end
     -- other prices, same ground and settings: priced again, and kept under the new key
     local ok, routes = pcall(Unpack, saved.routes)
     if not ok or not routes then return nil end
@@ -2599,13 +2631,18 @@ local function Save(kind, slot, key, routes, geo)
 end
 
 -- the routes if they are already there (in the memory, or saved for these prices and settings), without working anything out
-function Farm.Cached(kind, opts)
+Farm.Keys = function(kind, opts) return Slot(kind, opts), Key(kind, opts), GeoKey(kind, opts) end      -- (the tests)
+
+-- quick (Today's Planner): never loads the route data. Routes saved with other prices come as they were last priced (third value true)
+-- instead of being priced again; the Gather page prices them when it opens.
+function Farm.Cached(kind, opts, quick)
     local key = Key(kind, opts)
     local c = routeCache[kind]
     if c and c.key == key and c.routes then return Farm.Calibrate(kind, c.routes) end
     if c and c.key == key and not c.routes then return nil, true end                 -- being worked out right now
     FG.db.farmCache = FG.db.farmCache or {}
-    local saved = Saved(Slot(kind, opts), key, kind, GeoKey(kind, opts))
+    local saved, stale = Saved(Slot(kind, opts), key, kind, GeoKey(kind, opts), quick)
+    if saved and stale then return Farm.Calibrate(kind, saved), false, true end
     if saved then
         routeCache[kind] = { key = key, routes = saved, waiting = {} }
         return Farm.Calibrate(kind, saved)

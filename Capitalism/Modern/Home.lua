@@ -153,6 +153,7 @@ local function Build(p)
     cog:SetScript("OnMouseUp", function() cog.tex:SetPoint("LEFT", 0, 0) end)
     cog:SetScript("OnClick", function() M.Show("settings") end)
     H.cog = cog
+    if M.classic then cog:Hide() end                               -- (Classic: the gear on the name plate at the top of the window)
     local goldLabel = M.Text(p, 10, "mute", "RIGHT"); goldLabel:SetPoint("TOPRIGHT", p, "TOPRIGHT", -48, -22)
     goldLabel:SetText(L["GOLD ON HAND"])
     H.gold = M.Text(p, 18, "text", "RIGHT"); H.gold:SetPoint("TOPRIGHT", goldLabel, "BOTTOMRIGHT", 0, -4)

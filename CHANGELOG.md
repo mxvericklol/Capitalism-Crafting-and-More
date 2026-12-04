@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.4.1
+
+- Today's Planner opens without the long freeze: it no longer loads the route data to show your saved routes.
+- A Settings gear beside the "Capitalism!" name at the top of the window (Classic theme).
+
 ## 2.4.0
 
 ### New

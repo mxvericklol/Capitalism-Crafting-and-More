@@ -64,9 +64,31 @@ function M.Ensure()
         plate:SetSize(300, 64)
         plate:SetPoint("TOP", f, "TOP", 0, 12)
         local name = M.Text(f, 13, "gold", "CENTER")
-        name:SetPoint("TOP", plate, "TOP", 0, -14)
+        name:SetPoint("TOP", plate, "TOP", -11, -14)                   -- (a little left: the name and the gear after it sit centred)
         name:SetText(L["Capitalism!"])
         f.plate, f.plateText = plate, name
+        -- Settings: a gear after the name, on every page (lit under the mouse)
+        local gear = CreateFrame("Button", nil, f)
+        gear:SetSize(18, 18)
+        gear:SetPoint("LEFT", name, "RIGHT", 6, 0)
+        gear:SetFrameStrata(f:GetFrameStrata())
+        gear:SetFrameLevel(f:GetFrameLevel() + 20)
+        gear.tex = gear:CreateTexture(nil, "OVERLAY")
+        gear.tex:SetAllPoints()
+        local atlas = C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo("GM-icon-settings") and "GM-icon-settings"
+        if atlas then gear.tex:SetAtlas(atlas)
+        else gear.tex:SetTexture("Interface\\Icons\\Trade_Engineering"); gear.tex:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+        local function Lit(on) local k = on and 1 or 0.8; gear.tex:SetVertexColor(k, k * 0.95, k * 0.8) end
+        Lit(false)
+        gear:SetScript("OnEnter", function(s)
+            Lit(true)
+            GameTooltip:SetOwner(s, "ANCHOR_BOTTOM"); GameTooltip:AddLine(L["Settings"], 1, 1, 1); GameTooltip:Show()
+        end)
+        gear:SetScript("OnLeave", function() Lit(false); GameTooltip:Hide() end)
+        gear:SetScript("OnMouseDown", function() gear.tex:ClearAllPoints(); gear.tex:SetPoint("TOPLEFT", 1, -1); gear.tex:SetPoint("BOTTOMRIGHT", 1, -1) end)
+        gear:SetScript("OnMouseUp", function() gear.tex:ClearAllPoints(); gear.tex:SetAllPoints() end)
+        gear:SetScript("OnClick", function() M.Show("settings") end)
+        f.plateGear = gear
     end
 
     -- content

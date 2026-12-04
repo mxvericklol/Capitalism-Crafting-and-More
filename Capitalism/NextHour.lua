@@ -65,7 +65,7 @@ local function Routes(out, only)
     for _, kind in ipairs(only and { only } or KINDS) do
         local usable = kind == "combat" or (FG.GatherRank and (FG:GatherRank(kind) or 0) > 0)
         if usable then
-            local ok, routes, busy = pcall(Farm.Cached, kind, FG.GatherOptsFor(kind))
+            local ok, routes, busy = pcall(Farm.Cached, kind, FG.GatherOptsFor(kind), true)      -- (quick: no route data loaded)
             local r = ok and routes and routes[1]
             local label = L[KIND_LABEL[kind]]
             if r and (r.gph or 0) > 0 then

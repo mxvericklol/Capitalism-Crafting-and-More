@@ -9,7 +9,7 @@
 ## Author: mxvericklol
 ## X-License: All Rights Reserved
 ## X-Copyright: Copyright (c) 2026 mxvericklol
-## Version: 2.4.0
+## Version: 2.4.1
 ## SavedVariables: CapitalismDB, ForeverGoldDB
 ## OptionalDeps: Auctionator, QuestieDB
 ## IconTexture: Interface\Icons\INV_Misc_Coin_01
